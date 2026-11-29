@@ -2,9 +2,9 @@ package pbauth_test
 
 import (
 	"net/http"
-	"slices"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,12 +62,7 @@ func TestSameTabOAuthGoogleLoginAndConnect(t *testing.T) {
 		t.Fatalf("unexpected redirect_uri: %q", q.Get("redirect_uri"))
 	}
 
-	var stateCookie *http.Cookie
-	for _, c := range startRec.Result().Cookies() {
-		if c.Name == "__pbauth_oauth_state" {
-			stateCookie = c
-		}
-	}
+	stateCookie := findStateCookie(startRec)
 	if stateCookie == nil || !stateCookie.HttpOnly || stateCookie.MaxAge < 600 || stateCookie.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("unexpected state cookie: %+v", stateCookie)
 	}
@@ -126,12 +121,7 @@ func TestSameTabOAuthGoogleLoginAndConnect(t *testing.T) {
 	h.ServeHTTP(cStartRec, cStartReq)
 	cLoc, _ := url.Parse(cStartRec.Header().Get("Location"))
 	cState := cLoc.Query().Get("state")
-	var cCookie *http.Cookie
-	for _, c := range cStartRec.Result().Cookies() {
-		if c.Name == "__pbauth_oauth_state" {
-			cCookie = c
-		}
-	}
+	cCookie := findStateCookie(cStartRec)
 
 	cCbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code=gh-same-1&state="+url.QueryEscape(cState), nil)
 	cCbReq.Host = "app.example.test"
@@ -161,6 +151,59 @@ func TestSameTabOAuthGoogleLoginAndConnect(t *testing.T) {
 	}
 }
 
+func startAppleSameTab(t *testing.T, h http.Handler, returnTo string) (string, *http.Cookie) {
+	t.Helper()
+	startReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/apple/start?return_to="+url.QueryEscape(returnTo), nil)
+	startReq.Host = "app.example.test"
+	startRec := httptest.NewRecorder()
+	h.ServeHTTP(startRec, startReq)
+	loc, _ := url.Parse(startRec.Header().Get("Location"))
+	if loc.Query().Get("response_mode") != "form_post" {
+		t.Fatalf("expected response_mode=form_post on Apple auth URL, got %q", loc.Query().Get("response_mode"))
+	}
+	cookie := findStateCookie(startRec)
+	if cookie == nil {
+		t.Fatal("missing __pbauth_oauth_state cookie on Apple start")
+	}
+	return loc.Query().Get("state"), cookie
+}
+
+func findStateCookie(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "__pbauth_oauth_state" {
+			return c
+		}
+	}
+	return nil
+}
+
+// postAppleCallback submits a cookieless form_post like a cross-site Apple callback, then follows the 303 GET with cookie.
+func postAppleCallback(t *testing.T, h http.Handler, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	postReq := httptest.NewRequest(http.MethodPost, "/api/oauth2-redirect", strings.NewReader(form.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postRec := httptest.NewRecorder()
+	h.ServeHTTP(postRec, postReq)
+	loc, _ := url.Parse(postRec.Header().Get("Location"))
+	if postRec.Code != http.StatusSeeOther || loc.Path != "/api/oauth2-redirect" {
+		t.Fatalf("form_post callback = %d %q, want 303 to GET /api/oauth2-redirect", postRec.Code, loc)
+	}
+	if len(postRec.Result().Cookies()) != 0 {
+		t.Fatalf("form_post callback must not touch cookies, got %+v", postRec.Result().Cookies())
+	}
+	want := url.Values{"state": form["state"], "code": form["code"], "error": form["error"]}
+	if got := loc.Query(); got.Encode() != want.Encode() {
+		t.Fatalf("form_post redirect query = %v, want %v", got, want)
+	}
+	getReq := httptest.NewRequest(http.MethodGet, loc.String(), nil)
+	if cookie != nil {
+		getReq.AddCookie(cookie)
+	}
+	getRec := httptest.NewRecorder()
+	h.ServeHTTP(getRec, getReq)
+	return getRec
+}
+
 func TestSameTabOAuthAppleFormPostWithName(t *testing.T) {
 	idp := mockidp.New(t)
 	idp.Register("apple-same-1", mockidp.User{
@@ -172,35 +215,42 @@ func TestSameTabOAuthAppleFormPostWithName(t *testing.T) {
 		Providers: idp.Providers(),
 	})
 
-	startReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/apple/start?return_to=%2Fwelcome", nil)
-	startReq.Host = "app.example.test"
-	startRec := httptest.NewRecorder()
-	h.ServeHTTP(startRec, startReq)
-	loc, _ := url.Parse(startRec.Header().Get("Location"))
-	q := loc.Query()
-	if q.Get("response_mode") != "form_post" {
-		t.Fatalf("expected response_mode=form_post on Apple auth URL, got %q", q.Get("response_mode"))
-	}
-
-	form := url.Values{
-		"state": {q.Get("state")},
+	state, cookie := startAppleSameTab(t, h, "/welcome")
+	cbRec := postAppleCallback(t, h, url.Values{
+		"state": {state},
 		"code":  {"apple-same-1"},
 		"user":  {`{"name":{"firstName":"Grace","lastName":"Hopper"}}`},
-	}.Encode()
-	postReq := httptest.NewRequest(http.MethodPost, "/api/oauth2-redirect", strings.NewReader(form))
-	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	postRec := httptest.NewRecorder()
-	h.ServeHTTP(postRec, postReq)
-	if postRec.Code != http.StatusSeeOther {
-		t.Fatalf("Apple form_post callback status = %d, want 303; body=%s", postRec.Code, postRec.Body.String())
+	}, cookie)
+	if cbRec.Code != http.StatusSeeOther {
+		t.Fatalf("Apple callback status = %d, want 303; body=%s", cbRec.Code, cbRec.Body.String())
 	}
 
-	cbLoc, _ := url.Parse(postRec.Header().Get("Location"))
+	cbLoc, _ := url.Parse(cbRec.Header().Get("Location"))
 	frag, _ := url.ParseQuery(cbLoc.Fragment)
 	exResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", "", map[string]string{"ticket": frag.Get("pbauth_ticket")}, nil, http.StatusOK)
 	recObj, _ := exResp["record"].(map[string]any)
 	if recObj["name"] != "Grace Hopper" {
 		t.Fatalf("expected Apple redirect name Grace Hopper, got %v", recObj["name"])
+	}
+}
+
+func TestSameTabOAuthAppleFormPostRequiresBindingCookie(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("apple-attacker", mockidp.User{Subject: "001122.attacker", HideMyEmail: true})
+
+	_, h := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+	})
+
+	// The attacker starts their own flow and forces the victim's browser to submit its state and code.
+	_, victimCookie := startAppleSameTab(t, h, "/welcome")
+	for name, cookie := range map[string]*http.Cookie{"no cookie": nil, "victim cookie": victimCookie} {
+		state, _ := startAppleSameTab(t, h, "/welcome")
+		cbRec := postAppleCallback(t, h, url.Values{"state": {state}, "code": {"apple-attacker"}}, cookie)
+		loc, _ := url.Parse(cbRec.Header().Get("Location"))
+		if strings.Contains(loc.Fragment, "pbauth_ticket") || loc.Query().Get("auth_error") != "expired" {
+			t.Fatalf("%s: forged Apple form_post signed in, Location=%q", name, loc)
+		}
 	}
 }
 
@@ -225,12 +275,7 @@ func TestSameTabOAuthSafetyAndNativePassthrough(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		loc, _ := url.Parse(rec.Header().Get("Location"))
-		var cookie *http.Cookie
-		for _, c := range rec.Result().Cookies() {
-			if c.Name == "__pbauth_oauth_state" {
-				cookie = c
-			}
-		}
+		cookie := findStateCookie(rec)
 		cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?error=access_denied&state="+url.QueryEscape(loc.Query().Get("state")), nil)
 		cbReq.AddCookie(cookie)
 		cbRec := httptest.NewRecorder()
@@ -297,7 +342,6 @@ func TestSameTabOAuthSafetyAndNativePassthrough(t *testing.T) {
 	}
 }
 
-
 func TestSameTabCookiePathHeadersHintsAppleCancelAndRateLimits(t *testing.T) {
 	idp := mockidp.New(t)
 	idp.Register("gh-hint", mockidp.User{Subject: "7001", Email: "octo@example.com", Username: "octo"})
@@ -332,29 +376,17 @@ func TestSameTabCookiePathHeadersHintsAppleCancelAndRateLimits(t *testing.T) {
 	if ghLoc.Query().Get("login") != "octo@example.com" {
 		t.Fatalf("expected GitHub login param, got %v", ghLoc.Query())
 	}
-	var startCookie *http.Cookie
-	for _, c := range ghStartRec.Result().Cookies() {
-		if c.Name == "__pbauth_oauth_state" {
-			startCookie = c
-		}
-	}
+	startCookie := findStateCookie(ghStartRec)
 	if startCookie == nil || startCookie.Path != "/api/oauth2-redirect" {
 		t.Fatalf("expected __pbauth_oauth_state cookie Path=/api/oauth2-redirect, got %+v", startCookie)
 	}
 
 	// 4. Apple user_cancelled_authorize form_post maps to auth_error=cancelled and clears scoped cookie.
-	apStart := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/apple/start?return_to=%2Flogin", nil)
-	apStartRec := httptest.NewRecorder()
-	h.ServeHTTP(apStartRec, apStart)
-	apLoc, _ := url.Parse(apStartRec.Header().Get("Location"))
-	cancelForm := url.Values{
-		"state": {apLoc.Query().Get("state")},
+	apState, apCookie := startAppleSameTab(t, h, "/login")
+	apCbRec := postAppleCallback(t, h, url.Values{
+		"state": {apState},
 		"error": {"user_cancelled_authorize"},
-	}.Encode()
-	apCb := httptest.NewRequest(http.MethodPost, "/api/oauth2-redirect", strings.NewReader(cancelForm))
-	apCb.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	apCbRec := httptest.NewRecorder()
-	h.ServeHTTP(apCbRec, apCb)
+	}, apCookie)
 	if got := apCbRec.Header().Get("Location"); got != "/login?auth_error=cancelled&auth_provider=apple" {
 		t.Fatalf("Apple cancel redirect = %q, want /login?auth_error=cancelled&auth_provider=apple", got)
 	}

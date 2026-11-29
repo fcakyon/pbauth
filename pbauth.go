@@ -464,12 +464,14 @@ func handleOAuth2Request(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) e
 }
 
 func finalizeOAuth2Login(authEvent *core.RecordAuthRequestEvent, oauthEvent *core.RecordAuthWithOAuth2RequestEvent, cfg Config) error {
-	if !authEvent.Record.Verified() {
-		authEvent.Record.SetVerified(true)
-		if err := authEvent.App.Save(authEvent.Record); err != nil {
-			return err
-		}
+	// PocketBase saved the record inside its OAuth2 transaction without refreshing
+	// Original, so reload it. Saving against a stale Original looks like a verified
+	// upgrade, which deletes the new link and invalidates the issued token.
+	record, err := authEvent.App.FindRecordById(authEvent.Collection, authEvent.Record.Id)
+	if err != nil {
+		return err
 	}
+	record.SetVerified(true)
 
 	link, err := authEvent.App.FindFirstExternalAuthByExpr(dbx.HashExp{
 		"collectionRef": authEvent.Collection.Id,
@@ -487,18 +489,23 @@ func finalizeOAuth2Login(authEvent *core.RecordAuthRequestEvent, oauthEvent *cor
 	}
 
 	if cfg.OnUserSync != nil {
-		if err := cfg.OnUserSync(authEvent.App, authEvent.Record, oauthEvent.OAuth2User, oauthEvent.IsNewRecord); err != nil {
+		if err := cfg.OnUserSync(authEvent.App, record, oauthEvent.OAuth2User, oauthEvent.IsNewRecord); err != nil {
 			return err
 		}
-		if !reflect.DeepEqual(authEvent.Record.Original().FieldsData(), authEvent.Record.FieldsData()) {
-			if err := authEvent.App.Save(authEvent.Record); err != nil {
-				return err
-			}
+	}
+	if !reflect.DeepEqual(record.Original().FieldsData(), record.FieldsData()) {
+		if err := authEvent.App.Save(record); err != nil {
+			return err
+		}
+		// A save that changes the email or password rotates the token key, so mint the token again.
+		if authEvent.Token, err = record.NewAuthToken(); err != nil {
+			return err
 		}
 	}
+	authEvent.Record = record
+	oauthEvent.Record = record
 
 	if cfg.OnOAuthSuccess != nil {
-		oauthEvent.Record = authEvent.Record
 		if err := cfg.OnOAuthSuccess(oauthEvent); err != nil {
 			return err
 		}

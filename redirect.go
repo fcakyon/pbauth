@@ -48,6 +48,7 @@ type pendingOAuthTx struct {
 	ReturnTo          string
 	Mode              string
 	CookieHash        string
+	AppleName         string
 	ExpiresAt         time.Time
 }
 
@@ -207,31 +208,16 @@ func handleOAuthStart(e *core.RequestEvent, cfg Config) error {
 }
 
 func handleSameTabOAuthRedirect(e *core.RequestEvent) error {
-	var state, code, errParam, appleUser string
-
 	if e.Request.Method == http.MethodPost {
-		rawBody, err := io.ReadAll(io.LimitReader(e.Request.Body, 1<<20))
-		if err != nil {
-			return e.Next()
-		}
-		values, err := url.ParseQuery(string(rawBody))
-		if err != nil || !strings.HasPrefix(values.Get("state"), oauthStatePrefix) {
-			e.Request.Body = io.NopCloser(bytes.NewReader(rawBody))
-			return e.Next()
-		}
-		state = values.Get("state")
-		code = values.Get("code")
-		errParam = values.Get("error")
-		appleUser = values.Get("user")
-	} else {
-		q := e.Request.URL.Query()
-		state = q.Get("state")
-		if !strings.HasPrefix(state, oauthStatePrefix) {
-			return e.Next()
-		}
-		code = q.Get("code")
-		errParam = q.Get("error")
+		return redirectFormPostToGet(e)
 	}
+
+	q := e.Request.URL.Query()
+	state := q.Get("state")
+	if !strings.HasPrefix(state, oauthStatePrefix) {
+		return e.Next()
+	}
+	code, errParam := q.Get("code"), q.Get("error")
 
 	e.SetCookie(&http.Cookie{
 		Name:     oauthStateCookieName,
@@ -250,25 +236,20 @@ func handleSameTabOAuthRedirect(e *core.RequestEvent) error {
 		return redirectError(e, "/", "expired", "")
 	}
 
-	if e.Request.Method != http.MethodPost {
-		cookie, err := e.Request.Cookie(oauthStateCookieName)
-		if err != nil || cookie == nil || cookie.Value == "" {
-			return redirectError(e, tx.ReturnTo, "expired", tx.CanonicalProvider)
-		}
-		got := sha256Hex(cookie.Value)
-		if subtle.ConstantTimeCompare([]byte(got), []byte(tx.CookieHash)) != 1 {
-			return redirectError(e, tx.ReturnTo, "expired", tx.CanonicalProvider)
-		}
+	cookie, err := e.Request.Cookie(oauthStateCookieName)
+	if err != nil || cookie == nil || cookie.Value == "" {
+		return redirectError(e, tx.ReturnTo, "expired", tx.CanonicalProvider)
+	}
+	if subtle.ConstantTimeCompare([]byte(sha256Hex(cookie.Value)), []byte(tx.CookieHash)) != 1 {
+		return redirectError(e, tx.ReturnTo, "expired", tx.CanonicalProvider)
 	}
 
 	if errParam != "" || strings.TrimSpace(code) == "" {
 		return redirectError(e, tx.ReturnTo, mapOAuthErrorReason(errParam), tx.CanonicalProvider)
 	}
 
-	if appleUser != "" {
-		if name := parseAppleUserName(appleUser); name != "" {
-			e.App.Store().Set(appleNameStorePrefix+code, name)
-		}
+	if tx.AppleName != "" {
+		e.App.Store().Set(appleNameStorePrefix+code, tx.AppleName)
 	}
 
 	ticket := security.RandomString(40)
@@ -292,6 +273,33 @@ func handleSameTabOAuthRedirect(e *core.RequestEvent) error {
 	}.Encode()
 
 	return e.Redirect(http.StatusSeeOther, appendFragment(tx.ReturnTo, frag))
+}
+
+// redirectFormPostToGet answers an Apple form_post with a 303 GET, which carries the SameSite=Lax binding
+// cookie that the cross-site POST omits. Apple's user JSON stays out of the URL, only its name is kept on the tx.
+func redirectFormPostToGet(e *core.RequestEvent) error {
+	rawBody, err := io.ReadAll(io.LimitReader(e.Request.Body, 1<<20))
+	if err != nil {
+		return e.Next()
+	}
+	values, err := url.ParseQuery(string(rawBody))
+	if err != nil || !strings.HasPrefix(values.Get("state"), oauthStatePrefix) {
+		e.Request.Body = io.NopCloser(bytes.NewReader(rawBody))
+		return e.Next()
+	}
+	if name := parseAppleUserName(values.Get("user")); name != "" {
+		key := oauthTxStorePrefix + values.Get("state")
+		oauthTxMu.Lock()
+		if tx, ok := e.App.Store().Get(key).(pendingOAuthTx); ok {
+			tx.AppleName = name
+			e.App.Store().Set(key, tx)
+		}
+		oauthTxMu.Unlock()
+	}
+	params := url.Values{"state": values["state"], "code": values["code"], "error": values["error"]}
+	e.Response.Header().Set("Cache-Control", "no-store")
+	e.Response.Header().Set("Pragma", "no-cache")
+	return e.Redirect(http.StatusSeeOther, oauthStateCookiePath+"?"+params.Encode())
 }
 
 func handleOAuthExchange(e *core.RequestEvent, cfg Config, nextHandler http.Handler) error {

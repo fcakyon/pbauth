@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -224,7 +225,7 @@ func TestAllSixProvidersAndMultiAccountLinking(t *testing.T) {
 		t.Fatal(err)
 	}
 	if col.AuthToken.Duration != int64((14 * 24 * time.Hour).Seconds()) {
-		t.Fatalf("AuthToken.Duration = %d, want %d", col.AuthToken.Duration, int64((14*24*time.Hour).Seconds()))
+		t.Fatalf("AuthToken.Duration = %d, want %d", col.AuthToken.Duration, int64((14 * 24 * time.Hour).Seconds()))
 	}
 }
 
@@ -558,22 +559,14 @@ func TestAllowEmailAllowsLinkedHideMyEmailAndBlocksOutsider(t *testing.T) {
 				state = strings.TrimPrefix(kv, "state=")
 			}
 		}
+		stateCookie := findStateCookie(sRec)
 		var cbRec *httptest.ResponseRecorder
 		if tc.provider == pbauth.ProviderApple {
-			form := "state=" + state + "&code=" + tc.code
-			cbReq := httptest.NewRequest(http.MethodPost, "/api/oauth2-redirect", strings.NewReader(form))
-			cbReq.Host = "app.example.test"
-			cbReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			cbRec = httptest.NewRecorder()
-			h.ServeHTTP(cbRec, cbReq)
+			cbRec = postAppleCallback(t, h, url.Values{"state": {state}, "code": {tc.code}}, stateCookie)
 		} else {
 			cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code="+tc.code+"&state="+state, nil)
 			cbReq.Host = "app.example.test"
-			for _, c := range sRec.Result().Cookies() {
-				if c.Name == "__pbauth_oauth_state" {
-					cbReq.AddCookie(c)
-				}
-			}
+			cbReq.AddCookie(stateCookie)
 			cbRec = httptest.NewRecorder()
 			h.ServeHTTP(cbRec, cbReq)
 		}
@@ -973,7 +966,6 @@ func TestRegisterMigrationsUpAndDown(t *testing.T) {
 	}
 }
 
-
 func TestAllowExistingUnlinkedUnverifiedWithVerifiedAuthGate(t *testing.T) {
 	idp := mockidp.New(t)
 	idp.Register("g-allow", mockidp.User{Subject: "g-allow", Email: "allowed@example.com"})
@@ -1039,4 +1031,62 @@ func TestHuggingFaceJWKSFromEnv(t *testing.T) {
 		}
 	}
 	t.Fatal("Hugging Face provider not returned from ProvidersFromEnv")
+}
+
+func TestUnverifiedEmailMatchWithOnUserSyncKeepsTokenAndLink(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("g-sync", mockidp.User{Subject: "g-sync", Email: "pending@example.com", Name: "Pending Person"})
+
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers:                       idp.Providers(),
+		AllowExistingUnlinkedEmailMatch: true,
+		OnUserSync: func(app core.App, record *core.Record, oauthUser *auth.AuthUser, isNew bool) error {
+			record.Set("name", oauthUser.Name)
+			return nil
+		},
+	})
+
+	users, _ := app.FindCollectionByNameOrId("users")
+	u := core.NewRecord(users)
+	u.SetEmail("pending@example.com")
+	u.SetPassword("supersecret123")
+	u.SetVerified(false)
+	if err := app.Save(u); err != nil {
+		t.Fatal(err)
+	}
+
+	res := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-sync", "", false, http.StatusOK)
+	rec := res["record"].(map[string]any)
+	if rec["id"] != u.Id || rec["verified"] != true || rec["name"] != "Pending Person" {
+		t.Fatalf("unexpected auth record: %v", rec)
+	}
+
+	doJSON(t, h, http.MethodPost, "/api/collections/users/auth-refresh", res["token"].(string), nil, nil, http.StatusOK)
+
+	links, err := app.FindAllExternalAuthsByRecord(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != 1 {
+		t.Fatalf("expected 1 external auth, got %d", len(links))
+	}
+}
+
+func TestOnUserSyncEmailChangeReturnsWorkingToken(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("g-rename", mockidp.User{Subject: "g-rename", Email: "old@example.com"})
+
+	_, h := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+		OnUserSync: func(app core.App, record *core.Record, oauthUser *auth.AuthUser, isNew bool) error {
+			record.SetEmail("new@example.com")
+			return nil
+		},
+	})
+
+	res := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-rename", "", false, http.StatusOK)
+	if rec := res["record"].(map[string]any); rec["email"] != "new@example.com" {
+		t.Fatalf("unexpected auth record: %v", rec)
+	}
+	doJSON(t, h, http.MethodPost, "/api/collections/users/auth-refresh", res["token"].(string), nil, nil, http.StatusOK)
 }

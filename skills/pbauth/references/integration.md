@@ -12,7 +12,8 @@
 2. **Callback (`GET|POST <PUBLIC_URL>/api/oauth2-redirect`):**
    - Intercepts only requests whose `state` starts with `pbauth_`. Other requests call `e.Next()` unchanged so PocketBase's native SSE popup flow keeps working.
    - Clears `__pbauth_oauth_state` (`Max-Age=-1`) and sets `Cache-Control: no-store` on every outcome (success, cancel, mismatch, expiry).
-   - Verifies the cookie hash with `subtle.ConstantTimeCompare` on GET requests, and consumes the server transaction atomically. Apple `form_post` relies on high-entropy single-use `state` because `SameSite=Lax` cookies are omitted on cross-site POST form submissions, while storing Apple's first-login `name` payload under `@redirect_name_<code>`.
+   - Answers a `pbauth_` POST (Apple `form_post`) with `303 See Other` to `GET /api/oauth2-redirect?state=...&code=...&error=...`, leaving the cookie untouched and keeping the posted first-login name on the pending transaction so it stays out of the URL and request logs. A cross-site POST omits the `SameSite=Lax` cookie, while the top-level GET that follows carries it, so a forged form POST with another browser's `state` and `code` cannot sign anyone in.
+   - Verifies the cookie hash with `subtle.ConstantTimeCompare` on every callback, consumes the server transaction atomically, and only then stores Apple's first-login `name` under `@redirect_name_<code>`.
    - Recovers missing/expired state or `error=access_denied` via `303 See Other` back to `<returnTo>?auth_error=...&auth_provider=...` instead of exposing raw `401`/`400` JSON.
    - On success, issues a 60-second single-use handoff `ticket` and redirects `303 See Other` to `<returnTo>#pbauth_ticket=<ticket>&pbauth_mode=login|connect&pbauth_provider=<provider>` (fragment stays out of server access logs and HTTP `Referer` headers).
 
