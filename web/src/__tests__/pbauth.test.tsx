@@ -673,6 +673,26 @@ describe("createPBAuthClient", () => {
     });
   });
 
+  it("coalesces concurrent in-flight getMethods calls across sibling mounts", async () => {
+    const { pb, client } = fakePb();
+    let resolveSend!: (value: PublicMethods) => void;
+    pb.send.mockImplementationOnce(
+      () =>
+        new Promise<PublicMethods>((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    const p1 = client.getMethods(c1.signal);
+    const p2 = client.getMethods(c2.signal);
+    expect(pb.send).toHaveBeenCalledTimes(1);
+    c1.abort();
+    resolveSend(METHODS);
+    await expect(p1).rejects.toThrow(/Aborted/);
+    await expect(p2).resolves.toMatchObject(METHODS);
+  });
+
   it("remembers the last popup and email sign-in, and forgets it on request", async () => {
     const { client } = fakePb();
     stubPopup();

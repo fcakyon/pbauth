@@ -30,6 +30,7 @@ function parseCookies(headers) {
       let httpOnly = false;
       let secure = false;
       let sameSite = null;
+      let path = null;
       let maxAge = null;
       let expiresAt = null;
       for (const attr of parts.slice(1)) {
@@ -37,6 +38,7 @@ function parseCookies(headers) {
         if (lower === "httponly") httpOnly = true;
         else if (lower === "secure") secure = true;
         else if (lower.startsWith("samesite=")) sameSite = lower.slice("samesite=".length).trim();
+        else if (lower.startsWith("path=")) path = attr.slice("path=".length).trim();
         else if (lower.startsWith("max-age=")) {
           const parsed = Number(lower.slice("max-age=".length).trim());
           if (Number.isFinite(parsed)) maxAge = parsed;
@@ -49,17 +51,18 @@ function parseCookies(headers) {
         value === "" ||
         (maxAge !== null && maxAge <= 0) ||
         (expiresAt !== null && expiresAt <= now);
-      return { name, value, httpOnly, secure, sameSite, maxAge, expiresAt, cleared };
+      return { name, value, httpOnly, secure, sameSite, path, maxAge, expiresAt, cleared };
     })
     .filter(Boolean);
 }
 
 function summarizeCookies(cookies) {
-  return cookies.map(({ name, httpOnly, secure, sameSite, maxAge, cleared }) => ({
+  return cookies.map(({ name, httpOnly, secure, sameSite, path, maxAge, cleared }) => ({
     name,
     httpOnly,
     secure,
     sameSite,
+    path,
     maxAge,
     cleared,
   }));

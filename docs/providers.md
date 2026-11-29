@@ -21,9 +21,9 @@ Use `pbauth.CanonicalProviderKey(name)` and `pbauth.PocketBaseProviderName(key)`
 
 By default, `pbauth` runs a full-page **same-tab OAuth2 redirect flow** so browsers, mobile webviews, and popup blockers never block login or account connection:
 
-1. `GET <RoutePrefix>/oauth/{provider}/start` validates `return_to` (or `returnTo`) as a strict relative path, mints PKCE `S256` (`code_challenge_method=S256`) plus `state` (`pbauth_...`) paired to a 10-minute `HttpOnly` `SameSite=Lax` cookie (`__pbauth_oauth_state`), sets `Cache-Control: no-store`, and redirects to the provider.
+1. `GET <RoutePrefix>/oauth/{provider}/start` validates `return_to` (or `returnTo`) as a strict relative path, mints PKCE `S256` (`code_challenge_method=S256`) plus `state` (`pbauth_...`) paired to a 10-minute `HttpOnly` `SameSite=Lax` cookie (`__pbauth_oauth_state` scoped to `Path=/api/oauth2-redirect`), sets `Cache-Control: no-store`, and redirects to the provider.
 2. All 6 providers return to `<PUBLIC_URL>/api/oauth2-redirect` (including Apple `response_mode=form_post`). On error, cancellation (`access_denied`), or cookie mismatch, `pbauth` clears the state cookie and redirects `303 See Other` back to `<return_to>?auth_error=...`. On success, it mints a 60-second single-use ticket and redirects to `<return_to>#pbauth_ticket=...`.
-3. `POST <RoutePrefix>/oauth/exchange` exchanges the ticket once for a PocketBase `{ token, record }` session (or `{ meta: { proof, owner, email, provider } }` when `mode=connect`).
+3. `POST <RoutePrefix>/oauth/exchange` (`Cache-Control: no-store`) exchanges the ticket once for a PocketBase `{ token, record }` session (or `{ meta: { proof, owner, email, provider } }` when `mode=connect`).
 
 Non-`pbauth_` state values on `/api/oauth2-redirect` pass straight through to PocketBase's native SSE popup handler, so `flow: "popup"` also continues to work unchanged.
 
@@ -58,7 +58,7 @@ Set `APPLE_CLIENT_ID` plus either a static `APPLE_CLIENT_SECRET` or your `.p8` k
 
 ### Hugging Face
 
-Set `HF_CLIENT_ID` and `HF_CLIENT_SECRET` (or `HUGGINGFACE_CLIENT_ID` and `HUGGINGFACE_CLIENT_SECRET`). Uses `https://huggingface.co/oauth/authorize`, `https://huggingface.co/oauth/token`, and `https://huggingface.co/oauth/userinfo` with issuer `https://huggingface.co`.
+Set `HF_CLIENT_ID` and `HF_CLIENT_SECRET` (or `HUGGINGFACE_CLIENT_ID` and `HUGGINGFACE_CLIENT_SECRET`). Uses `https://huggingface.co/oauth/authorize`, `https://huggingface.co/oauth/token`, and `https://huggingface.co/oauth/userinfo` with issuer `https://huggingface.co`, and RS256 JWKS `https://huggingface.co/oauth/jwks`.
 
 ### ChatGPT
 
@@ -90,3 +90,17 @@ When `DisableEmailVerification` is `false`, `ApplySettings` sets the collection 
 `ApplySMTPFromEnv` also sets rate limits of `10/60s` on `*:authWithPassword`, `5/60s` on `*:requestVerification`, and `5/60s` on `*:requestPasswordReset`.
 
 If `Config.AllowEmail` is set, `pbauth` enforces it on email signup, verification requests, verification confirmation, password-reset requests, password-reset confirmation, and email-change requests.
+
+
+## Provider app registration and official docs
+
+Use `<PUBLIC_URL>/api/oauth2-redirect` (plus `http://127.0.0.1:8090/api/oauth2-redirect` locally) as the redirect URI across every provider below.
+
+| Provider | How to create and configure the app | Official documentation |
+| --- | --- | --- |
+| Google | Google Cloud Console -> Google Auth Platform -> Web application OAuth client -> add redirect URI -> copy Client ID and Secret | [Google OIDC](https://developers.google.com/identity/openid-connect/openid-connect), [Web Server OAuth2](https://developers.google.com/identity/protocols/oauth2/web-server) |
+| Apple | Apple Developer -> App ID (Sign in with Apple) -> Services ID (domains + Return URL) -> ES256 `.p8` key (Key ID + Team ID) | [Environment setup](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple), [Other platforms](https://developer.apple.com/documentation/signinwithapple/incorporating-sign-in-with-apple-into-other-platforms), [Client secrets](https://developer.apple.com/documentation/accountorganizationaldatasharing/creating-a-client-secret) |
+| Microsoft | Entra admin center -> App registrations -> Web platform redirect URI -> Client Secret -> Token configuration optional ID claims `email` and `xms_edov` | [Register app](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app), [OIDC protocol](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc), [Optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims) |
+| GitHub | GitHub Developer settings -> **GitHub App** (Account permission `Email addresses: Read-only`) or legacy OAuth App -> Callback URL + Client Secret | [Creating GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps), [User access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) |
+| Hugging Face | `huggingface.co/settings/connected-applications` -> New OAuth App -> enable `openid`, `profile`, `email` scopes + redirect URI | [Hugging Face OAuth docs](https://huggingface.co/docs/hub/oauth) |
+| ChatGPT | OpenAI auth client -> register callback URI -> set `CHATGPT_CLIENT_ID` and `CHATGPT_CLIENT_SECRET` (`JWKS` verified against OpenAI) | Verified via OpenAI OIDC discovery and JWKS |

@@ -1,6 +1,6 @@
 {
   "name": "pbauth",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Compact light and dark PocketBase sign-in, email auth and linked accounts for React.",
   "type": "module",
   "license": "MIT",
@@ -23,7 +23,9 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "build:lib": "vite build && tsc -p tsconfig.build.json",
     "build": "vite build && tsc -p tsconfig.build.json && vite build --mode demo",
+    "prepare": "npm run build:lib",
     "preview": "vite preview --outDir dist-demo"
   },
   "peerDependencies": {

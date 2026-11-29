@@ -96,6 +96,7 @@ export function createPBAuthClient(
   }: PBAuthClientOptions = {},
 ): PBAuthClient {
   const users = () => pb.collection(collection);
+  let inflightMethods: Promise<PublicMethods> | null = null;
   const remember = (email: unknown, provider: ProviderId | "email") =>
     saveRemembered(storage, rememberKey, typeof email === "string" && email ? { email, provider } : null);
 
@@ -213,25 +214,50 @@ export function createPBAuthClient(
   return {
     currentUserId: () => pb.authStore.record?.id ?? "",
 
-    async getMethods(signal) {
-      try {
-        const raw = await pb.send<PublicMethods>(`${routePrefix}/methods`, { signal, requestKey: null });
-        return { ...raw, providers: pbKeyed(raw.providers), max_per_provider: pbKeyed(raw.max_per_provider) };
-      } catch (error) {
-        // Apps that don't mount the pbauth routes still get PocketBase's own auth methods.
-        if (!(error instanceof ClientResponseError) || error.status !== 404) throw error;
-        const list = await users().listAuthMethods({ signal, requestKey: null });
-        const password = list.password.enabled && list.password.identityFields.includes("email");
-        return {
-          providers: list.oauth2.enabled
-            ? Object.fromEntries(list.oauth2.providers.map((p) => [toPBProvider(p.name), true]))
-            : {},
-          email_password: password,
-          signup: password,
-          email_verification: password,
-          password_reset: password,
-        };
+    getMethods(signal) {
+      if (signal?.aborted) {
+        return Promise.reject(new DOMException("Aborted", "AbortError"));
       }
+      if (!inflightMethods) {
+        inflightMethods = (async () => {
+          try {
+            const raw = await pb.send<PublicMethods>(`${routePrefix}/methods`, { requestKey: null });
+            return { ...raw, providers: pbKeyed(raw.providers), max_per_provider: pbKeyed(raw.max_per_provider) };
+          } catch (error) {
+            // Apps that don't mount the pbauth routes still get PocketBase's own auth methods.
+            if (!(error instanceof ClientResponseError) || error.status !== 404) throw error;
+            const list = await users().listAuthMethods({ requestKey: null });
+            const password = list.password.enabled && list.password.identityFields.includes("email");
+            return {
+              providers: list.oauth2.enabled
+                ? Object.fromEntries(list.oauth2.providers.map((p) => [toPBProvider(p.name), true]))
+                : {},
+              email_password: password,
+              signup: password,
+              email_verification: password,
+              password_reset: password,
+            };
+          } finally {
+            inflightMethods = null;
+          }
+        })();
+      }
+      const req = inflightMethods;
+      if (!signal) return req;
+      return new Promise<PublicMethods>((resolve, reject) => {
+        const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+        signal.addEventListener("abort", onAbort, { once: true });
+        req.then(
+          (value) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(value);
+          },
+          (error) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(error);
+          },
+        );
+      });
     },
 
     async signInWithProvider(provider, options) {

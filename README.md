@@ -30,7 +30,7 @@ When you self-host 5 small apps on one machine, per-app baseline RAM decides whe
 Install the module:
 
 ```bash
-go get github.com/fcakyon/pbauth@v0.1.0
+go get github.com/fcakyon/pbauth@v0.1.1
 ```
 
 Register `pbauth` on a PocketBase app. Provider credentials load from environment variables automatically, and `OnServe` mounts the same-tab redirect endpoints, account-linking routes, `_externalAuths` schema update, providers, and SMTP settings:
@@ -155,4 +155,6 @@ func TestAuth(t *testing.T) {
 - [Account linking and nOAuth defense](docs/linking.md)
 - [React UI components and theming](docs/ui.md)
 - [Footprint benchmarks (1 vs 5 apps)](docs/benchmarks.md)
+- [Design system rules](DESIGN.md)
+- [Provider app setup guides](skills/pbauth/references/provider-setup.md)
 - [Agent integration skill](skills/pbauth/SKILL.md)

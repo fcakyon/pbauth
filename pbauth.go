@@ -301,6 +301,9 @@ func applySettingsInternal(app core.App, cfg Config, withProviders bool) error {
 	if err := ApplySMTPFromEnv(app); err != nil {
 		return err
 	}
+	if err := ensureOAuthRateLimitRules(app, cfg); err != nil {
+		return err
+	}
 
 	col, err := app.FindCollectionByNameOrId(cfg.collectionName())
 	if err != nil {
@@ -436,8 +439,16 @@ func handleOAuth2Request(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) e
 		if len(links) > 0 || !cfg.AllowExistingUnlinkedEmailMatch {
 			return e.BadRequestError("Sign in to your existing account, then connect this provider in profile settings.", nil)
 		}
-		if cfg.IsAuthorizedUser != nil && !cfg.IsAuthorizedUser(e.Record) {
-			return e.ForbiddenError("This account is not authorized to sign in.", nil)
+		if cfg.IsAuthorizedUser != nil {
+			candidate := e.Record
+			if !e.Record.Verified() && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email) {
+				// First-time OAuth2 login verifies this email on commit inside finalizeOAuth2Login.
+				candidate = e.Record.Fresh()
+				candidate.SetVerified(true)
+			}
+			if !cfg.IsAuthorizedUser(candidate) {
+				return e.ForbiddenError("This account is not authorized to sign in.", nil)
+			}
 		}
 		if !e.Record.Verified() && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email) {
 			e.OAuth2User.Email = e.Record.Email()

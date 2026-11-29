@@ -2,6 +2,7 @@ package pbauth_test
 
 import (
 	"net/http"
+	"slices"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/fcakyon/pbauth"
 	"github.com/fcakyon/pbauth/mockidp"
+	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/subscriptions"
 )
 
@@ -292,5 +294,98 @@ func TestSameTabOAuthSafetyAndNativePassthrough(t *testing.T) {
 	}
 	if got, ok := app.Store().Get("@redirect_name_native-code").(string); !ok || got != "Native Popup" {
 		t.Fatalf("native PocketBase POST /api/oauth2-redirect was intercepted: name=%q ok=%v status=%d", got, ok, nativeRec.Code)
+	}
+}
+
+
+func TestSameTabCookiePathHeadersHintsAppleCancelAndRateLimits(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("gh-hint", mockidp.User{Subject: "7001", Email: "octo@example.com", Username: "octo"})
+
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers:          idp.Providers(),
+		ExposeMethodsRoute: true,
+	})
+
+	// 1. Native RateLimits rules include custom same-tab OAuth routes.
+	rules := app.Settings().RateLimits.Rules
+	for _, label := range []string{"GET /api/auth/oauth/", "POST /api/auth/oauth/exchange"} {
+		if !slices.ContainsFunc(rules, func(r core.RateLimitRule) bool { return r.Label == label }) {
+			t.Fatalf("expected RateLimit rule %q in %+v", label, rules)
+		}
+	}
+
+	// 2. /api/auth/methods sets public short-lived SWR cache headers.
+	_, mRec := doJSON(t, h, http.MethodGet, "/api/auth/methods", "", nil, nil, http.StatusOK)
+	if cc := mRec.Header().Get("Cache-Control"); cc != "public, max-age=60, stale-while-revalidate=300" {
+		t.Fatalf("unexpected methods Cache-Control: %q", cc)
+	}
+
+	// 3. GitHub start forwards ?login=<email> and scopes __pbauth_oauth_state cookie to /api/oauth2-redirect.
+	ghStart := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/github/start?return_to=%2F&login_hint=octo%40example.com", nil)
+	ghStartRec := httptest.NewRecorder()
+	h.ServeHTTP(ghStartRec, ghStart)
+	if ghStartRec.Code != http.StatusFound {
+		t.Fatalf("github start status = %d", ghStartRec.Code)
+	}
+	ghLoc, _ := url.Parse(ghStartRec.Header().Get("Location"))
+	if ghLoc.Query().Get("login") != "octo@example.com" {
+		t.Fatalf("expected GitHub login param, got %v", ghLoc.Query())
+	}
+	var startCookie *http.Cookie
+	for _, c := range ghStartRec.Result().Cookies() {
+		if c.Name == "__pbauth_oauth_state" {
+			startCookie = c
+		}
+	}
+	if startCookie == nil || startCookie.Path != "/api/oauth2-redirect" {
+		t.Fatalf("expected __pbauth_oauth_state cookie Path=/api/oauth2-redirect, got %+v", startCookie)
+	}
+
+	// 4. Apple user_cancelled_authorize form_post maps to auth_error=cancelled and clears scoped cookie.
+	apStart := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/apple/start?return_to=%2Flogin", nil)
+	apStartRec := httptest.NewRecorder()
+	h.ServeHTTP(apStartRec, apStart)
+	apLoc, _ := url.Parse(apStartRec.Header().Get("Location"))
+	cancelForm := url.Values{
+		"state": {apLoc.Query().Get("state")},
+		"error": {"user_cancelled_authorize"},
+	}.Encode()
+	apCb := httptest.NewRequest(http.MethodPost, "/api/oauth2-redirect", strings.NewReader(cancelForm))
+	apCb.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	apCbRec := httptest.NewRecorder()
+	h.ServeHTTP(apCbRec, apCb)
+	if got := apCbRec.Header().Get("Location"); got != "/login?auth_error=cancelled&auth_provider=apple" {
+		t.Fatalf("Apple cancel redirect = %q, want /login?auth_error=cancelled&auth_provider=apple", got)
+	}
+	var clearCookie *http.Cookie
+	for _, c := range apCbRec.Result().Cookies() {
+		if c.Name == "__pbauth_oauth_state" && c.MaxAge < 0 {
+			clearCookie = c
+		}
+	}
+	if clearCookie == nil || clearCookie.Path != "/api/oauth2-redirect" {
+		t.Fatalf("expected cleared cookie Path=/api/oauth2-redirect, got %+v", clearCookie)
+	}
+
+	// 5. Successful exchange emits Cache-Control: no-store, and /accounts emits private, no-store + Vary: Authorization.
+	cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code=gh-hint&state="+url.QueryEscape(ghLoc.Query().Get("state")), nil)
+	cbReq.AddCookie(startCookie)
+	cbRec := httptest.NewRecorder()
+	h.ServeHTTP(cbRec, cbReq)
+	cbLoc, _ := url.Parse(cbRec.Header().Get("Location"))
+	frag, _ := url.ParseQuery(cbLoc.Fragment)
+
+	exResp, exRec := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", "", map[string]string{"ticket": frag.Get("pbauth_ticket")}, nil, http.StatusOK)
+	if cc := exRec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("expected Cache-Control: no-store on exchange, got %q", cc)
+	}
+	token := exResp["token"].(string)
+	_, accRec := doJSON(t, h, http.MethodGet, "/api/auth/accounts", token, nil, nil, http.StatusOK)
+	if cc := accRec.Header().Get("Cache-Control"); cc != "private, no-store" {
+		t.Fatalf("expected Cache-Control: private, no-store on /accounts, got %q", cc)
+	}
+	if vary := accRec.Header().Get("Vary"); !strings.Contains(vary, "Authorization") {
+		t.Fatalf("expected Vary: Authorization on /accounts, got %q", vary)
 	}
 }

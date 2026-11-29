@@ -135,11 +135,19 @@ func registerAccountRoutes(r *router.Router[*core.RequestEvent], cfg Config) {
 
 	if cfg.ExposeMethodsRoute {
 		r.GET(prefix+"/methods", func(e *core.RequestEvent) error {
+			e.Response.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
 			return e.JSON(http.StatusOK, PublicMethods(e.App, cfg))
 		})
 	}
 
-	accounts := r.Group(prefix + "/accounts").Bind(apis.RequireAuth(colName))
+	accounts := r.Group(prefix + "/accounts").
+		Bind(apis.RequireAuth(colName)).
+		BindFunc(func(e *core.RequestEvent) error {
+			e.Response.Header().Set("Cache-Control", "private, no-store")
+			e.Response.Header().Set("Pragma", "no-cache")
+			e.Response.Header().Set("Vary", "Authorization")
+			return e.Next()
+		})
 	accounts.GET("", func(e *core.RequestEvent) error {
 		return listAccountsHandler(e, cfg)
 	})

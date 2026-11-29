@@ -26,6 +26,7 @@ import (
 
 const (
 	oauthStateCookieName = "__pbauth_oauth_state"
+	oauthStateCookiePath = "/api/oauth2-redirect"
 	oauthStatePrefix     = "pbauth_"
 	oauthTxStorePrefix   = "__pbauth_st_"
 	oauthTkStorePrefix   = "__pbauth_tk_"
@@ -159,6 +160,8 @@ func handleOAuthStart(e *core.RequestEvent, cfg Config) error {
 		} else if prompt != "" {
 			opts = append(opts, oauth2.SetAuthURLParam("prompt", prompt))
 		}
+	} else if pbProvider == ProviderGitHub && loginHint != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("login", loginHint))
 	}
 
 	authURL := provider.BuildAuthURL(state, opts...)
@@ -175,14 +178,16 @@ func handleOAuthStart(e *core.RequestEvent, cfg Config) error {
 		ExpiresAt:         time.Now().Add(oauthTxTTL),
 	}
 
+	now := time.Now()
 	oauthTxMu.Lock()
+	pruneExpiredOAuthEntries(e.App, now)
 	e.App.Store().Set(oauthTxStorePrefix+state, tx)
 	oauthTxMu.Unlock()
 
 	e.SetCookie(&http.Cookie{
 		Name:     oauthStateCookieName,
 		Value:    cookieToken,
-		Path:     "/",
+		Path:     oauthStateCookiePath,
 		MaxAge:   int(oauthTxTTL.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
@@ -224,7 +229,7 @@ func handleSameTabOAuthRedirect(e *core.RequestEvent) error {
 	e.SetCookie(&http.Cookie{
 		Name:     oauthStateCookieName,
 		Value:    "",
-		Path:     "/",
+		Path:     oauthStateCookiePath,
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
@@ -261,6 +266,7 @@ func handleSameTabOAuthRedirect(e *core.RequestEvent) error {
 
 	ticket := security.RandomString(40)
 	oauthTicketMu.Lock()
+	pruneExpiredOAuthEntries(e.App, time.Now())
 	e.App.Store().Set(oauthTkStorePrefix+ticket, pendingOAuthTicket{
 		Provider:          tx.Provider,
 		CanonicalProvider: tx.CanonicalProvider,
@@ -282,6 +288,8 @@ func handleSameTabOAuthRedirect(e *core.RequestEvent) error {
 }
 
 func handleOAuthExchange(e *core.RequestEvent, cfg Config, nextHandler http.Handler) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	e.Response.Header().Set("Pragma", "no-cache")
 	if e.Request.Header.Get("X-PBAuth-Internal") != "" {
 		return e.BadRequestError("Invalid OAuth exchange request.", nil)
 	}
@@ -404,7 +412,7 @@ func normalizeOAuthMode(raw string) string {
 
 func mapOAuthErrorReason(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "access_denied", "cancel", "cancelled", "canceled", "user_cancelled", "user_canceled", "oauth_cancelled", "oauth_canceled":
+	case "access_denied", "cancel", "cancelled", "canceled", "user_cancelled", "user_canceled", "user_cancelled_authorize", "user_cancelled_login", "oauth_cancelled", "oauth_canceled":
 		return "cancelled"
 	case "expired", "oauth_expired", "state_expired", "expired_state", "session_expired", "invalid_state":
 		return "expired"
@@ -545,4 +553,49 @@ func s256Challenge(verifier string) string {
 func sha256Hex(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
+}
+
+func pruneExpiredOAuthEntries(app core.App, now time.Time) {
+	if app == nil {
+		return
+	}
+	store := app.Store()
+	for _, key := range store.Keys() {
+		switch {
+		case strings.HasPrefix(key, oauthTxStorePrefix):
+			if tx, ok := store.Get(key).(pendingOAuthTx); ok && now.After(tx.ExpiresAt) {
+				store.Remove(key)
+			}
+		case strings.HasPrefix(key, oauthTkStorePrefix):
+			if tk, ok := store.Get(key).(pendingOAuthTicket); ok && now.After(tk.ExpiresAt) {
+				store.Remove(key)
+			}
+		}
+	}
+}
+
+func ensureOAuthRateLimitRules(app core.App, cfg Config) error {
+	if app == nil {
+		return nil
+	}
+	prefix := cfg.routePrefix()
+	desired := []core.RateLimitRule{
+		{Label: "GET " + prefix + "/oauth/", MaxRequests: 60, Duration: 60},
+		{Label: "POST " + prefix + "/oauth/exchange", MaxRequests: 40, Duration: 60},
+	}
+	settings := app.Settings()
+	changed := false
+	for _, rule := range desired {
+		if !slices.ContainsFunc(settings.RateLimits.Rules, func(r core.RateLimitRule) bool {
+			return r.Label == rule.Label && r.Audience == rule.Audience
+		}) {
+			settings.RateLimits.Rules = append(settings.RateLimits.Rules, rule)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	settings.RateLimits.Enabled = true
+	return app.Save(settings)
 }

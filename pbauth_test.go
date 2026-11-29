@@ -862,3 +862,71 @@ func TestRegisterMigrationsUpAndDown(t *testing.T) {
 		t.Fatalf("migration Down failed after removing duplicate provider link: %v", err)
 	}
 }
+
+
+func TestAllowExistingUnlinkedUnverifiedWithVerifiedAuthGate(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("g-allow", mockidp.User{Subject: "g-allow", Email: "allowed@example.com"})
+	idp.Register("g-block", mockidp.User{Subject: "g-block", Email: "blocked@example.com"})
+
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers:                       idp.Providers(),
+		AllowExistingUnlinkedEmailMatch: true,
+		IsAuthorizedUser: func(record *core.Record) bool {
+			return record != nil && record.Verified() && !strings.EqualFold(record.Email(), "blocked@example.com")
+		},
+	})
+
+	users, _ := app.FindCollectionByNameOrId("users")
+	for _, email := range []string{"allowed@example.com", "blocked@example.com"} {
+		u := core.NewRecord(users)
+		u.SetEmail(email)
+		u.SetPassword("supersecret123")
+		u.SetVerified(false)
+		if err := app.Save(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Pre-seeded unverified allowlisted user succeeds on first OAuth2 sign-in and becomes verified.
+	res := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-allow", "", false, http.StatusOK)
+	rec := res["record"].(map[string]any)
+	if rec["email"] != "allowed@example.com" || rec["verified"] != true {
+		t.Fatalf("expected verified allowed user, got %v", rec)
+	}
+
+	// Pre-seeded unverified unauthorized user is rejected before persisting any link or verified state.
+	oauthSignIn(t, h, pbauth.ProviderGoogle, "g-block", "", false, http.StatusForbidden)
+	blocked, err := app.FindAuthRecordByEmail("users", "blocked@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blocked.Verified() {
+		t.Fatal("blocked user unexpectedly became verified")
+	}
+	links, err := app.FindAllExternalAuthsByRecord(blocked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != 0 {
+		t.Fatalf("expected 0 external links for blocked user, got %d", len(links))
+	}
+}
+
+func TestHuggingFaceJWKSFromEnv(t *testing.T) {
+	t.Setenv("HF_CLIENT_ID", "hf-id")
+	t.Setenv("HF_CLIENT_SECRET", "hf-secret")
+	providers, err := pbauth.ProvidersFromEnv()
+	if err != nil {
+		t.Fatalf("ProvidersFromEnv failed: %v", err)
+	}
+	for _, p := range providers {
+		if p.Name == pbauth.ProviderHuggingFace {
+			if got := p.Extra["jwksURL"]; got != "https://huggingface.co/oauth/jwks" {
+				t.Fatalf("Hugging Face jwksURL = %v, want https://huggingface.co/oauth/jwks", got)
+			}
+			return
+		}
+	}
+	t.Fatal("Hugging Face provider not returned from ProvidersFromEnv")
+}

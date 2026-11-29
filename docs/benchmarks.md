@@ -6,7 +6,7 @@
 
 ## Measured Linux footprint (`pbauth` + PocketBase)
 
-Measured on Linux x86_64 using a compiled, stripped Go binary (`go build -ldflags="-s -w"`, Go 1.27, PocketBase v0.40.5, embedded SQLite):
+Measured on Linux x86_64 using a compiled, stripped Go binary (`go build -ldflags="-s -w"`, Go 1.27, PocketBase v0.40.6, embedded SQLite):
 
 | Metric                                    | Measured value                    | How it was measured                                                                      |
 | ----------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------- |

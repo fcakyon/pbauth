@@ -10,31 +10,30 @@ const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, "site", "dist");
 const ORIGIN = "https://pbauth.akyonlabs.com";
 const REPO = "https://github.com/fcakyon/pbauth";
-const OG_IMAGE = `${ORIGIN}/og-image.png`;
 const THEME_KEY = "pbauth-site-theme";
 const TODAY = new Date().toISOString().slice(0, 10);
 
 const DOCS = [
   {
     slug: "providers",
-    title: "Providers and same-tab OAuth2",
+    title: "Providers, same-tab OAuth2 and email auth",
     nav: "Providers",
     description:
-      "Set up Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT sign-in for PocketBase with same-tab PKCE redirects, plus email verification and password reset.",
+      "Set up Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT sign-in for PocketBase with same-tab PKCE, email verification and password reset.",
   },
   {
     slug: "linking",
     title: "Account linking and nOAuth defense",
     nav: "Account linking",
     description:
-      "How pbauth links several Google, GitHub or Apple accounts to one PocketBase user with proof tokens, blocks silent email matching and guards the last sign-in.",
+      "How pbauth links Google, GitHub or Apple accounts to one PocketBase user with proof tokens, blocks silent email matching and guards the last sign-in.",
   },
   {
     slug: "ui",
     title: "React sign-in components",
     nav: "React UI",
     description:
-      "AuthCard, LinkedAccounts and SocialSignIn for PocketBase: same-tab OAuth, remembered 1-click sign-in, balanced 1 to 6 provider grids and light or dark themes.",
+      "AuthCard, LinkedAccounts and SocialSignIn for PocketBase: same-tab OAuth, remembered 1-click sign-in, balanced 1 to 6 provider grids and dark mode.",
   },
   {
     slug: "benchmarks",
@@ -244,34 +243,63 @@ function markdown(md, from) {
 
 // ---------- page shell ----------
 
-const ICON = `<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M13 18.5a4.5 4.5 0 1 1 3.6-1.8L23 23.1 21.1 25l-1.4-1.4-1.3 1.3-1.5-1.5 1.3-1.3-2-2A4.5 4.5 0 0 1 13 18.5Zm0-2.4a2.1 2.1 0 1 0 0-4.2 2.1 2.1 0 0 0 0 4.2Z" fill="var(--bg)"/></svg>`;
-const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>rect{fill:#111827}path{fill:#fff}@media (prefers-color-scheme:dark){rect{fill:#f4f4f5}path{fill:#0b0e12}}</style><rect width="32" height="32" rx="8"/><path d="M13 18.5a4.5 4.5 0 1 1 3.6-1.8L23 23.1 21.1 25l-1.4-1.4-1.3 1.3-1.5-1.5 1.3-1.3-2-2A4.5 4.5 0 0 1 13 18.5Zm0-2.4a2.1 2.1 0 1 0 0-4.2 2.1 2.1 0 0 0 0 4.2Z"/></svg>\n`;
+const KEY_PATH =
+  "M13 18.5a4.5 4.5 0 1 1 3.6-1.8L23 23.1 21.1 25l-1.4-1.4-1.3 1.3-1.5-1.5 1.3-1.3-2-2A4.5 4.5 0 0 1 13 18.5Zm0-2.4a2.1 2.1 0 1 0 0-4.2 2.1 2.1 0 0 0 0 4.2Z";
+const ICON = `<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="${KEY_PATH}" fill="var(--bg)"/></svg>`;
+const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>rect{fill:#111827}path{fill:#fff}@media (prefers-color-scheme:dark){rect{fill:#f4f4f5}path{fill:#0b0e12}}</style><rect width="32" height="32" rx="8"/><path d="${KEY_PATH}"/></svg>\n`;
+// Raster icons cannot follow the color scheme, so they use the light colors. rx 0 gives the full-bleed square that iOS
+// rounds itself, because it fills transparent corners with black.
+const rasterIcon = (rx) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="${rx}" fill="#111827"/><path d="${KEY_PATH}" fill="#ffffff"/></svg>`;
+const ICON_LINKS = `<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">`;
 const THEME_ICONS = `<svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
 
-// headMeta returns the SEO block every page shares. The demo reuses it inside the playground's own document.
-function headMeta({ path, title, description, type = "website", ld }) {
+// OG_CARDS maps each share card PNG to its SVG master. The master's <title> doubles as the image alt text.
+const OG_CARDS = {
+  "og-image.png": "docs/assets/og-image.svg",
+  ...Object.fromEntries(
+    readdirSync(join(ROOT, "site", "og"))
+      .filter((name) => name.endsWith(".svg"))
+      .map((name) => [`og/${name.replace(/\.svg$/, ".png")}`, `site/og/${name}`]),
+  ),
+};
+const ogCard = (png) => ({ url: `${ORIGIN}/${png}`, alt: read(OG_CARDS[png]).match(/<title[^>]*>([^<]+)<\/title>/)[1] });
+
+// headMeta returns the SEO block every page shares. The demo reuses it inside the playground's own document. A
+// noindex page, such as the 404, gets only its title, description and robots rule.
+function headMeta({ path, title, description, type = "website", ld, og, noindex = false }) {
+  const head = `<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">`;
+  if (noindex) return `${head}\n<meta name="robots" content="noindex, nofollow">`;
   const url = `${ORIGIN}${path}`;
-  return `<title>${esc(title)}</title>
-<meta name="description" content="${esc(description)}">
+  return `${head}
 <link rel="canonical" href="${url}">
-<meta name="robots" content="index, follow">
+<meta name="robots" content="index, follow, max-image-preview:large">
 <meta property="og:type" content="${type}">
 <meta property="og:site_name" content="pbauth">
+<meta property="og:locale" content="en_US">
 <meta property="og:url" content="${url}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
-<meta property="og:image" content="${OG_IMAGE}">
+<meta property="og:image" content="${og.url}">
+<meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="pbauth: multi-provider OAuth2, email auth and account linking for PocketBase">
+<meta property="og:image:alt" content="${esc(og.alt)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
-<meta name="twitter:image" content="${OG_IMAGE}">
+<meta name="twitter:image" content="${og.url}">
+<meta name="twitter:image:alt" content="${esc(og.alt)}">
 ${jsonLd(ld)}`;
 }
 
-function page({ path, title, description, type, ld, body, nav }) {
+function page({ path, title, description, type, ld, og, noindex, body, nav }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -281,8 +309,8 @@ function page({ path, title, description, type, ld, body, nav }) {
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0e12" media="(prefers-color-scheme: dark)">
 <script>try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-${headMeta({ path, title, description, type, ld })}
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+${headMeta({ path, title, description, type, ld, og, noindex })}
+${ICON_LINKS}
 <link rel="stylesheet" href="/site.css">
 </head>
 <body>
@@ -482,11 +510,13 @@ ${docCards}
   </div>
 </section>`;
   const description =
-    "pbauth adds Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT sign-in, email auth and safe account linking to PocketBase in one Go binary, with React components.";
+    "pbauth adds Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT sign-in, email auth and account linking to PocketBase, with React components.";
+  const og = ogCard("og-image.png");
   return page({
     path: "/",
-    title: "pbauth: OAuth2, email auth and account linking for PocketBase",
+    title: "pbauth: OAuth2, email auth and linking for PocketBase",
     description,
+    og,
     ld: {
       "@context": "https://schema.org",
       "@graph": [
@@ -495,7 +525,7 @@ ${docCards}
           name: "pbauth",
           url: `${ORIGIN}/`,
           description,
-          image: OG_IMAGE,
+          image: og.url,
           applicationCategory: "DeveloperApplication",
           operatingSystem: "Linux, macOS, Windows",
           softwareRequirements: "PocketBase Go framework",
@@ -525,6 +555,7 @@ function docPage(doc) {
   const { html, title, headings } = markdown(md, source);
   const heading = title || doc.title;
   const url = `${ORIGIN}/docs/${doc.slug}/`;
+  const og = ogCard(`og/${doc.slug}.png`);
   const sidebar = `<nav class="side" aria-label="Documentation">
   <p class="side__label">Docs</p>
   <ul>${DOCS.map((d) => `<li><a href="/docs/${d.slug}/"${d.slug === doc.slug ? ' aria-current="page"' : ""}>${esc(d.nav)}</a></li>`).join("")}</ul>
@@ -542,10 +573,11 @@ ${html}
 </div>`;
   return page({
     path: `/docs/${doc.slug}/`,
-    title: `${heading} · pbauth`,
+    title: `${doc.title} · pbauth`,
     description: doc.description,
     type: "article",
     nav: doc.slug === "benchmarks" ? "benchmarks" : "docs",
+    og,
     ld: {
       "@context": "https://schema.org",
       "@graph": [
@@ -555,7 +587,7 @@ ${html}
           description: doc.description,
           url,
           mainEntityOfPage: url,
-          image: OG_IMAGE,
+          image: og.url,
           inLanguage: "en",
           dateModified: TODAY,
           about: { "@type": "SoftwareSourceCode", name: "pbauth", codeRepository: REPO },
@@ -580,18 +612,20 @@ function demo() {
   if (!existsSync(join(dist, "index.html"))) throw new Error("web/dist-demo is missing. Run `npm run build` in web/ first.");
   cpSync(dist, join(OUT, "demo"), { recursive: true });
   const description =
-    "Try pbauth's React sign-in card and linked accounts list in your browser: 1 to 6 providers, remembered 1-click sign-in, email flows and light or dark themes.";
+    "Try pbauth's React sign-in card and linked accounts list in your browser: 1 to 6 providers, remembered 1-click sign-in, email flows and dark mode.";
+  const og = ogCard("og/demo.png");
   const head = headMeta({
     path: "/demo/",
     title: "pbauth demo: React sign-in playground for PocketBase",
     description,
+    og,
     ld: {
       "@context": "https://schema.org",
       "@type": "WebApplication",
       name: "pbauth playground",
       url: `${ORIGIN}/demo/`,
       description,
-      image: OG_IMAGE,
+      image: og.url,
       applicationCategory: "DeveloperApplication",
       operatingSystem: "Any",
       browserRequirements: "Requires JavaScript",
@@ -601,19 +635,87 @@ function demo() {
   });
   const index = readFileSync(join(dist, "index.html"), "utf8");
   if (!/<title>[^<]*<\/title>/.test(index)) throw new Error("web/dist-demo/index.html has no <title> to replace.");
-  write("demo/index.html", index.replace(/<title>[^<]*<\/title>/, `${head}\n<link rel="icon" href="/favicon.svg" type="image/svg+xml">`));
+  write("demo/index.html", index.replace(/<title>[^<]*<\/title>/, `${head}\n${ICON_LINKS}`));
 }
 
-// ---------- OpenGraph image ----------
+// ---------- 404 ----------
 
-function ogImage() {
-  const svg = join(ROOT, "docs", "assets", "og-image.svg");
-  const png = join(OUT, "og-image.png");
-  for (const bin of [join(homedir(), ".local", "bin", "rsvg-convert"), "rsvg-convert"]) {
-    const run = spawnSync(bin, ["-w", "1200", "-h", "630", svg, "-o", png], { stdio: "pipe" });
-    if (run.status === 0 && existsSync(png)) return;
-  }
-  throw new Error("rsvg-convert is required to render og-image.png (install librsvg).");
+function notFound() {
+  const body = `<section class="hero wrap">
+  <p class="eyebrow">404</p>
+  <h1>Page not found</h1>
+  <p class="lede">This page does not exist or has moved. The docs and the live demo cover everything pbauth does.</p>
+  <div class="cta">
+    <a class="button button--primary" href="/">Go to the home page</a>
+    <a class="button" href="/docs/providers/">Read the docs</a>
+  </div>
+</section>`;
+  return page({
+    path: "/404.html",
+    title: "Page not found · pbauth",
+    description:
+      "This pbauth page does not exist or has moved. Find PocketBase OAuth2 setup, account linking, React sign-in components and benchmarks in the docs.",
+    noindex: true,
+    body,
+  });
+}
+
+// ---------- OpenGraph cards and icons ----------
+
+const RSVG = [join(homedir(), ".local", "bin", "rsvg-convert"), "rsvg-convert"].find(
+  (bin) => spawnSync(bin, ["--version"]).status === 0,
+);
+
+// png renders an SVG file from the repository, or SVG markup passed as svg, into site/dist with librsvg.
+function png(path, width, height, { file, svg }) {
+  if (!RSVG) throw new Error("rsvg-convert is required to render the OpenGraph cards and icons (install librsvg).");
+  const out = join(OUT, path);
+  mkdirSync(dirname(out), { recursive: true });
+  const run = spawnSync(RSVG, ["-w", `${width}`, "-h", `${height}`, "-o", out, ...(file ? [join(ROOT, file)] : [])], { input: svg });
+  if (run.status !== 0) throw new Error(`rsvg-convert failed on ${path}: ${run.stderr}`);
+}
+
+// ico wraps one 32 x 32 PNG in an ICO container: a 6-byte header, one 16-byte directory entry, then the PNG bytes.
+function ico(image) {
+  const head = Buffer.alloc(22);
+  head.writeUInt16LE(1, 2);
+  head.writeUInt16LE(1, 4);
+  head.writeUInt8(32, 6);
+  head.writeUInt8(32, 7);
+  head.writeUInt16LE(1, 10);
+  head.writeUInt16LE(32, 12);
+  head.writeUInt32LE(image.length, 14);
+  head.writeUInt32LE(22, 18);
+  return Buffer.concat([head, image]);
+}
+
+function images() {
+  for (const [path, file] of Object.entries(OG_CARDS)) png(path, 1200, 630, { file });
+  png("favicon-32x32.png", 32, 32, { svg: rasterIcon(8) });
+  png("icon-192.png", 192, 192, { svg: rasterIcon(8) });
+  png("icon-512.png", 512, 512, { svg: rasterIcon(8) });
+  png("apple-touch-icon.png", 180, 180, { svg: rasterIcon(0) });
+  write("favicon.ico", ico(readFileSync(join(OUT, "favicon-32x32.png"))));
+  write(
+    "site.webmanifest",
+    `${JSON.stringify(
+      {
+        name: "pbauth",
+        short_name: "pbauth",
+        description: "OAuth2, email auth and account linking for PocketBase",
+        start_url: "/",
+        display: "browser",
+        background_color: "#ffffff",
+        theme_color: "#111827",
+        icons: [
+          { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  );
 }
 
 // ---------- llms.txt, sitemap and robots ----------
@@ -661,7 +763,8 @@ for (const doc of DOCS) {
   write(`docs/${doc.slug}.md`, existsSync(source) ? readFileSync(source, "utf8") : `${FALLBACK[doc.slug]}\n`);
 }
 demo();
-ogImage();
+images();
+write("404.html", notFound());
 write("llms.txt", llms());
 write("CNAME", "pbauth.akyonlabs.com\n");
 write(".nojekyll", "");

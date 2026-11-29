@@ -136,7 +136,10 @@ func providersFromEnv(strict bool) ([]core.OAuth2ProviderConfig, error) {
 			AuthURL:      "https://huggingface.co/oauth/authorize",
 			TokenURL:     "https://huggingface.co/oauth/token",
 			UserInfoURL:  "https://huggingface.co/oauth/userinfo",
-			Extra:        map[string]any{"issuers": []string{"https://huggingface.co"}},
+			Extra: map[string]any{
+				"issuers": []string{"https://huggingface.co"},
+				"jwksURL": "https://huggingface.co/oauth/jwks",
+			},
 		})
 	}
 
