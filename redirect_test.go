@@ -1,0 +1,296 @@
+package pbauth_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/fcakyon/pbauth"
+	"github.com/fcakyon/pbauth/mockidp"
+	"github.com/pocketbase/pocketbase/tools/subscriptions"
+)
+
+func TestSameTabOAuthGoogleLoginAndConnect(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("g-same-1", mockidp.User{
+		Subject: "sub-same-g1",
+		Email:   "ada@gmail.com",
+		Name:    "Ada Lovelace",
+	})
+	idp.Register("gh-same-1", mockidp.User{
+		Subject:  "9001",
+		Email:    "ada@github.example",
+		Username: "ada",
+	})
+
+	_, h := setupTestServer(t, pbauth.Config{
+		Providers:          idp.Providers(),
+		ExposeMethodsRoute: true,
+	})
+
+	// 1. Start Google same-tab OAuth with login_hint and return_to.
+	startReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/google/start?return_to=%2Fapp%3Ftab%3Dhome&login_hint=ada%40gmail.com", nil)
+	startReq.Host = "app.example.test"
+	startRec := httptest.NewRecorder()
+	h.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusFound {
+		t.Fatalf("start status = %d, want 302; body=%s", startRec.Code, startRec.Body.String())
+	}
+	if cc := startRec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("missing Cache-Control: no-store on start: %q", cc)
+	}
+	loc, err := url.Parse(startRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("invalid redirect Location: %v", err)
+	}
+	q := loc.Query()
+	state := q.Get("state")
+	if !strings.HasPrefix(state, "pbauth_") {
+		t.Fatalf("unexpected state: %q", state)
+	}
+	if q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256" {
+		t.Fatalf("missing PKCE S256 params: %v", q)
+	}
+	if q.Get("login_hint") != "ada@gmail.com" {
+		t.Fatalf("expected login_hint, got %q", q.Get("login_hint"))
+	}
+	if !strings.HasSuffix(q.Get("redirect_uri"), "/api/oauth2-redirect") {
+		t.Fatalf("unexpected redirect_uri: %q", q.Get("redirect_uri"))
+	}
+
+	var stateCookie *http.Cookie
+	for _, c := range startRec.Result().Cookies() {
+		if c.Name == "__pbauth_oauth_state" {
+			stateCookie = c
+		}
+	}
+	if stateCookie == nil || !stateCookie.HttpOnly || stateCookie.MaxAge < 600 || stateCookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("unexpected state cookie: %+v", stateCookie)
+	}
+
+	// 2. Callback returns one-time ticket in URL fragment and clears state cookie.
+	cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code=g-same-1&state="+url.QueryEscape(state), nil)
+	cbReq.Host = "app.example.test"
+	cbReq.AddCookie(stateCookie)
+	cbRec := httptest.NewRecorder()
+	h.ServeHTTP(cbRec, cbReq)
+	if cbRec.Code != http.StatusSeeOther {
+		t.Fatalf("callback status = %d, want 303; body=%s", cbRec.Code, cbRec.Body.String())
+	}
+	if cc := cbRec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("missing Cache-Control: no-store on callback: %q", cc)
+	}
+	cleared := false
+	for _, c := range cbRec.Result().Cookies() {
+		if c.Name == "__pbauth_oauth_state" && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatal("expected __pbauth_oauth_state cookie to be cleared")
+	}
+
+	cbLoc, err := url.Parse(cbRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse callback Location: %v", err)
+	}
+	if cbLoc.Path != "/app" || cbLoc.RawQuery != "tab=home" {
+		t.Fatalf("unexpected callback redirect target: %s", cbLoc.String())
+	}
+	frag, _ := url.ParseQuery(cbLoc.Fragment)
+	ticket := frag.Get("pbauth_ticket")
+	if ticket == "" || frag.Get("pbauth_mode") != "login" || frag.Get("pbauth_provider") != "google" {
+		t.Fatalf("unexpected callback fragment: %v", frag)
+	}
+
+	// 3. Exchange ticket for session token.
+	exResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", "", map[string]string{"ticket": ticket}, nil, http.StatusOK)
+	token, _ := exResp["token"].(string)
+	recObj, _ := exResp["record"].(map[string]any)
+	userID, _ := recObj["id"].(string)
+	if token == "" || userID == "" {
+		t.Fatalf("expected token and user record on exchange, got %v", exResp)
+	}
+
+	// Ticket cannot be replayed.
+	doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", "", map[string]string{"ticket": ticket}, nil, http.StatusBadRequest)
+
+	// 4. Same-tab connect mode links GitHub onto the same canonical user.
+	cStartReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/github/start?mode=connect&return_to=%2Fsettings", nil)
+	cStartReq.Host = "app.example.test"
+	cStartRec := httptest.NewRecorder()
+	h.ServeHTTP(cStartRec, cStartReq)
+	cLoc, _ := url.Parse(cStartRec.Header().Get("Location"))
+	cState := cLoc.Query().Get("state")
+	var cCookie *http.Cookie
+	for _, c := range cStartRec.Result().Cookies() {
+		if c.Name == "__pbauth_oauth_state" {
+			cCookie = c
+		}
+	}
+
+	cCbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code=gh-same-1&state="+url.QueryEscape(cState), nil)
+	cCbReq.Host = "app.example.test"
+	cCbReq.AddCookie(cCookie)
+	cCbRec := httptest.NewRecorder()
+	h.ServeHTTP(cCbRec, cCbReq)
+	cCbLoc, _ := url.Parse(cCbRec.Header().Get("Location"))
+	cFrag, _ := url.ParseQuery(cCbLoc.Fragment)
+	if cFrag.Get("pbauth_mode") != "connect" || cFrag.Get("pbauth_provider") != "github" {
+		t.Fatalf("unexpected connect fragment: %v", cFrag)
+	}
+
+	proofResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", token, map[string]string{"ticket": cFrag.Get("pbauth_ticket")}, nil, http.StatusOK)
+	meta, _ := proofResp["meta"].(map[string]any)
+	proof, _ := meta["proof"].(string)
+	if proof == "" {
+		t.Fatalf("expected proof in meta, got %v", proofResp)
+	}
+
+	connectResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", token, map[string]any{"proof": proof}, nil, http.StatusOK)
+	if rec, _ := connectResp["record"].(map[string]any); rec["id"] != userID {
+		t.Fatalf("user changed during connect: %v vs %v", rec["id"], userID)
+	}
+	accounts, _ := connectResp["accounts"].([]any)
+	if len(accounts) != 2 {
+		t.Fatalf("expected 2 connected accounts, got %d (%v)", len(accounts), accounts)
+	}
+}
+
+func TestSameTabOAuthAppleFormPostWithName(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("apple-same-1", mockidp.User{
+		Subject:     "001122.apple-same",
+		HideMyEmail: true,
+	})
+
+	_, h := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+	})
+
+	startReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/apple/start?return_to=%2Fwelcome", nil)
+	startReq.Host = "app.example.test"
+	startRec := httptest.NewRecorder()
+	h.ServeHTTP(startRec, startReq)
+	loc, _ := url.Parse(startRec.Header().Get("Location"))
+	q := loc.Query()
+	if q.Get("response_mode") != "form_post" {
+		t.Fatalf("expected response_mode=form_post on Apple auth URL, got %q", q.Get("response_mode"))
+	}
+
+	form := url.Values{
+		"state": {q.Get("state")},
+		"code":  {"apple-same-1"},
+		"user":  {`{"name":{"firstName":"Grace","lastName":"Hopper"}}`},
+	}.Encode()
+	postReq := httptest.NewRequest(http.MethodPost, "/api/oauth2-redirect", strings.NewReader(form))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postRec := httptest.NewRecorder()
+	h.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusSeeOther {
+		t.Fatalf("Apple form_post callback status = %d, want 303; body=%s", postRec.Code, postRec.Body.String())
+	}
+
+	cbLoc, _ := url.Parse(postRec.Header().Get("Location"))
+	frag, _ := url.ParseQuery(cbLoc.Fragment)
+	exResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", "", map[string]string{"ticket": frag.Get("pbauth_ticket")}, nil, http.StatusOK)
+	recObj, _ := exResp["record"].(map[string]any)
+	if recObj["name"] != "Grace Hopper" {
+		t.Fatalf("expected Apple redirect name Grace Hopper, got %v", recObj["name"])
+	}
+}
+
+func TestSameTabOAuthSafetyAndNativePassthrough(t *testing.T) {
+	idp := mockidp.New(t)
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers:          idp.Providers(),
+		ExposeMethodsRoute: true,
+		MaxPerProvider:     map[string]int{"github": 0},
+	})
+
+	// 1. Open redirect targets sanitize to "/".
+	for _, unsafe := range []string{
+		"https://evil.example/phish",
+		"//evil.example/phish",
+		"/\\evil.example/phish",
+		"/%2fevil.example",
+		"/%5cevil.example",
+		"javascript:alert(1)",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/google/start?return_to="+url.QueryEscape(unsafe), nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		loc, _ := url.Parse(rec.Header().Get("Location"))
+		var cookie *http.Cookie
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == "__pbauth_oauth_state" {
+				cookie = c
+			}
+		}
+		cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?error=access_denied&state="+url.QueryEscape(loc.Query().Get("state")), nil)
+		cbReq.AddCookie(cookie)
+		cbRec := httptest.NewRecorder()
+		h.ServeHTTP(cbRec, cbReq)
+		if got := cbRec.Header().Get("Location"); got != "/?auth_error=cancelled&auth_provider=google" {
+			t.Fatalf("unsafe return_to %q produced %q", unsafe, got)
+		}
+	}
+
+	// 2. Cookie mismatch returns 303 expired and clears cookie.
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/google/start?return_to=%2Flogin", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	loc, _ := url.Parse(rec.Header().Get("Location"))
+	cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code=abc&state="+url.QueryEscape(loc.Query().Get("state")), nil)
+	cbReq.AddCookie(&http.Cookie{Name: "__pbauth_oauth_state", Value: "wrong"})
+	cbRec := httptest.NewRecorder()
+	h.ServeHTTP(cbRec, cbReq)
+	if cbRec.Code != http.StatusSeeOther || cbRec.Header().Get("Location") != "/login?auth_error=expired&auth_provider=google" {
+		t.Fatalf("cookie mismatch produced %d %q", cbRec.Code, cbRec.Header().Get("Location"))
+	}
+
+	// 3. Explicit MaxPerProvider=0 stays 0 in /methods and blocks linking.
+	methodsResp, _ := doJSON(t, h, http.MethodGet, "/api/auth/methods", "", nil, nil, http.StatusOK)
+	maxMap, _ := methodsResp["max_per_provider"].(map[string]any)
+	if v, ok := maxMap["github"].(float64); !ok || v != 0 {
+		t.Fatalf("expected max_per_provider.github=0, got %v", maxMap)
+	}
+
+	idp.Register("g-lim", mockidp.User{Subject: "sub-lim-g", Email: "lim@gmail.com"})
+	idp.Register("gh-lim", mockidp.User{Subject: "sub-lim-gh", Email: "lim@github.com"})
+	gAuth := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-lim", "", false, http.StatusOK)
+	gToken, _ := gAuth["token"].(string)
+	ghProof := oauthSignIn(t, h, pbauth.ProviderGitHub, "gh-lim", gToken, true, http.StatusOK)
+	pToken, _ := ghProof["meta"].(map[string]any)["proof"].(string)
+	doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", gToken, map[string]any{"proof": pToken}, nil, http.StatusBadRequest)
+
+	// 4. Non-pbauth_ state passes through to native PocketBase /api/oauth2-redirect handler (both GET & POST).
+	client := subscriptions.NewDefaultClient()
+	client.Subscribe("@oauth2")
+	app.SubscriptionsBroker().Register(client)
+	defer app.SubscriptionsBroker().Unregister(client.Id())
+
+	msgCh := make(chan subscriptions.Message, 1)
+	go func() {
+		msgCh <- <-client.Channel()
+	}()
+
+	nativeForm := url.Values{
+		"state": {client.Id()},
+		"code":  {"native-code"},
+		"user":  {`{"name":{"firstName":"Native","lastName":"Popup"}}`},
+	}.Encode()
+	nativeReq := httptest.NewRequest(http.MethodPost, "/api/oauth2-redirect", strings.NewReader(nativeForm))
+	nativeReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	nativeRec := httptest.NewRecorder()
+	h.ServeHTTP(nativeRec, nativeReq)
+	msg := <-msgCh
+	if !strings.Contains(string(msg.Data), "native-code") {
+		t.Fatalf("expected native @oauth2 message with native-code, got %s", string(msg.Data))
+	}
+	if got, ok := app.Store().Get("@redirect_name_native-code").(string); !ok || got != "Native Popup" {
+		t.Fatalf("native PocketBase POST /api/oauth2-redirect was intercepted: name=%q ok=%v status=%d", got, ok, nativeRec.Code)
+	}
+}

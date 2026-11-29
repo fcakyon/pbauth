@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="610" viewBox="0 0 1000 610" role="img" aria-labelledby="title desc">
+<title id="title">Idle RAM: PocketBase with pbauth versus Better Auth and Supabase</title>
+<desc id="desc">Log-scale bars. One self-hosted app: PocketBase with pbauth measured at 37.2 MiB VmRSS, Better Auth with Postgres estimated at 130 to 300 MiB, Supabase self-hosted estimated at 1.5 to 3 GB with a documented 4 GB minimum. Five isolated apps: pbauth measured at 185.6 MiB total, Better Auth estimated at 450 to 900 MiB with shared Postgres or 0.7 to 1.5 GB with isolated databases, Supabase estimated at 7.5 to 15 GB or more.</desc>
+<style>
+text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }
+.ram-bg { fill: #ffffff; stroke: #e5e7eb; }
+.ram-h1 { font-size: 20px; font-weight: 600; fill: #111827; letter-spacing: -0.01em; }
+.ram-m { font-size: 13px; fill: #4b5563; }
+.ram-cap { font-size: 12px; font-weight: 600; fill: #6b7280; letter-spacing: 0.06em; text-transform: uppercase; }
+.ram-name { font-size: 14px; font-weight: 500; fill: #111827; }
+.ram-nameus { font-size: 14px; font-weight: 700; fill: #111827; }
+.ram-sub { font-size: 12px; fill: #6b7280; }
+.ram-val { font-size: 14px; font-weight: 500; fill: #374151; }
+.ram-valus { font-size: 14px; font-weight: 700; fill: #1d4ed8; }
+.ram-tick { font-size: 11.5px; fill: #6b7280; }
+.ram-tiny { font-size: 10.5px; fill: #6b7280; }
+.ram-foot { font-size: 12px; fill: #6b7280; }
+.ram-grid { stroke: #f1f3f5; }
+.ram-axis { stroke: #d1d5db; }
+.ram-bar { fill: #2563eb; }
+.ram-band { fill: #cbd5e1; stroke: #94a3b8; stroke-width: 1; }
+.ram-track { stroke: #d1d5db; stroke-dasharray: 2 4; }
+.ram-chev { fill: none; stroke: #94a3b8; stroke-width: 1.5; }
+.ram-mark { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+@media (prefers-color-scheme: dark) {
+.ram-bg { fill: #0b0e12; stroke: #24282b; }
+.ram-h1, .ram-name, .ram-nameus { fill: #f4f4f5; }
+.ram-m { fill: #c4c4cc; }
+.ram-cap, .ram-sub, .ram-tick, .ram-tiny, .ram-foot { fill: #a1a1aa; }
+.ram-val { fill: #e4e4e7; }
+.ram-valus { fill: #7cb4ff; }
+.ram-grid { stroke: #1a1e23; }
+.ram-axis { stroke: #3a3f44; }
+.ram-bar { fill: #7cb4ff; }
+.ram-band { fill: #3a414b; stroke: #6b7280; }
+.ram-track { stroke: #3a3f44; }
+.ram-chev { stroke: #6b7280; }
+.ram-mark { fill: #0b0e12; stroke: #a1a1aa; }
+}
+</style>
+<defs></defs>
+<rect x="0.5" y="0.5" width="999" height="609" rx="16" class="ram-bg"/>
+<text x="32" y="46" class="ram-h1">Idle RAM for self-hosted auth</text>
+<text x="32" y="70" class="ram-m">Log scale. pbauth is measured on Linux. The others are documented or typical stack footprints.</text>
+<rect x="32" y="88" width="22" height="10" rx="2" class="ram-bar"/>
+<text x="62" y="97" class="ram-m">VmRSS measured</text>
+<rect x="176" y="88" width="22" height="10" rx="2" class="ram-band"/>
+<text x="206" y="97" class="ram-m">documented / typical stack (estimate)</text>
+<line x1="300" y1="124" x2="300" y2="474" class="ram-grid"/>
+<text x="300" y="494" class="ram-tick" text-anchor="middle">16 MiB</text>
+<line x1="404" y1="124" x2="404" y2="474" class="ram-grid"/>
+<text x="404" y="494" class="ram-tick" text-anchor="middle">64 MiB</text>
+<line x1="508" y1="124" x2="508" y2="474" class="ram-grid"/>
+<text x="508" y="494" class="ram-tick" text-anchor="middle">256 MiB</text>
+<line x1="612" y1="124" x2="612" y2="474" class="ram-grid"/>
+<text x="612" y="494" class="ram-tick" text-anchor="middle">1 GiB</text>
+<line x1="716" y1="124" x2="716" y2="474" class="ram-grid"/>
+<text x="716" y="494" class="ram-tick" text-anchor="middle">4 GiB</text>
+<line x1="820" y1="124" x2="820" y2="474" class="ram-grid"/>
+<text x="820" y="494" class="ram-tick" text-anchor="middle">16 GiB</text>
+<line x1="300" y1="474" x2="820" y2="474" class="ram-axis"/>
+<text x="32" y="140" class="ram-cap">1 self-hosted app</text>
+<text x="32" y="170" class="ram-nameus">PocketBase + pbauth</text>
+<text x="32" y="187" class="ram-sub">24.2 MiB Go binary · embedded SQLite</text>
+<rect x="300" y="164" width="63.21528702361229" height="16" rx="3" class="ram-bar"/>
+<text x="842" y="170" class="ram-valus">37.2 MiB</text>
+<text x="842" y="187" class="ram-sub">measured VmRSS</text>
+<text x="32" y="216" class="ram-name">Better Auth + Postgres</text>
+<text x="32" y="233" class="ram-sub">Node.js · 80–150 MiB on SQLite</text>
+<line x1="300" y1="218" x2="457.1631262774796" y2="218" class="ram-track"/>
+<rect x="457.1631262774796" y="210" width="62.73544562830625" height="16" rx="3" class="ram-band"/>
+<text x="842" y="216" class="ram-val">130–300 MiB</text>
+<text x="842" y="233" class="ram-sub">typical estimate</text>
+<text x="32" y="262" class="ram-name">Supabase self-hosted</text>
+<text x="32" y="279" class="ram-sub">Docker stack · 4 GB RAM docs minimum</text>
+<line x1="300" y1="264" x2="642.4180500375" y2="264" class="ram-track"/>
+<rect x="642.4180500375" y="256" width="52" height="16" rx="3" class="ram-band"/>
+<path d="M716 251 l5 5 -5 5 -5 -5z" class="ram-mark"/>
+<text x="716" y="247" class="ram-tiny" text-anchor="middle">4 GB docs min</text>
+<text x="842" y="262" class="ram-val">1.5–3 GB</text>
+<text x="842" y="279" class="ram-sub">typical idle stack</text>
+<text x="32" y="318" class="ram-cap">5 isolated self-hosted apps</text>
+<text x="32" y="348" class="ram-nameus">PocketBase + pbauth</text>
+<text x="32" y="365" class="ram-sub">5 processes · 5 SQLite DBs · ~37.1 MiB each</text>
+<rect x="300" y="342" width="183.85453792212854" height="16" rx="3" class="ram-bar"/>
+<text x="842" y="348" class="ram-valus">185.6 MiB</text>
+<text x="842" y="365" class="ram-sub">measured VmRSS</text>
+<text x="32" y="394" class="ram-name">Better Auth + Postgres</text>
+<text x="32" y="411" class="ram-sub">5 Node apps · one shared Postgres</text>
+<line x1="300" y1="396" x2="550.316621943286" y2="396" class="ram-track"/>
+<rect x="550.316621943286" y="388" width="52" height="16" rx="3" class="ram-band"/>
+<text x="842" y="394" class="ram-val">450–900 MiB</text>
+<text x="842" y="411" class="ram-sub">0.7–1.5 GB isolated</text>
+<text x="32" y="440" class="ram-name">Supabase self-hosted</text>
+<text x="32" y="457" class="ram-sub">5 isolated Docker stacks</text>
+<line x1="300" y1="442" x2="763.158310971643" y2="442" class="ram-track"/>
+<rect x="763.158310971643" y="434" width="52" height="16" rx="3" class="ram-band"/>
+<path d="M819.158310971643 437 l5 5 -5 5" class="ram-chev"/>
+<text x="842" y="440" class="ram-val">7.5–15+ GB</text>
+<text x="842" y="457" class="ram-sub">typical estimate</text>
+<text x="32" y="544" class="ram-foot">pbauth: PocketBase v0.40.5 + pbauth, stripped Linux binary 24.2 MiB, warmed idle VmRSS (37.8 MiB after live OAuth security probes).</text>
+<text x="32" y="566" class="ram-foot">Better Auth and Supabase: typical stack footprints and Supabase’s documented 4 GB minimum, not measured here.</text>
+</svg>

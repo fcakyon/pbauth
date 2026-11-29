@@ -1,0 +1,48 @@
+{
+  "name": "pbauth",
+  "version": "0.1.0",
+  "description": "Compact light and dark PocketBase sign-in, email auth and linked accounts for React.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./dist/pbauth.js",
+  "module": "./dist/pbauth.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/pbauth.js"
+    },
+    "./pbauth.css": "./dist/pbauth.css",
+    "./logos/*": "./src/logos/*"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build && tsc -p tsconfig.build.json && vite build --mode demo",
+    "preview": "vite preview --outDir dist-demo"
+  },
+  "peerDependencies": {
+    "pocketbase": ">=0.26",
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "jsdom": "^27.4.0",
+    "pocketbase": "^0.29.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0",
+    "vitest": "^5.0.0"
+  }
+}

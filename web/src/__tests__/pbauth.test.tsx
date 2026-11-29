@@ -1,0 +1,973 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type PocketBase from "pocketbase";
+import { ClientResponseError, type RecordAuthResponse } from "pocketbase";
+import { StrictMode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "../demo/App";
+import {
+  AuthCard,
+  createPBAuthClient,
+  DEFAULT_PROOF_HEADER,
+  LinkedAccounts,
+  PROVIDER_IDS,
+  ProviderLogo,
+  SocialSignIn,
+} from "../index";
+import type { AccountsList, PBAuthClient, ProviderId, PublicMethods, RememberedLogin } from "../types";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+
+const AUTH: RecordAuthResponse = {
+  token: "t",
+  record: { id: "me", collectionId: "c", collectionName: "users", email: "ada@example.com" },
+};
+
+const METHODS: PublicMethods = {
+  providers: { google: true, microsoft: true, github: true, apple: true, oidc: true, oidc2: true },
+  email_password: true,
+  signup: true,
+  email_verification: true,
+  password_reset: true,
+};
+
+const token = (claims: Record<string, unknown>) =>
+  `e30.${btoa(JSON.stringify(claims)).replace(/=+$/, "")}.sig`;
+
+function fakeClient(over: Partial<PBAuthClient> = {}): PBAuthClient {
+  return {
+    currentUserId: () => "me",
+    getMethods: vi.fn(async () => METHODS),
+    signInWithProvider: vi.fn(async () => AUTH),
+    signInWithEmail: vi.fn(async () => AUTH),
+    signUpWithEmail: vi.fn(async () => AUTH.record),
+    requestEmailVerification: vi.fn(async () => true),
+    confirmEmailVerification: vi.fn(async () => true),
+    requestPasswordReset: vi.fn(async () => true),
+    confirmPasswordReset: vi.fn(async () => true),
+    listConnectedAccounts: vi.fn(async () => ({ accounts: [], providers: {} })),
+    proveSocialAccount: vi.fn(async (provider: ProviderId) => ({ proof: "p", owner: "", provider, email: "" })),
+    connectSocialAccount: vi.fn(async () => AUTH),
+    disconnectSocialAccount: vi.fn(async () => undefined),
+    readRememberedLogin: () => null,
+    saveRememberedLogin: vi.fn(),
+    completeRedirect: vi.fn(async () => ({ kind: "none" }) as const),
+    ...over,
+  };
+}
+
+const remembering = (profile: RememberedLogin) => fakeClient({ readRememberedLogin: () => profile });
+
+// stubLocation replaces window.location with a stub whose assign records same-tab navigations.
+function stubLocation(path = "/signin") {
+  const url = new URL(path, "http://localhost:3000");
+  const assign = vi.fn();
+  vi.stubGlobal("location", { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, hash: url.hash, assign });
+  const open = vi.fn();
+  vi.stubGlobal("open", open);
+  const visited = () => new URL(assign.mock.lastCall![0], url);
+  return { assign, open, visited };
+}
+
+const here = () => `${location.pathname}${location.search}${location.hash}`;
+
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe("ProviderLogo", () => {
+  const COLOR: Record<string, string[]> = {
+    google: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"],
+    microsoft: ["#F25022", "#7FBA00", "#00A4EF", "#FFB900"],
+    huggingface: ["#FFD21E", "#FF9D0B"],
+  };
+  const MONO: Record<string, { light: string; dark: string }> = {
+    github: { light: "#181717", dark: "#FFFFFF" },
+    apple: { light: "#000000", dark: "#FFFFFF" },
+    chatgpt: { light: "#0D0D0D", dark: "#FFFFFF" },
+  };
+  const fills = (el: Element) => [...el.querySelectorAll("path")].map((p) => p.getAttribute("fill"));
+
+  it.each(PROVIDER_IDS.flatMap((id) => (["light", "dark"] as const).map((theme) => [id, theme] as const)))(
+    "draws %s for the %s theme",
+    (id, theme) => {
+      const { container } = render(<ProviderLogo provider={id} theme={theme} />);
+      const svgs = container.querySelectorAll("svg");
+      expect(svgs).toHaveLength(1);
+      expect(svgs[0].getAttribute("viewBox")).toBeTruthy();
+      if (COLOR[id]) expect(fills(svgs[0])).toEqual(expect.arrayContaining(COLOR[id]));
+      else expect(new Set(fills(svgs[0]))).toEqual(new Set([MONO[id][theme]]));
+    },
+  );
+
+  it("draws both mono variants for auto and leaves the choice to the theme tokens", () => {
+    const { container } = render(<ProviderLogo provider="github" theme="auto" />);
+    expect(container.querySelector("[data-pbauth-theme='auto']")).not.toBeNull();
+    expect(fills(container.querySelector(".pbauth-logo__light")!)).toEqual(["#181717"]);
+    expect(fills(container.querySelector(".pbauth-logo__dark")!)).toEqual(["#FFFFFF"]);
+  });
+
+  it("reads PocketBase names and draws ChatGPT in brand green on request", () => {
+    const { container } = render(<ProviderLogo provider="oidc2" colorMode="brand" />);
+    expect(container.querySelector(".pbauth-logo--chatgpt")).not.toBeNull();
+    expect(fills(container)).toEqual(["#10A37F"]);
+  });
+
+  it("draws nothing for an unknown provider", () => {
+    const { container } = render(<ProviderLogo provider="myspace" />);
+    expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("SocialSignIn", () => {
+  it("shows one labelled button for a single provider", () => {
+    const onSelect = vi.fn();
+    const { container } = render(<SocialSignIn providers={["google"]} onSelect={onSelect} />);
+    expect(container.querySelector(".pbauth-social--labels")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(screen.getByText("Continue with Google")).toBeTruthy();
+    expect(onSelect).toHaveBeenCalledWith("google");
+  });
+
+  it.each([1, 2, 3, 4, 5, 6])("lays out %i providers in their balanced grid", (n) => {
+    const { container } = render(
+      <SocialSignIn providers={PROVIDER_IDS.slice(0, n)} layout="icons" onSelect={() => {}} />,
+    );
+    expect(container.querySelector(`.pbauth-social__grid[data-count='${n}']`)).not.toBeNull();
+    expect(container.querySelector(n === 1 ? ".pbauth-social--labels" : ".pbauth-social--icons")).not.toBeNull();
+    expect(container.querySelectorAll(".pbauth-social__label")).toHaveLength(n === 1 ? 1 : 0);
+  });
+
+  it("shows six logo tiles side by side with accessible names", () => {
+    const { container } = render(<SocialSignIn providers={PROVIDER_IDS} onSelect={() => {}} />);
+    expect(container.querySelector(".pbauth-social--icons [data-count='6']")).not.toBeNull();
+    const buttons = within(screen.getByRole("group", { name: "Sign in with" })).getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Continue with Google",
+      "Continue with Microsoft",
+      "Continue with GitHub",
+      "Continue with Apple",
+      "Continue with Hugging Face",
+      "Continue with ChatGPT",
+    ]);
+    expect(buttons.every((b) => b.title === b.getAttribute("aria-label"))).toBe(true);
+    expect(container.querySelector(".pbauth-social__label")).toBeNull();
+  });
+
+  it("marks the pending provider busy and disables the rest or listed ones", () => {
+    const { rerender } = render(<SocialSignIn providers={["google", "github"]} pending="github" onSelect={() => {}} />);
+    expect(screen.getByRole("button", { name: "Continue with GitHub" }).getAttribute("aria-busy")).toBe("true");
+    expect((screen.getByRole("button", { name: "Continue with Google" }) as HTMLButtonElement).disabled).toBe(true);
+    rerender(<SocialSignIn providers={["google", "github"]} disabled={["google"]} onSelect={() => {}} />);
+    expect((screen.getByRole("button", { name: "Continue with Google" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Continue with GitHub" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("AuthCard", () => {
+  it("fetches methods when none are given and signs in with email", async () => {
+    const client = fakeClient();
+    const onAuthenticated = vi.fn();
+    render(<AuthCard client={client} onAuthenticated={onAuthenticated} />);
+    await screen.findByLabelText("Email");
+    expect(client.getMethods).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole("button", { name: /^Continue with/ })).toHaveLength(6);
+    type("Email", "ada@example.com");
+    type("Password", "correct horse");
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect((screen.getByLabelText("Password") as HTMLInputElement).type).toBe("text");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(client.signInWithEmail).toHaveBeenCalledWith("ada@example.com", "correct horse");
+  });
+
+  it("explains a wrong password", async () => {
+    const client = fakeClient({
+      signInWithEmail: vi.fn(async () => {
+        throw new ClientResponseError({ status: 400, response: { message: "Failed to authenticate." } });
+      }),
+    });
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    type("Email", "ada@example.com");
+    type("Password", "nope nope");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/don’t match/);
+  });
+
+  it("starts provider sign-in straight from the press", async () => {
+    const client = fakeClient();
+    const onAuthenticated = vi.fn();
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={onAuthenticated} />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Hugging Face" }));
+    expect(client.signInWithProvider).toHaveBeenCalledWith("huggingface", { returnTo: undefined });
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+  });
+
+  it("creates an account, then shows check your email with resend and back", async () => {
+    const client = fakeClient();
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(screen.getByRole("heading", { name: "Create your account" })).toBeTruthy();
+    expect(screen.getAllByLabelText(/password/i).filter((el) => el.tagName === "INPUT")).toHaveLength(1);
+    type("Email", "ada@example.com");
+    type(/Name/, " Ada ");
+    type("Password", "long enough");
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "long enough", "Ada");
+    expect(screen.getByText("ada@example.com")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Resend confirmation email" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/another confirmation/);
+    expect(client.requestEmailVerification).toHaveBeenCalledWith("ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBe(document.activeElement);
+  });
+
+  it("signs straight in after sign-up when verification is off", async () => {
+    const client = fakeClient();
+    const onAuthenticated = vi.fn();
+    render(
+      <AuthCard
+        client={client}
+        methods={{ ...METHODS, email_verification: false }}
+        initialPhase="sign-up"
+        onAuthenticated={onAuthenticated}
+      />,
+    );
+    type("Email", "ada@example.com");
+    type("Password", "long enough");
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(screen.queryByText("Check your email")).toBeNull();
+  });
+
+  it("confirms a verify token once and continues to sign in with its email", async () => {
+    const client = fakeClient();
+    const verifyToken = token({ email: "ada@example.com" });
+    const card = <AuthCard client={client} methods={METHODS} verifyToken={verifyToken} onAuthenticated={() => {}} />;
+    const { rerender } = render(<StrictMode>{card}</StrictMode>);
+    await screen.findByRole("heading", { name: "Email confirmed" });
+    rerender(<StrictMode>{card}</StrictMode>);
+    expect(client.confirmEmailVerification).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to sign in" }));
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("ada@example.com");
+  });
+
+  it("explains an expired verify token", async () => {
+    const client = fakeClient({ confirmEmailVerification: vi.fn(async () => Promise.reject(new Error("expired"))) });
+    render(<AuthCard client={client} methods={METHODS} verifyToken="bad" onAuthenticated={() => {}} />);
+    await screen.findByRole("heading", { name: "This link didn’t work" });
+    expect(screen.getByRole("button", { name: "Back to sign in" })).toBeTruthy();
+  });
+
+  it("sends a reset link and offers resend and back", async () => {
+    const client = fakeClient();
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    expect(client.requestPasswordReset).toHaveBeenCalledWith("ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Resend reset link" }));
+    await waitFor(() => expect(client.requestPasswordReset).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Back to sign in" })).toBeTruthy();
+  });
+
+  it("saves a new password from a reset token and signs in with its email", async () => {
+    const client = fakeClient();
+    const onAuthenticated = vi.fn();
+    const resetToken = token({ email: "ada@example.com" });
+    render(<AuthCard client={client} methods={METHODS} resetToken={resetToken} onAuthenticated={onAuthenticated} />);
+    type("New password", "brand new pw");
+    fireEvent.click(screen.getByRole("button", { name: "Save password" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(client.confirmPasswordReset).toHaveBeenCalledWith(resetToken, "brand new pw");
+    expect(client.signInWithEmail).toHaveBeenCalledWith("ada@example.com", "brand new pw");
+  });
+
+  it("returns to sign in after a reset when the token carries no email", async () => {
+    const client = fakeClient();
+    render(<AuthCard client={client} methods={METHODS} resetToken="opaque" onAuthenticated={() => {}} />);
+    type("New password", "brand new pw");
+    fireEvent.click(screen.getByRole("button", { name: "Save password" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Password saved/);
+    expect(client.signInWithEmail).not.toHaveBeenCalled();
+  });
+
+  it("hides what the server turned off", () => {
+    render(
+      <AuthCard
+        client={fakeClient()}
+        methods={{ ...METHODS, providers: { google: true }, signup: false, password_reset: false }}
+        initialPhase="sign-up"
+        onAuthenticated={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create account" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Forgot password?" })).toBeNull();
+    expect(screen.getByText("Continue with Google")).toBeTruthy();
+  });
+
+  it("draws no brand unless one is given", () => {
+    const { container, rerender } = render(
+      <AuthCard client={fakeClient()} methods={METHODS} onAuthenticated={() => {}} />,
+    );
+    expect(container.querySelector(".pbauth-card__brand")).toBeNull();
+    expect(container.querySelector(".pbauth-card__header")!.children).toHaveLength(1);
+    rerender(<AuthCard client={fakeClient()} methods={METHODS} brand="Acme" onAuthenticated={() => {}} />);
+    expect(container.querySelector(".pbauth-card__brand")!.textContent).toBe("Acme");
+  });
+
+  it("offers the remembered sign-in as a 1-click button above every other option", () => {
+    const client = remembering({ email: "ada.lovelace@gmail.com", provider: "google" });
+    render(<AuthCard client={client} methods={METHODS} returnTo="/app" onAuthenticated={() => {}} />);
+    const saved = screen.getByRole("button", { name: "Continue with Google as ada.lovelace@gmail.com" });
+    expect(within(saved).getByText("Last used")).toBeTruthy();
+    expect(within(saved).getByText("ada.lovelace@gmail.com").title).toBe("ada.lovelace@gmail.com");
+    expect(screen.getAllByRole("button", { name: /^Continue with \w[\w ]*$/ })).toHaveLength(6);
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    fireEvent.click(saved);
+    expect(client.signInWithProvider).toHaveBeenCalledWith("google", {
+      emailHint: "ada.lovelace@gmail.com",
+      returnTo: "/app",
+    });
+    expect(screen.getAllByRole("button", { name: /^Continue with/ }).every((b) => (b as HTMLButtonElement).disabled)).toBe(
+      true,
+    );
+  });
+
+  it("collapses to the remembered sign-in and switches to the other options and back", () => {
+    render(
+      <AuthCard
+        client={remembering({ email: "ada@gmail.com", provider: "google" })}
+        methods={METHODS}
+        rememberedStyle="collapsed"
+        onAuthenticated={() => {}}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Continue with Google as ada@gmail.com" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Sign in with" })).toBeNull();
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with another account" }));
+    expect(screen.queryByRole("button", { name: /as ada@gmail\.com/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Continue with/ })).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: "Use saved account" }));
+    expect(screen.getByRole("button", { name: "Continue with Google as ada@gmail.com" })).toBeTruthy();
+  });
+
+  it("hides a remembered provider the server turned off and honours rememberedStyle off", () => {
+    const client = remembering({ email: "ada@gmail.com", provider: "google" });
+    render(<AuthCard client={client} methods={{ ...METHODS, providers: { github: true } }} onAuthenticated={() => {}} />);
+    expect(screen.queryByRole("button", { name: /as ada@gmail\.com/ })).toBeNull();
+    cleanup();
+    render(<AuthCard client={client} methods={METHODS} rememberedStyle="off" onAuthenticated={() => {}} />);
+    expect(screen.queryByRole("button", { name: /as ada@gmail\.com/ })).toBeNull();
+  });
+
+  it("prefills a remembered email login and marks it last used", () => {
+    render(
+      <AuthCard
+        client={remembering({ email: "ada@example.com", provider: "email" })}
+        methods={METHODS}
+        onAuthenticated={() => {}}
+      />,
+    );
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("ada@example.com");
+    expect(screen.getByText("Last used")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /as ada@example\.com/ })).toBeNull();
+  });
+
+  it("shows the message of a redirect that came back with an error", async () => {
+    const client = fakeClient({
+      completeRedirect: vi.fn(async () => ({
+        kind: "error",
+        reason: "expired",
+        provider: "apple",
+        message: "Apple sign-in took too long and expired. Try again.",
+      }) as const),
+    });
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Apple sign-in took too long and expired. Try again.");
+  });
+
+  it("finishes a redirect once per mount, even when the client changes", async () => {
+    const first = fakeClient({ completeRedirect: vi.fn(async () => ({ kind: "login", auth: AUTH }) as const) });
+    const onAuthenticated = vi.fn();
+    const { rerender } = render(<AuthCard client={first} methods={METHODS} onAuthenticated={onAuthenticated} />);
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledOnce());
+    const second = fakeClient();
+    rerender(<AuthCard client={second} methods={METHODS} onAuthenticated={onAuthenticated} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onAuthenticated).toHaveBeenCalledOnce();
+    expect(second.completeRedirect).not.toHaveBeenCalled();
+  });
+
+  it("shows social sign-in alone without the email form or divider", () => {
+    render(
+      <AuthCard client={fakeClient()} methods={{ ...METHODS, email_password: false }} onAuthenticated={() => {}} />,
+    );
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Continue with/ })).toHaveLength(6);
+  });
+});
+
+describe("LinkedAccounts", () => {
+  const LIST: AccountsList = {
+    accounts: [
+      { id: "g1", provider: "google", email: "ada@gmail.com" },
+      { id: "h1", provider: "github", email: "ada@github.com" },
+      { id: "g2", provider: "google", email: "ada@work.com" },
+    ],
+    providers: { google: true, microsoft: true, github: true, oidc2: true },
+    max_per_provider: { google: 3, github: 1 },
+  };
+  const listing = (list: AccountsList) => vi.fn(async () => structuredClone(list));
+
+  it("groups several Google accounts and offers connect per provider within limits", async () => {
+    render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(LIST) })} />);
+    const connected = await screen.findByRole("region", { name: "Connected" });
+    expect(within(connected).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect.stringContaining("ada@gmail.com"),
+      expect.stringContaining("ada@work.com"),
+      expect.stringContaining("ada@github.com"),
+    ]);
+    const add = screen.getByRole("region", { name: "Add a sign-in" });
+    expect(within(add).getByRole("button", { name: "Connect another Google account" })).toBeTruthy();
+    expect(within(add).getByRole("button", { name: "Connect Microsoft account" })).toBeTruthy();
+    expect(within(add).getByRole("button", { name: "Connect ChatGPT account" })).toBeTruthy();
+    expect(within(add).queryByRole("button", { name: /GitHub/ })).toBeNull();
+    expect(within(add).getByText("Limit reached")).toBeTruthy();
+  });
+
+  it("connects another Google account and reloads", async () => {
+    const client = fakeClient({ listConnectedAccounts: listing(LIST) });
+    render(<LinkedAccounts client={client} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect another Google account" }));
+    expect(client.proveSocialAccount).toHaveBeenCalledWith("google");
+    await waitFor(() => expect(client.connectSocialAccount).toHaveBeenCalledWith("p"));
+    await waitFor(() => expect(client.listConnectedAccounts).toHaveBeenCalledTimes(2));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Connected Google/);
+  });
+
+  it("asks before unlinking and keeps the account on Keep", async () => {
+    const client = fakeClient({ listConnectedAccounts: listing(LIST) });
+    render(<LinkedAccounts client={client} />);
+    const ask = await screen.findByRole("button", { name: "Unlink Google ada@work.com…" });
+    fireEvent.click(ask);
+    expect(screen.getByRole("button", { name: "Keep" })).toBe(document.activeElement);
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Unlink Google ada@work.com…" })).toBe(document.activeElement));
+    expect(client.disconnectSocialAccount).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@work.com…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@work.com" }));
+    await waitFor(() => expect(client.disconnectSocialAccount).toHaveBeenCalledWith("g2"));
+  });
+
+  it("blocks a provider whose limit is 0 and keeps a missing limit unlimited", async () => {
+    const list: AccountsList = { ...LIST, max_per_provider: { microsoft: 0 } };
+    render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(list) })} />);
+    const add = await screen.findByRole("region", { name: "Add a sign-in" });
+    const row = add.querySelector("[data-provider='microsoft']")!;
+    expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
+    expect(within(row as HTMLElement).getByText("Not available")).toBeTruthy();
+    expect(within(add).getByRole("button", { name: "Connect another GitHub account" })).toBeTruthy();
+  });
+
+  it("finishes a connect redirect, reloads and says what connected", async () => {
+    const proof = { proof: "p", owner: "", provider: "huggingface" as const, email: "ada@hf.co" };
+    const client = fakeClient({
+      listConnectedAccounts: listing(LIST),
+      completeRedirect: vi.fn(async () => ({ kind: "connect", proof, conflict: false }) as const),
+    });
+    render(
+      <StrictMode>
+        <LinkedAccounts client={client} />
+      </StrictMode>,
+    );
+    expect((await screen.findByText("Connected Hugging Face (ada@hf.co).")).getAttribute("role")).toBe("status");
+    expect(client.completeRedirect).toHaveBeenCalledOnce();
+    expect(client.listConnectedAccounts).toHaveBeenCalledTimes(3);
+  });
+
+  it("hands a conflicting connect redirect to onMergeConflict and resumes the merge through a redirect", async () => {
+    const proof = { proof: "theirs", owner: "other", provider: "microsoft" as const, email: "ada@outlook.com" };
+    const client = fakeClient({
+      listConnectedAccounts: listing(LIST),
+      completeRedirect: vi.fn(async () => ({ kind: "connect", proof, conflict: true }) as const),
+      proveSocialAccount: vi.fn(async (provider: ProviderId) => ({ proof: "mine", owner: "me", provider, email: "" })),
+    });
+    const onMergeConflict = vi.fn();
+    render(<LinkedAccounts client={client} onMergeConflict={onMergeConflict} />);
+    await waitFor(() => expect(onMergeConflict).toHaveBeenCalledOnce());
+    const conflict = onMergeConflict.mock.calls[0][0];
+    expect(conflict.proof).toBe(proof);
+    expect(conflict.accounts).toHaveLength(3);
+    await conflict.confirmWith("google", "ada@gmail.com");
+    expect(client.proveSocialAccount).toHaveBeenCalledWith("google", { emailHint: "ada@gmail.com", mergeProof: "theirs" });
+    expect(client.connectSocialAccount).toHaveBeenCalledWith("theirs", { currentProof: "mine", merge: true });
+  });
+
+  it("never offers to unlink the only sign-in", async () => {
+    const only: AccountsList = { accounts: [LIST.accounts[0]], providers: LIST.providers };
+    render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(only) })} />);
+    const connected = await screen.findByRole("region", { name: "Connected" });
+    expect(within(connected).queryByRole("button")).toBeNull();
+    expect(within(connected).getByText("Connected", { selector: ".pbauth-badge" }).title).toMatch(/only sign-in/);
+  });
+
+  it("refuses a sign-in owned by another account unless the app handles merging", async () => {
+    const prove = vi.fn(async (provider: ProviderId) => ({ proof: "p", owner: "other", provider, email: "x@y.z" }));
+    const client = fakeClient({ listConnectedAccounts: listing(LIST), proveSocialAccount: prove });
+    const { unmount } = render(<LinkedAccounts client={client} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Microsoft account" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/belongs to another account/);
+    expect(client.connectSocialAccount).not.toHaveBeenCalled();
+    unmount();
+
+    const onMergeConflict = vi.fn();
+    render(<LinkedAccounts client={client} onMergeConflict={onMergeConflict} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Microsoft account" }));
+    await waitFor(() => expect(onMergeConflict).toHaveBeenCalled());
+    prove.mockImplementationOnce(async (provider) => ({ proof: "mine", owner: "me", provider, email: "" }));
+    await onMergeConflict.mock.calls[0][0].confirmWith("google", "ada@gmail.com");
+    expect(client.connectSocialAccount).toHaveBeenCalledWith("p", { currentProof: "mine", merge: true });
+  });
+});
+
+type OAuthConfig = {
+  urlCallback: (url: string) => void;
+  fetch: (input: string, init?: RequestInit) => Promise<Response>;
+  requestKey: string;
+};
+
+describe("createPBAuthClient", () => {
+  function fakePb() {
+    const users = {
+      authWithOAuth2: vi.fn(async (config: OAuthConfig): Promise<RecordAuthResponse> => {
+        config.urlCallback("https://provider.example/auth?client_id=x");
+        return { ...AUTH, meta: { proof: "proof", owner: "", provider: "oidc2", email: "a@b.c" } };
+      }),
+      listAuthMethods: vi.fn(),
+      authWithPassword: vi.fn(async () => AUTH),
+      create: vi.fn(async () => AUTH.record),
+      requestVerification: vi.fn(async () => true),
+      confirmPasswordReset: vi.fn(async () => true),
+    };
+    const pb = {
+      collection: vi.fn(() => users),
+      send: vi.fn(),
+      cancelRequest: vi.fn(),
+      authStore: { record: { id: "me" }, save: vi.fn() },
+    };
+    return { pb, users, client: createPBAuthClient(pb as unknown as PocketBase, { flow: "popup" }) };
+  }
+  function stubPopup() {
+    const popup = { closed: false, close: vi.fn(), location: { href: "" } };
+    const open = vi.fn(() => popup);
+    vi.stubGlobal("open", open);
+    return { popup, open };
+  }
+
+  it("maps UI keys to PocketBase names and sets scopes and account selection", async () => {
+    const { users, client } = fakePb();
+    const { popup, open } = stubPopup();
+    await client.signInWithProvider("google", "ada@example.com");
+    expect(open).toHaveBeenCalledWith("about:blank", "_blank", "popup,width=520,height=720");
+    expect(users.authWithOAuth2).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: "google", scopes: ["openid", "email", "profile"] }),
+    );
+    const url = new URL(popup.location.href);
+    expect(url.searchParams.get("prompt")).toBe("select_account");
+    expect(url.searchParams.get("login_hint")).toBe("ada@example.com");
+    expect(popup.close).toHaveBeenCalled();
+
+    await client.signInWithProvider("huggingface");
+    expect(users.authWithOAuth2).toHaveBeenLastCalledWith(expect.objectContaining({ provider: "oidc" }));
+    expect(new URL(popup.location.href).searchParams.has("prompt")).toBe(false);
+    await client.signInWithProvider("microsoft");
+    expect(users.authWithOAuth2).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: "microsoft", scopes: ["openid", "email", "profile", "User.Read"] }),
+    );
+    expect(new URL(popup.location.href).searchParams.get("prompt")).toBe("select_account");
+  });
+
+  it("explains a blocked popup and a cancelled sign-in", async () => {
+    const { users, client } = fakePb();
+    vi.stubGlobal("open", vi.fn(() => null));
+    await expect(client.signInWithProvider("github")).rejects.toThrow(/Allow the sign-in popup/);
+    stubPopup();
+    users.authWithOAuth2.mockRejectedValueOnce(new ClientResponseError({ isAbort: true }));
+    await expect(client.signInWithProvider("github")).rejects.toThrow(/cancelled/);
+  });
+
+  it("cancels when the popup closes before the code exchange, and never after it", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+    const { pb, users, client } = fakePb();
+    const { popup } = stubPopup();
+    let finish: (value: RecordAuthResponse) => void = () => {};
+    let key = "";
+    users.authWithOAuth2.mockImplementationOnce(
+      (config) => new Promise((resolve) => ((key = config.requestKey), (finish = resolve))),
+    );
+    const first = client.signInWithProvider("github");
+    popup.closed = true;
+    vi.advanceTimersByTime(300);
+    expect(pb.cancelRequest).toHaveBeenCalledWith(key);
+    finish(AUTH);
+    await first;
+
+    pb.cancelRequest.mockClear();
+    popup.closed = false;
+    users.authWithOAuth2.mockImplementationOnce((config) => {
+      void config.fetch("/api/collections/users/auth-with-oauth2");
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const second = client.signInWithProvider("github");
+    popup.closed = true;
+    vi.advanceTimersByTime(1000);
+    expect(pb.cancelRequest).not.toHaveBeenCalled();
+    finish(AUTH);
+    await expect(second).resolves.toBe(AUTH);
+  });
+
+  it("proves an account with the proof header and reads the meta", async () => {
+    const { users, client } = fakePb();
+    stubPopup();
+    expect(await client.proveSocialAccount("chatgpt")).toEqual({
+      proof: "proof",
+      owner: "",
+      provider: "chatgpt",
+      email: "a@b.c",
+    });
+    expect(users.authWithOAuth2).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: "oidc2", headers: { [DEFAULT_PROOF_HEADER]: "1" } }),
+    );
+    users.authWithOAuth2.mockResolvedValueOnce({ ...AUTH, meta: { proof: "", owner: "", provider: "github", email: "" } });
+    await expect(client.proveSocialAccount("github")).rejects.toThrow(/did not confirm/);
+  });
+
+  it("normalises provider keys from the methods route and falls back to PocketBase", async () => {
+    const { pb, users, client } = fakePb();
+    pb.send.mockResolvedValueOnce({ ...METHODS, providers: { huggingface: true, chatgpt: false, google: true } });
+    expect((await client.getMethods()).providers).toEqual({ oidc: true, oidc2: false, google: true });
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/methods", expect.objectContaining({ requestKey: null }));
+
+    pb.send.mockRejectedValueOnce(new ClientResponseError({ status: 404 }));
+    users.listAuthMethods.mockResolvedValueOnce({
+      password: { enabled: true, identityFields: ["email"] },
+      oauth2: { enabled: true, providers: [{ name: "oidc" }, { name: "github" }] },
+    });
+    expect(await client.getMethods()).toMatchObject({
+      providers: { oidc: true, github: true },
+      email_password: true,
+      signup: true,
+    });
+  });
+
+  it("remembers the last popup and email sign-in, and forgets it on request", async () => {
+    const { client } = fakePb();
+    stubPopup();
+    await client.signInWithProvider("github");
+    expect(client.readRememberedLogin()).toEqual({ email: "ada@example.com", provider: "github" });
+    await client.signInWithEmail("ada@example.com", "pw123456");
+    expect(JSON.parse(localStorage.getItem("pbauth.lastLogin")!)).toEqual({ email: "ada@example.com", provider: "email" });
+    client.saveRememberedLogin(null);
+    expect(client.readRememberedLogin()).toBeNull();
+  });
+
+  it("treats blocked or malformed storage as nothing remembered", async () => {
+    const { pb } = fakePb();
+    const blocked = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+      removeItem: () => {},
+    } as unknown as Storage;
+    const client = createPBAuthClient(pb as unknown as PocketBase, { storage: blocked });
+    expect(client.readRememberedLogin()).toBeNull();
+    await expect(client.signInWithEmail("ada@example.com", "pw123456")).resolves.toBe(AUTH);
+
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    expect(createPBAuthClient(pb as unknown as PocketBase).readRememberedLogin()).toBeNull();
+    vi.restoreAllMocks();
+    localStorage.setItem("pbauth.lastLogin", "{not json");
+    expect(createPBAuthClient(pb as unknown as PocketBase).readRememberedLogin()).toBeNull();
+    localStorage.setItem("pbauth.lastLogin", JSON.stringify({ email: "a@b.c", provider: "myspace" }));
+    expect(createPBAuthClient(pb as unknown as PocketBase).readRememberedLogin()).toBeNull();
+  });
+
+  it("runs the email flows through the PocketBase SDK", async () => {
+    const { users, client } = fakePb();
+    await client.signUpWithEmail("ada@example.com", "pw123456", "Ada");
+    expect(users.create).toHaveBeenCalledWith(
+      { email: "ada@example.com", password: "pw123456", passwordConfirm: "pw123456", name: "Ada" },
+      expect.anything(),
+    );
+    expect(users.requestVerification).toHaveBeenCalledWith("ada@example.com", expect.anything());
+    await client.confirmPasswordReset("tok", "newpw123");
+    expect(users.confirmPasswordReset).toHaveBeenCalledWith("tok", "newpw123", "newpw123", expect.anything());
+  });
+
+  it("lists, connects and disconnects accounts through the pbauth routes", async () => {
+    const { pb, client } = fakePb();
+    pb.send.mockResolvedValueOnce({
+      accounts: [{ id: "x", provider: "huggingface", email: "" }],
+      providers: { chatgpt: true },
+      max_per_provider: { google: 2 },
+    });
+    expect(await client.listConnectedAccounts()).toEqual({
+      accounts: [{ id: "x", provider: "oidc", email: "" }],
+      providers: { oidc2: true },
+      max_per_provider: { google: 2 },
+    });
+    pb.send.mockResolvedValueOnce(AUTH);
+    await client.connectSocialAccount("p2", { currentProof: "p1" });
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/accounts/connect", {
+      method: "POST",
+      body: { proof: "p2", currentProof: "p1", merge: true },
+      requestKey: null,
+    });
+    expect(pb.authStore.save).toHaveBeenCalledWith(AUTH.token, AUTH.record);
+    pb.send.mockResolvedValueOnce(null);
+    await client.disconnectSocialAccount("a/b");
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/accounts/a%2Fb", { method: "DELETE", requestKey: null });
+    expect(client.currentUserId()).toBe("me");
+  });
+});
+
+describe("same-tab redirect flow", () => {
+  function redirectPb() {
+    const pb = {
+      collection: vi.fn(() => ({ authWithOAuth2: vi.fn(), authWithPassword: vi.fn(async () => AUTH) })),
+      send: vi.fn(async (path: string, _options?: unknown): Promise<unknown> => (path.endsWith("/methods") ? METHODS : AUTH)),
+      cancelRequest: vi.fn(),
+      authStore: { record: { id: "me" }, save: vi.fn() },
+    };
+    return { pb, client: createPBAuthClient(pb as unknown as PocketBase) };
+  }
+  const exchanges = (pb: ReturnType<typeof redirectPb>["pb"]) =>
+    pb.send.mock.calls.filter(([path]) => path === "/api/auth/oauth/exchange");
+  const proofReply = (owner: string, proof = "pr") => ({
+    ...AUTH,
+    meta: { proof, owner, provider: "oidc", email: "ada@hf.co" },
+  });
+
+  it("navigates this tab to the start route by default and never opens a popup", () => {
+    const { assign, open, visited } = stubLocation("/signin?next=%2Fhome");
+    const { client } = redirectPb();
+    void client.signInWithProvider("google");
+    expect(assign).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+    const url = visited();
+    expect(url.pathname).toBe("/api/auth/oauth/google/start");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      return_to: "/signin?next=%2Fhome",
+      mode: "login",
+      prompt: "select_account",
+    });
+
+    void client.signInWithProvider("github", "ada@example.com");
+    expect(Object.fromEntries(visited().searchParams)).toEqual({
+      return_to: "/signin?next=%2Fhome",
+      mode: "login",
+      login_hint: "ada@example.com",
+    });
+    void client.signInWithProvider("apple", { returnTo: "https://evil.example/" });
+    expect(visited().searchParams.get("return_to")).toBe("/signin?next=%2Fhome");
+    void client.signInWithProvider("apple", { returnTo: "/after?x=1#top" });
+    expect(visited().searchParams.get("return_to")).toBe("/after?x=1#top");
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("sends the remembered account as login_hint and lets every other button choose an account", () => {
+    localStorage.setItem("pbauth.lastLogin", JSON.stringify({ email: "ada@gmail.com", provider: "google" }));
+    const { visited } = stubLocation("/signin");
+    const { client } = redirectPb();
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google as ada@gmail.com" }));
+    expect(visited().pathname).toBe("/api/auth/oauth/google/start");
+    expect(Object.fromEntries(visited().searchParams)).toEqual({
+      return_to: "/signin",
+      mode: "login",
+      login_hint: "ada@gmail.com",
+    });
+    cleanup();
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    type("Email", "typed@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(visited().searchParams.get("prompt")).toBe("select_account");
+    expect(visited().searchParams.has("login_hint")).toBe(false);
+  });
+
+  it("starts a connect through the same tab and keeps a merge proof for the return", () => {
+    const { visited } = stubLocation("/settings");
+    const { client } = redirectPb();
+    void client.proveSocialAccount("microsoft");
+    expect(visited().pathname).toBe("/api/auth/oauth/microsoft/start");
+    expect(Object.fromEntries(visited().searchParams)).toEqual({
+      return_to: "/settings",
+      mode: "connect",
+      prompt: "select_account",
+    });
+    void client.proveSocialAccount("google", { emailHint: "ada@gmail.com", mergeProof: "theirs" });
+    expect(visited().searchParams.get("login_hint")).toBe("ada@gmail.com");
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBe("theirs");
+  });
+
+  it("signs in once under StrictMode, remembers the account and cleans the URL", async () => {
+    const { pb, client } = redirectPb();
+    window.history.replaceState(
+      null,
+      "",
+      "/signin?keep=1#section&pbauth_ticket=T-strict&pbauth_mode=login&pbauth_provider=google",
+    );
+    const onAuthenticated = vi.fn();
+    render(
+      <StrictMode>
+        <AuthCard client={client} methods={METHODS} onAuthenticated={onAuthenticated} />
+      </StrictMode>,
+    );
+    expect(here()).toBe("/signin?keep=1#section");
+    expect(screen.getByRole("status").textContent).toMatch(/Signing you in/);
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onAuthenticated).toHaveBeenCalledOnce();
+    expect(exchanges(pb)).toEqual([["/api/auth/oauth/exchange", { method: "POST", body: { ticket: "T-strict" }, requestKey: null }]]);
+    expect(pb.authStore.save).toHaveBeenCalledWith(AUTH.token, AUTH.record);
+    expect(client.readRememberedLogin()).toEqual({ email: "ada@example.com", provider: "google" });
+  });
+
+  it("shares one exchange per ticket across repeated calls", async () => {
+    const { pb, client } = redirectPb();
+    const href = "http://localhost:3000/#pbauth_ticket=T-twice&pbauth_mode=login&pbauth_provider=github";
+    const [first, second] = await Promise.all([client.completeRedirect(href), client.completeRedirect(href)]);
+    expect(first).toBe(second);
+    expect(first).toMatchObject({ kind: "login", provider: "github" });
+    expect(exchanges(pb)).toHaveLength(1);
+    expect(await client.completeRedirect("http://localhost:3000/plain")).toEqual({ kind: "none" });
+  });
+
+  it("explains a cancelled, expired or failed return and strips only the pbauth keys", async () => {
+    const { client } = redirectPb();
+    window.history.replaceState(null, "", "/signin?auth_error=cancelled&auth_provider=github&keep=1");
+    render(
+      <StrictMode>
+        <AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />
+      </StrictMode>,
+    );
+    expect(here()).toBe("/signin?keep=1");
+    expect((await screen.findByRole("alert")).textContent).toBe("GitHub sign-in was cancelled. Nothing changed.");
+    expect(await client.completeRedirect("http://localhost:3000/?auth_error=expired")).toMatchObject({
+      kind: "error",
+      reason: "expired",
+      message: "Provider sign-in took too long and expired. Try again.",
+    });
+    expect(await client.completeRedirect("http://localhost:3000/?auth_error=nope&auth_provider=oidc2")).toMatchObject({
+      reason: "failed",
+      provider: "chatgpt",
+    });
+  });
+
+  it("reports a ticket the server refused instead of throwing", async () => {
+    const { pb, client } = redirectPb();
+    pb.send.mockRejectedValueOnce(
+      new ClientResponseError({ status: 400, response: { message: "Sign-in session expired. Please try again." } }),
+    );
+    expect(await client.completeRedirect("http://localhost:3000/#pbauth_ticket=T-old&pbauth_provider=google")).toEqual({
+      kind: "error",
+      reason: "failed",
+      provider: "google",
+      message: "Sign in with Google didn’t finish. Sign-in session expired. Please try again.",
+    });
+  });
+
+  it("connects a proved account of the current user without switching the session first", async () => {
+    const { pb, client } = redirectPb();
+    pb.send.mockImplementation(async (path: string) => (path.endsWith("/exchange") ? proofReply("") : AUTH));
+    const result = await client.completeRedirect(
+      "http://localhost:3000/settings#pbauth_ticket=C-own&pbauth_mode=connect&pbauth_provider=huggingface",
+    );
+    expect(result).toEqual({
+      kind: "connect",
+      proof: { proof: "pr", owner: "", provider: "huggingface", email: "ada@hf.co" },
+      conflict: false,
+    });
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/accounts/connect", {
+      method: "POST",
+      body: { proof: "pr", currentProof: "", merge: false },
+      requestKey: null,
+    });
+    expect(pb.authStore.save).toHaveBeenCalledOnce();
+  });
+
+  it("returns a conflict for an account owned by someone else and saves nothing", async () => {
+    const { pb, client } = redirectPb();
+    pb.send.mockImplementation(async () => proofReply("other"));
+    const result = await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=C-other&pbauth_mode=connect&pbauth_provider=huggingface",
+    );
+    expect(result).toMatchObject({ kind: "connect", conflict: true, proof: { owner: "other" } });
+    expect(pb.send).toHaveBeenCalledOnce();
+    expect(pb.authStore.save).not.toHaveBeenCalled();
+  });
+
+  it("combines both accounts when the return proves one of the current account's own sign-ins", async () => {
+    const { pb, client } = redirectPb();
+    sessionStorage.setItem("pbauth.pendingMerge", "theirs");
+    pb.send.mockImplementation(async (path: string) => (path.endsWith("/exchange") ? proofReply("me", "mine") : AUTH));
+    const result = await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=C-merge&pbauth_mode=connect&pbauth_provider=google",
+    );
+    expect(result).toMatchObject({ kind: "connect", conflict: false, merged: true });
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/accounts/connect", {
+      method: "POST",
+      body: { proof: "theirs", currentProof: "mine", merge: true },
+      requestKey: null,
+    });
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+  });
+
+  it("does nothing on return in popup mode", async () => {
+    const { pb } = redirectPb();
+    const client = createPBAuthClient(pb as unknown as PocketBase, { flow: "popup" });
+    window.history.replaceState(null, "", "/#pbauth_ticket=T-popup&pbauth_mode=login");
+    expect(await client.completeRedirect()).toEqual({ kind: "none" });
+    expect(pb.send).not.toHaveBeenCalled();
+    expect(here()).toBe("/#pbauth_ticket=T-popup&pbauth_mode=login");
+  });
+});
+
+describe("demo playground", () => {
+  it("connects a second Google, unlinks one and combines accounts on a conflict", async () => {
+    render(<App />);
+    const wait = { timeout: 4000 };
+    fireEvent.click(await screen.findByRole("button", { name: "Connect another Google account" }, wait));
+    expect((await screen.findByText(/^Connected Google/, {}, wait)).textContent).toMatch(/ada\+2@google\.example/);
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@gmail.com…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@gmail.com" }));
+    await screen.findByText(/^Unlinked Google/, {}, wait);
+    expect(screen.queryByText("ada@gmail.com")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Next connect belongs to another account"));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Microsoft account" }));
+    const dialog = await screen.findByRole("dialog", { name: "Combine accounts" }, wait);
+    fireEvent.click(within(dialog).getAllByRole("button", { name: /^Confirm with/ })[0]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), wait);
+    const connected = screen.getByRole("region", { name: "Connected" });
+    expect(within(connected).getByText("Microsoft")).toBeTruthy();
+  }, 15000);
+});

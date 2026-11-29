@@ -1,0 +1,223 @@
+/* Playground chrome only. The components style themselves from pbauth.css. */
+
+body {
+  margin: 0;
+  background: #ffffff;
+}
+
+.demo {
+  min-block-size: 100vh;
+  background: var(--pbauth-subtle);
+  color: var(--pbauth-ink);
+}
+
+.demo__bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: grid;
+  gap: 10px;
+  padding: 12px 24px;
+  border-block-end: 1px solid var(--pbauth-border);
+  background: var(--pbauth-card);
+}
+
+.demo__title {
+  font-size: 15px;
+}
+
+.demo__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 18px;
+}
+
+.demo__group {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.demo__group-label {
+  color: var(--pbauth-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.demo__segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  padding: 3px;
+  border: 1px solid var(--pbauth-border);
+  border-radius: 9px;
+  background: var(--pbauth-subtle);
+}
+
+.demo__segmented button,
+.demo__chips button {
+  min-block-size: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--pbauth-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.demo__segmented button[aria-checked="true"] {
+  background: var(--pbauth-card);
+  color: var(--pbauth-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+.demo__main {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: 32px;
+  max-inline-size: 1180px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+}
+
+.demo__controls {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+}
+
+.demo__controls fieldset {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.demo__controls legend {
+  margin-block-end: 6px;
+  padding: 0;
+  color: var(--pbauth-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.demo__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 30px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.demo__check input {
+  margin: 0;
+  accent-color: var(--pbauth-primary);
+}
+
+.demo__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.demo__chips button {
+  border: 1px solid var(--pbauth-border);
+  background: var(--pbauth-card);
+  color: var(--pbauth-ink);
+}
+
+.demo__chips button[aria-pressed="true"] {
+  border-color: var(--pbauth-primary);
+  background: var(--pbauth-primary);
+  color: var(--pbauth-primary-ink);
+}
+
+.demo__hint {
+  margin: 4px 0 0;
+  color: var(--pbauth-muted);
+  font-size: 12px;
+}
+
+.demo__stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 32px;
+}
+
+.demo__col {
+  display: grid;
+  flex: 1 1 340px;
+  justify-items: center;
+  align-content: start;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.demo__label {
+  justify-self: stretch;
+  margin: 0;
+  color: var(--pbauth-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.demo__conflict {
+  gap: 10px;
+}
+
+/* Desktop shows the card at its 400px maximum. Mobile is a 360px phone screen with a 16px gutter, which is where
+   the 4 and 5 provider grids snap to 2x2 and 3+2. */
+.demo__frame {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  inline-size: min(400px, 100%);
+}
+
+.demo__frame[data-frame="mobile"] {
+  inline-size: min(360px, 100%);
+  padding: 28px 16px;
+  border: 1px solid var(--pbauth-border);
+  border-radius: 28px;
+  background: var(--pbauth-surface);
+}
+
+:is(.demo__segmented, .demo__chips) button:focus-visible,
+.demo__check input:focus-visible {
+  outline: 2px solid var(--pbauth-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .demo__main {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px 16px 48px;
+  }
+
+  .demo__bar {
+    position: static;
+    padding: 12px 16px;
+  }
+
+  .demo__stage {
+    order: -1;
+  }
+
+  .demo__frame[data-frame="mobile"] {
+    padding-inline: 0;
+    border: 0;
+    background: none;
+  }
+}

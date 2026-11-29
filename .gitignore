@@ -1,0 +1,12 @@
+# Build and dependency outputs
+web/node_modules/
+web/dist/
+web/dist-demo/
+site/dist/
+
+# PocketBase runtime and compiled binaries
+pb_data/
+pb_public/
+*.test
+*.out
+.DS_Store

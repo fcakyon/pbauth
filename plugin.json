@@ -1,0 +1,12 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "pbauth",
+  "version": "0.1.0",
+  "description": "Multi-provider social + email auth and proof-verified multi-account linking for PocketBase Go apps.",
+  "author": {
+    "name": "Fatih C. Akyon"
+  },
+  "homepage": "https://pbauth.akyonlabs.com",
+  "repository": "https://github.com/fcakyon/pbauth",
+  "license": "MIT"
+}
