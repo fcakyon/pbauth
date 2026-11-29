@@ -85,7 +85,7 @@ func handleAccountProof(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) er
 	if cfg.IsAuthorizedUser != nil && !cfg.IsAuthorizedUser(e.Auth) {
 		return e.UnauthorizedError("Sign in to your account before connecting another.", nil)
 	}
-	if cfg.AllowEmail != nil && !cfg.AllowEmail(e.OAuth2User.Email) {
+	if cfg.AllowEmail != nil && !cfg.AllowEmail(e.Auth.Email()) {
 		return e.ForbiddenError("This email address is not allowed.", nil)
 	}
 
@@ -220,7 +220,7 @@ func connectAccountHandler(e *core.RequestEvent, cfg Config) error {
 	if provider == "" || identity == "" || !cfg.isProviderAllowed(provider) {
 		return e.BadRequestError("Invalid account confirmation.", nil)
 	}
-	if cfg.AllowEmail != nil && !cfg.AllowEmail(email) {
+	if cfg.AllowEmail != nil && !cfg.AllowEmail(e.Auth.Email()) {
 		return e.ForbiddenError("This email address is not allowed.", nil)
 	}
 

@@ -5,7 +5,7 @@ description: Use when adding, auditing, or upgrading multi-provider social login
 
 # pbauth integration and audit skill
 
-Use this skill when wiring `github.com/fcakyon/pbauth@v0.1.1` (PocketBase `v0.40.6`) into a Go backend and React frontend, configuring OAuth apps for any of the 6 supported providers, or auditing an existing repo for auth, cookie, cache, and memory inefficiencies.
+Use this skill when wiring `github.com/fcakyon/pbauth@v0.1.2` (PocketBase `v0.40.6`) into a Go backend and React frontend, configuring OAuth apps for any of the 6 supported providers, or auditing an existing repo for auth, cookie, cache, and memory inefficiencies.
 
 ## 1. Audit an existing repo first
 
@@ -20,7 +20,7 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 
 ## 2. Go backend setup (PocketBase v0.40.6)
 
-1. Add or upgrade dependencies: `go get github.com/pocketbase/pocketbase@v0.40.6 github.com/fcakyon/pbauth@v0.1.1`
+1. Add or upgrade dependencies: `go get github.com/pocketbase/pocketbase@v0.40.6 github.com/fcakyon/pbauth@v0.1.2`
 2. Call `pbauth.RegisterMigrations()` before `app.Bootstrap()`.
 3. Call `pbauth.Register(app, cfg)` with `pbauth.Config`:
    - Leave `Providers: nil` to auto-load configured providers from environment variables (`GOOGLE_CLIENT_*`, `MICROSOFT_CLIENT_*`, `GITHUB_CLIENT_*`, `APPLE_CLIENT_*` or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`, `HF_CLIENT_*`, `CHATGPT_CLIENT_*`).

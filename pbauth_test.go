@@ -496,6 +496,116 @@ func TestAllowEmailIsAuthorizedCOOPAndCreateDataStripped(t *testing.T) {
 	oauthSignIn(t, h, pbauth.ProviderGoogle, "allowed", "", false, http.StatusForbidden)
 }
 
+func TestAllowEmailAllowsLinkedHideMyEmailAndBlocksOutsider(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("ok-g", mockidp.User{Subject: "ok-sub", Email: "ok@allowed.org", Name: "Ada"})
+	idp.Register("apple-relay", mockidp.User{Subject: "apple-sub-1", HideMyEmail: true})
+	idp.Register("personal-g", mockidp.User{Subject: "ok-personal-sub", Email: "ok.personal@gmail.com", Name: "Ada Personal"})
+	idp.Register("outsider-g", mockidp.User{Subject: "out-sub", Email: "outsider@gmail.com", Name: "Outsider"})
+
+	allowOwner := true
+	_, h := setupTestServer(t, pbauth.Config{
+		Providers:        idp.Providers(),
+		AllowedProviders: []string{pbauth.ProviderGoogle, pbauth.ProviderApple},
+		AllowEmail: func(email string) bool {
+			return allowOwner && strings.EqualFold(email, "ok@allowed.org")
+		},
+	})
+
+	// 1. Disallowed provider returns 303 redirect on browser start and 403 JSON when requested.
+	startRedirectReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/huggingface/start?return_to=%2F", nil)
+	startRedirectRec := httptest.NewRecorder()
+	h.ServeHTTP(startRedirectRec, startRedirectReq)
+	if startRedirectRec.Code != http.StatusSeeOther {
+		t.Fatalf("browser disallowed start status = %d, want 303", startRedirectRec.Code)
+	}
+	startJSONReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/huggingface/start?return_to=%2F", nil)
+	startJSONReq.Header.Set("Accept", "application/json")
+	startJSONRec := httptest.NewRecorder()
+	h.ServeHTTP(startJSONRec, startJSONReq)
+	if startJSONRec.Code != http.StatusForbidden {
+		t.Fatalf("JSON disallowed start status = %d, want 403", startJSONRec.Code)
+	}
+
+	// 2. Outsider email is rejected on sign-in.
+	oauthSignIn(t, h, pbauth.ProviderGoogle, "outsider-g", "", false, http.StatusForbidden)
+
+	// 3. Allowlisted user signs in and connects Apple Hide My Email + personal Gmail.
+	login := oauthSignIn(t, h, pbauth.ProviderGoogle, "ok-g", "", false, http.StatusOK)
+	tok := login["token"].(string)
+	userID := login["record"].(map[string]any)["id"].(string)
+
+	for _, tc := range []struct {
+		provider string
+		code     string
+	}{
+		{pbauth.ProviderApple, "apple-relay"},
+		{pbauth.ProviderGoogle, "personal-g"},
+	} {
+		// Drive same-tab start -> callback -> exchange (connect mode) -> /accounts/connect.
+		sReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/"+tc.provider+"/start?mode=connect&return_to=%2Fsettings", nil)
+		sReq.Host = "app.example.test"
+		sRec := httptest.NewRecorder()
+		h.ServeHTTP(sRec, sReq)
+		if sRec.Code != http.StatusFound {
+			t.Fatalf("%s connect start = %d", tc.provider, sRec.Code)
+		}
+		loc := sRec.Header().Get("Location")
+		q := strings.SplitN(loc, "?", 2)[1]
+		state := ""
+		for _, kv := range strings.Split(q, "&") {
+			if strings.HasPrefix(kv, "state=") {
+				state = strings.TrimPrefix(kv, "state=")
+			}
+		}
+		var cbRec *httptest.ResponseRecorder
+		if tc.provider == pbauth.ProviderApple {
+			form := "state=" + state + "&code=" + tc.code
+			cbReq := httptest.NewRequest(http.MethodPost, "/api/oauth2-redirect", strings.NewReader(form))
+			cbReq.Host = "app.example.test"
+			cbReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			cbRec = httptest.NewRecorder()
+			h.ServeHTTP(cbRec, cbReq)
+		} else {
+			cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code="+tc.code+"&state="+state, nil)
+			cbReq.Host = "app.example.test"
+			for _, c := range sRec.Result().Cookies() {
+				if c.Name == "__pbauth_oauth_state" {
+					cbReq.AddCookie(c)
+				}
+			}
+			cbRec = httptest.NewRecorder()
+			h.ServeHTTP(cbRec, cbReq)
+		}
+		if cbRec.Code != http.StatusSeeOther {
+			t.Fatalf("%s callback = %d; loc=%s", tc.provider, cbRec.Code, cbRec.Header().Get("Location"))
+		}
+		frag := strings.SplitN(cbRec.Header().Get("Location"), "#", 2)[1]
+		ticket := ""
+		for _, kv := range strings.Split(frag, "&") {
+			if strings.HasPrefix(kv, "pbauth_ticket=") {
+				ticket = strings.TrimPrefix(kv, "pbauth_ticket=")
+			}
+		}
+		ex, _ := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", tok, map[string]string{"ticket": ticket}, nil, http.StatusOK)
+		proof := ex["meta"].(map[string]any)["proof"].(string)
+		conn, _ := doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", tok, map[string]any{"proof": proof}, nil, http.StatusOK)
+		if conn["record"].(map[string]any)["id"] != userID {
+			t.Fatalf("%s connect switched user", tc.provider)
+		}
+	}
+
+	// 4. Signing back in with Apple Hide My Email logs into the allowlisted owner's user ID.
+	relaySignIn := oauthSignIn(t, h, pbauth.ProviderApple, "apple-relay", "", false, http.StatusOK)
+	if relaySignIn["record"].(map[string]any)["id"] != userID {
+		t.Fatalf("Hide My Email sign-in returned user %v, want %s", relaySignIn["record"].(map[string]any)["id"], userID)
+	}
+
+	// 5. Removing owner email from AllowEmail immediately blocks Hide My Email re-login.
+	allowOwner = false
+	oauthSignIn(t, h, pbauth.ProviderApple, "apple-relay", "", false, http.StatusForbidden)
+}
+
 func TestAllowUnlinkLastWhenPasswordSet(t *testing.T) {
 	idp := mockidp.New(t)
 	idp.Register("g-pw", mockidp.User{Subject: "gpw", Email: "pw@example.com"})

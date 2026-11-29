@@ -30,7 +30,7 @@ When you self-host 5 small apps on one machine, per-app baseline RAM decides whe
 Install the module:
 
 ```bash
-go get github.com/fcakyon/pbauth@v0.1.1
+go get github.com/fcakyon/pbauth@v0.1.2
 ```
 
 Register `pbauth` on a PocketBase app. Provider credentials load from environment variables automatically, and `OnServe` mounts the same-tab redirect endpoints, account-linking routes, `_externalAuths` schema update, providers, and SMTP settings:
@@ -72,19 +72,19 @@ npm install pocketbase ./web
 ```
 
 ```tsx
-import PocketBase from "pocketbase"
-import "pbauth/pbauth.css"
-import { AuthCard, LinkedAccounts, createPBAuthClient } from "pbauth"
+import PocketBase from "pocketbase";
+import "pbauth/pbauth.css";
+import { AuthCard, LinkedAccounts, createPBAuthClient } from "pbauth";
 
-const pb = new PocketBase(window.location.origin)
-const client = createPBAuthClient(pb)
+const pb = new PocketBase(window.location.origin);
+const client = createPBAuthClient(pb);
 
 export function SignInPage() {
-  return <AuthCard client={client} onAuthenticated={() => location.assign("/")} />
+  return <AuthCard client={client} onAuthenticated={() => location.assign("/")} />;
 }
 
 export function AccountSettingsPage() {
-  return <LinkedAccounts client={client} />
+  return <LinkedAccounts client={client} />;
 }
 ```
 

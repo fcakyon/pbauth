@@ -113,8 +113,15 @@ func handleOAuthStart(e *core.RequestEvent, cfg Config) error {
 	pbProvider := PocketBaseProviderName(rawProvider)
 	canonical := CanonicalProviderKey(pbProvider)
 
+	if !cfg.isProviderAllowed(pbProvider) {
+		if wantsJSON(e.Request) {
+			return e.ForbiddenError("This sign-in provider is not enabled.", nil)
+		}
+		return redirectError(e, returnTo, "failed", canonical)
+	}
+
 	col, err := e.App.FindCachedCollectionByNameOrId(cfg.collectionName())
-	if err != nil || col == nil || !col.OAuth2.Enabled || !cfg.isProviderAllowed(pbProvider) {
+	if err != nil || col == nil || !col.OAuth2.Enabled {
 		if wantsJSON(e.Request) {
 			return e.NotFoundError("Sign-in provider is not available.", nil)
 		}

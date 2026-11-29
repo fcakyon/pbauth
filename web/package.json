@@ -1,6 +1,6 @@
 {
   "name": "pbauth",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Compact light and dark PocketBase sign-in, email auth and linked accounts for React.",
   "type": "module",
   "license": "MIT",

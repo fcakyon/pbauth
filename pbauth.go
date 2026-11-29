@@ -417,10 +417,6 @@ func handleOAuth2Request(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) e
 		return e.BadRequestError("Connect this sign-in account from your profile settings.", nil)
 	}
 
-	if cfg.AllowEmail != nil && !cfg.AllowEmail(e.OAuth2User.Email) {
-		return e.ForbiddenError("This email address is not allowed.", nil)
-	}
-
 	if identity != nil {
 		owner, err := e.App.FindRecordById(e.Collection.Id, identity.RecordRef())
 		if err != nil {
@@ -429,29 +425,37 @@ func handleOAuth2Request(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) e
 		if cfg.IsAuthorizedUser != nil && !cfg.IsAuthorizedUser(owner) {
 			return e.ForbiddenError("This account is not authorized to sign in.", nil)
 		}
-	} else if e.Record != nil {
-		// PocketBase found an existing user by email. Reject silent email-collision linking
-		// whenever the user already has any external auth, or unless explicitly enabled.
-		links, err := e.App.FindAllExternalAuthsByRecord(e.Record)
-		if err != nil {
-			return err
+		if cfg.AllowEmail != nil && !cfg.AllowEmail(owner.Email()) {
+			return e.ForbiddenError("This email address is not allowed.", nil)
 		}
-		if len(links) > 0 || !cfg.AllowExistingUnlinkedEmailMatch {
-			return e.BadRequestError("Sign in to your existing account, then connect this provider in profile settings.", nil)
+	} else {
+		if cfg.AllowEmail != nil && !cfg.AllowEmail(e.OAuth2User.Email) {
+			return e.ForbiddenError("This email address is not allowed.", nil)
 		}
-		if cfg.IsAuthorizedUser != nil {
-			candidate := e.Record
+		if e.Record != nil {
+			// PocketBase found an existing user by email. Reject silent email-collision linking
+			// whenever the user already has any external auth, or unless explicitly enabled.
+			links, err := e.App.FindAllExternalAuthsByRecord(e.Record)
+			if err != nil {
+				return err
+			}
+			if len(links) > 0 || !cfg.AllowExistingUnlinkedEmailMatch {
+				return e.BadRequestError("Sign in to your existing account, then connect this provider in profile settings.", nil)
+			}
+			if cfg.IsAuthorizedUser != nil {
+				candidate := e.Record
+				if !e.Record.Verified() && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email) {
+					// First-time OAuth2 login verifies this email on commit inside finalizeOAuth2Login.
+					candidate = e.Record.Fresh()
+					candidate.SetVerified(true)
+				}
+				if !cfg.IsAuthorizedUser(candidate) {
+					return e.ForbiddenError("This account is not authorized to sign in.", nil)
+				}
+			}
 			if !e.Record.Verified() && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email) {
-				// First-time OAuth2 login verifies this email on commit inside finalizeOAuth2Login.
-				candidate = e.Record.Fresh()
-				candidate.SetVerified(true)
+				e.OAuth2User.Email = e.Record.Email()
 			}
-			if !cfg.IsAuthorizedUser(candidate) {
-				return e.ForbiddenError("This account is not authorized to sign in.", nil)
-			}
-		}
-		if !e.Record.Verified() && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email) {
-			e.OAuth2User.Email = e.Record.Email()
 		}
 	}
 

@@ -149,14 +149,14 @@ export function auditRepo(targetDir) {
       });
     }
     const pba = mod.text.match(/github\.com\/fcakyon\/pbauth\s+(v[\d.]+)/);
-    if (pba && versionLessThan(pba[1], [0, 1, 1])) {
+    if (pba && versionLessThan(pba[1], [0, 1, 2])) {
       findings.push({
         id: "pbauth-outdated",
         severity: "medium",
         category: "upgrade",
         file: mod.rel,
-        message: `pbauth ${pba[1]} predates v0.1.1 (callback-scoped state cookie, cache directives, HF jwksURL, Apple cancel recovery, unverified pre-seeded login fix).`,
-        fix: "go get github.com/fcakyon/pbauth@v0.1.1 && go mod tidy",
+        message: `pbauth ${pba[1]} predates v0.1.2 (callback-scoped state cookie, cache directives, HF jwksURL, Apple cancel/Hide My Email linking fix, unverified pre-seeded login fix).`,
+        fix: "go get github.com/fcakyon/pbauth@v0.1.2 && go mod tidy",
       });
     }
   }
@@ -168,7 +168,7 @@ export function auditRepo(targetDir) {
       category: "upgrade",
       file: goModFiles[0]?.rel || "go.mod",
       message: "PocketBase Go backend does not import github.com/fcakyon/pbauth for same-tab PKCE OAuth, remembered login, nOAuth protection, and multi-account linking.",
-      fix: "go get github.com/fcakyon/pbauth@v0.1.1 and call pbauth.RegisterMigrations() + pbauth.Register(app, cfg).",
+      fix: "go get github.com/fcakyon/pbauth@v0.1.2 and call pbauth.RegisterMigrations() + pbauth.Register(app, cfg).",
     });
   }
 
@@ -292,7 +292,7 @@ export function auditRepo(targetDir) {
           category: "footprint",
           file: pkg.rel,
           message: `Found ${dep.label} (${dep.ram}) instead of single-binary ~37 MiB PocketBase + pbauth.`,
-          fix: "Consider consolidating auth + SQLite into PocketBase v0.40.6 + github.com/fcakyon/pbauth@v0.1.1.",
+          fix: "Consider consolidating auth + SQLite into PocketBase v0.40.6 + github.com/fcakyon/pbauth@v0.1.2.",
         });
       }
     }
@@ -366,7 +366,7 @@ if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpath
         }
       }
       if (!report.findings.length && (!liveProbes || liveProbes.ok)) {
-        console.log("  PASS: matches PocketBase v0.40.6 + pbauth v0.1.1 best practices.");
+        console.log("  PASS: matches PocketBase v0.40.6 + pbauth v0.1.2 best practices.");
       }
     }
 
