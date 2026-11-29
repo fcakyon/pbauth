@@ -1,6 +1,7 @@
 package pbauth
 
 import (
+	"errors"
 	"fmt"
 	"net/mail"
 	"net/url"
@@ -97,7 +98,7 @@ func ApplySMTPFromEnv(app core.App) error {
 	if rawSMTP := strings.TrimSpace(os.Getenv("SMTP_URL")); rawSMTP != "" {
 		parsed, err := url.Parse(rawSMTP)
 		if err != nil || parsed.Hostname() == "" {
-			return fmt.Errorf("invalid SMTP_URL %q", rawSMTP)
+			return errors.New("invalid SMTP_URL")
 		}
 		scheme := strings.ToLower(parsed.Scheme)
 		if scheme != "smtp" && scheme != "smtps" {
