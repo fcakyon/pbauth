@@ -1,12 +1,16 @@
-# <img src="docs/assets/pbauth.svg" width="36" height="36" align="absmiddle" alt=""> pbauth
+<p align="center">
+  <img src="docs/assets/pbauth.svg" width="80" height="80" alt="pbauth logo">
+</p>
 
-Let people sign in to your [PocketBase](https://pocketbase.io) app with Google, GitHub, or email. They can link another login and keep the same account.
+<h1 align="center">pbauth</h1>
 
-pbauth comes in two parts: a PocketBase plugin written in Go, and a React component library for your sign-in and account pages.
+<p align="center">Let people sign in to your <a href="https://pocketbase.io">PocketBase</a> app with Google, GitHub, or email.<br>They can link another login and keep the same account.</p>
+
+<p align="center">It comes as a PocketBase plugin written in Go and a React component library for your sign-in and account pages.</p>
 
 [![React sign-in in light and dark themes, alongside linked Google and GitHub accounts](docs/assets/ui-preview.svg)](https://pbauth.akyonlabs.com/demo/)
 
-[Try the playground](https://pbauth.akyonlabs.com/demo/) · [Read the docs](https://pbauth.akyonlabs.com/docs/providers/)
+<p align="center"><a href="https://pbauth.akyonlabs.com/demo/">Try the playground</a> · <a href="https://pbauth.akyonlabs.com/docs/providers/">Read the docs</a></p>
 
 ## What pbauth adds to PocketBase
 

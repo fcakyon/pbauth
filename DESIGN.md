@@ -166,7 +166,7 @@ UI copy says what happened and what the user can do next. Keep protocol terms (O
 
 Visitors decide from the README's first screen whether pbauth is worth a closer look, so that screen shows the product before it explains anything:
 
-1. The brand mark beside the title, then one plain sentence that says what a visitor can do with pbauth.
+1. A centered header: the 80 px brand mark, the title, then two short paragraphs: what visitors can do, and the two parts pbauth ships as.
 2. `ui-preview.svg`, linked to the playground at `/demo/`, then `feature-matrix.svg` under "What pbauth adds to PocketBase".
 3. The quick start, then one short paragraph each for React and self-hosting, each linking to its docs page.
 4. Long tables (environment variables, config options, test setup) go in `docs/` or the agent skill, not the README.
