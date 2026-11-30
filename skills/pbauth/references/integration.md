@@ -67,3 +67,29 @@ Acceptance, against a local server with the real start and callback routes. Step
 - `GET <RoutePrefix>/methods` emits `Cache-Control: public, max-age=60, stale-while-revalidate=300` while `/accounts*` emits `Cache-Control: private, no-store` and `Vary: Authorization`.
 - `pruneExpiredOAuthEntries` evicts expired state/ticket entries using PocketBase v0.40's native `app.Store().Keys()`.
 - Native PocketBase `RateLimits` protect password auth (`10/60s`), verification (`5/60s`), reset (`5/60s`), OAuth start (`GET <prefix>/oauth/` `60/60s`), and ticket exchange (`POST <prefix>/oauth/exchange` `40/60s`).
+
+## Testing with mockidp in CI
+
+The `mockidp` package starts an in-process `httptest.Server` simulating Google, Microsoft (personal MSA, Entra ID, and unverified spoof rejection), GitHub `/user/emails`, Apple (ES256 `id_token`, `/apple/keys`, Hide My Email, and `.p8` client secret verification), Hugging Face (`oidc`), and ChatGPT (`oidc2` with RS256 `id_token`, `/chatgpt/userinfo`, and `/chatgpt/keys`).
+
+```go
+func TestAuth(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("alice-google", mockidp.User{
+		Subject: "g-1",
+		Email:   "alice@example.com",
+		Name:    "Alice",
+	})
+
+	app, err := tests.NewTestApp(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Cleanup()
+
+	pbauth.Register(app, pbauth.Config{
+		Providers:          idp.Providers(),
+		ExposeMethodsRoute: true,
+	})
+}
+```

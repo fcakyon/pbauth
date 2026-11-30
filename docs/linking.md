@@ -1,40 +1,39 @@
-# Account linking and nOAuth defense
+# Link several sign-ins to one account
 
-`pbauth` replaces PocketBase's silent email-based OAuth2 auto-linking with explicit proof-verified linking and supports connecting multiple identities from the same provider to one user.
+A user can attach more than one Google, GitHub or other account to the same PocketBase user, and remove them again. pbauth only links an account when the user proves they own it, never because two emails match.
 
-## Schema changes
+![Ada is signed in with Google, connects GitHub, the GitHub sign-in returns a proof, and her account ends up with both sign-ins](assets/linking-flow.svg)
 
-Default PocketBase puts a unique index `idx_externalAuths_record_provider` on `(collectionRef, recordRef, provider)`, allowing at most one Google or Microsoft login per user. `ApplyExternalAuthsSchema` (and the migration in `RegisterMigrations`) makes that index non-unique while preserving global uniqueness on `(collectionRef, provider, providerId)`. It also adds an `email` field to `_externalAuths` and backfills emails for existing single-link users.
+## Why email matching is blocked
 
-## Why silent email matching is blocked
+Stock PocketBase links a social login to any user with the same email. That opens the door to account takeover: an attacker who controls a provider account with your user's email signs in as that user. On Microsoft multi-tenant apps this attack is called nOAuth. pbauth refuses these logins:
 
-Accepting any OAuth2 login that shares an email address with an existing user invites pre-hijacking (known as nOAuth on multi-tenant identity providers). When an unlinked provider identity arrives during `POST /api/collections/{collection}/auth-with-oauth2`:
+| Situation                                            | Result                                                |
+| ---------------------------------------------------- | ----------------------------------------------------- |
+| Email matches a user who already has linked accounts | `400`, sign in with a linked account instead          |
+| Email matches a user with no linked accounts         | `400`, unless `AllowExistingUnlinkedEmailMatch` is on |
+| Microsoft email is unverified (`xms_edov: false`)    | Treated as no email, so the login fails               |
+| New user                                             | `AllowEmail` runs before any record is written        |
 
-1. `CreateData` is cleared before PocketBase touches the database.
-2. Microsoft uses `idTokenEmailClaim: "any_verified"` so unverified claims (`xms_edov: false`) yield an empty email and fail.
-3. If the user record matched by email already has one or more `_externalAuths` rows, login fails with HTTP `400`.
-4. If the user record matched by email has zero `_externalAuths` rows, login still fails with HTTP `400` unless `AllowExistingUnlinkedEmailMatch: true` is set.
-5. For new users, `AllowEmail` runs before any `users` or `_externalAuths` row is inserted.
+## Linking another account
 
-## Proof-based linking flow
+The signed-in user starts a normal provider sign-in in connect mode. Instead of switching sessions, pbauth returns a short-lived proof that the user owns the new account:
 
-To connect another social account to the currently signed-in user:
+1. `<LinkedAccounts />` sends the user to `/api/auth/oauth/{provider}/start?mode=connect`.
+2. After the provider, the exchange returns `{ proof, owner, email, provider }` and keeps the current session. The proof is a 5-minute JWT signed with the user's token key.
+3. The client posts `{ proof }` to `/api/auth/accounts/connect`. pbauth checks the proof and `MaxPerProvider`, saves the link with its email and returns the updated account list.
 
-1. Frontend starts same-tab OAuth (`GET /api/auth/oauth/{provider}/start?mode=connect&return_to=/settings`) or opens an opt-in popup (`flow: "popup"`) with `X-PBAuth-Account-Proof: 1`.
-2. In same-tab mode, the callback issues a single-use `#pbauth_ticket` with `pbauth_mode=connect`, and `POST /api/auth/oauth/exchange` exchanges it with the proof header enabled so `pbauth` returns `meta: { proof, owner, email, provider }` without switching the caller's session. The `proof` token is a 5-minute HS256 JWT signed with `user.TokenKey() + ProofSecretSuffix`.
-3. Frontend sends `POST /api/auth/accounts/connect` with `{ proof }` while authenticated as the current user.
-4. `pbauth` verifies the proof JWT, checks `MaxPerProvider` (if configured, including explicit `0` to block a provider), attaches the `_externalAuths` row with its provider `email`, and returns `{ accounts, record, token }`.
+## When the account belongs to someone else
 
-## Conflict handling and OnMerge
+If another user already owns the proved account, `/api/auth/accounts/connect` returns `409 Conflict`. Set `Config.OnMerge` to merge the two users instead. The client then sends `merge: true` plus a second proof for one of the current user's own accounts, and pbauth runs `OnMerge(tx, current, other)` and moves the link in one database transaction.
 
-If the proved social identity already belongs to a different user (`owner != "" && owner != current.Id`):
+## Removing an account
 
-- When `Config.OnMerge` is `nil`, `POST /api/auth/accounts/connect` returns `409 Conflict`.
-- When `Config.OnMerge` is set, the client supplies `merge: true` and a `currentProof` JWT obtained by proving one of the signed-in account's own existing links. Inside a single database transaction, `pbauth` validates both proofs, invokes `OnMerge(tx, current, other)`, reassigns the identity to the returned canonical user, and saves the link.
+`DELETE /api/auth/accounts/{id}` and PocketBase's own `DELETE /api/collections/_externalAuths/records/{id}` follow the same rules:
 
-## Unlinking and last-identity guard
+- Removing another user's link returns `404`.
+- Removing the last linked account returns `400` with "Keep at least one sign-in account connected.", so nobody locks themselves out. `AllowUnlinkLastWhenPasswordSet` allows it for users with a verified email and a password.
 
-Both `DELETE /api/auth/accounts/{id}` and PocketBase's built-in `DELETE /api/collections/_externalAuths/records/{id}` run in a transaction:
+## Database changes
 
-- Deleting a link owned by someone else returns `404`.
-- Deleting the user's final remaining link returns `400` (`"Keep at least one sign-in account connected."`) unless `AllowUnlinkLastWhenPasswordSet: true` is set and the user has password auth enabled with a verified email and password hash.
+PocketBase's `idx_externalAuths_record_provider` index allows one account per provider per user. `pbauth.RegisterMigrations` makes that index non-unique, keeps each provider account linked to at most one user, and adds an `email` column to `_externalAuths`. For users who already have exactly one link, the migration fills it in from the user's email.

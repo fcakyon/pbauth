@@ -851,6 +851,14 @@ blockquote {
   max-inline-size: 100%;
 }
 
+/* Screenshots are captured at 2x, so capping their width keeps them sharp. */
+.prose img[src*="/screenshots/"] {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 340px;
+  border-radius: 12px;
+}
+
 /* Footer */
 
 .foot {

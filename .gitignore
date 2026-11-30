@@ -2,6 +2,7 @@
 web/node_modules/
 web/dist/
 web/dist-demo/
+web/LICENSE
 site/dist/
 
 # PocketBase runtime and compiled binaries
@@ -10,3 +11,6 @@ pb_public/
 *.test
 *.out
 .DS_Store
+
+# Local secrets
+.env
