@@ -7,13 +7,13 @@ React sign-in and account components for [PocketBase](https://pocketbase.io) app
 The components talk to the [pbauth Go plugin](https://github.com/fcakyon/pbauth) running inside your PocketBase server. [Try the playground](https://pbauth.akyonlabs.com/demo/) · [Read the docs](https://pbauth.akyonlabs.com/docs/ui/)
 
 ```bash
-npm install pbauth pocketbase
+npm install pocketbase-auth pocketbase
 ```
 
 ```tsx
 import PocketBase from "pocketbase"
-import "pbauth/pbauth.css"
-import { AuthCard, LinkedAccounts, createPBAuthClient } from "pbauth"
+import "pocketbase-auth/pbauth.css"
+import { AuthCard, LinkedAccounts, createPBAuthClient } from "pocketbase-auth"
 
 const pb = new PocketBase(window.location.origin)
 const client = createPBAuthClient(pb)

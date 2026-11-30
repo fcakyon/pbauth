@@ -372,8 +372,8 @@ if err := app.Start(); err != nil {
     lang: "tsx",
     intro: "Drop in the sign-in card and the linked accounts list. Sign-in runs in the same tab by default.",
     code: `import PocketBase from "pocketbase";
-import "pbauth/pbauth.css";
-import { AuthCard, LinkedAccounts, createPBAuthClient } from "pbauth";
+import "pocketbase-auth/pbauth.css";
+import { AuthCard, LinkedAccounts, createPBAuthClient } from "pocketbase-auth";
 
 const client = createPBAuthClient(new PocketBase("/"));
 
@@ -721,7 +721,7 @@ ${DOCS.map((d) => `- [${d.title}](${ORIGIN}/docs/${d.slug}.md): ${d.description}
 ## Optional
 
 - [Live React playground](${ORIGIN}/demo/): AuthCard and LinkedAccounts with an in-memory client.
-- [Source code](${REPO}): the Go plugin github.com/fcakyon/pbauth and the React package pbauth on npm, built from web/.
+- [Source code](${REPO}): the Go plugin github.com/fcakyon/pbauth and the React package pocketbase-auth on npm, built from web/.
 - [Agent skill](${REPO}/blob/main/skills/pbauth/SKILL.md): integration checklist and a zero-credential OAuth check script.
 
 ## README
