@@ -1,39 +1,24 @@
-# pbauth
+# <img src="docs/assets/pbauth.svg" width="36" height="36" align="absmiddle" alt=""> pbauth
 
-Multi-provider OAuth2, email/password auth, remembered 1-click sign-in, and proof-verified multi-account linking for PocketBase Go backends and React apps.
+Let people sign in to your [PocketBase](https://pocketbase.io) app with Google, GitHub, or email. They can link another login and keep the same account.
 
-- **Docs and live playground:** [pbauth.akyonlabs.com](https://pbauth.akyonlabs.com) and [pbauth.akyonlabs.com/demo/](https://pbauth.akyonlabs.com/demo/)
-- **Flow:** Same-tab PKCE `S256` redirect by default (`GET /api/auth/oauth/{provider}/start` -> `/api/oauth2-redirect`), with `flow: "popup"` available as an opt-in
-- **Agent plugin:** Works with Antigravity (`plugin.json`), Claude Code (`.claude-plugin/plugin.json`), and Codex (`npx skills add fcakyon/pbauth`)
+pbauth comes in two parts: a PocketBase plugin written in Go, and a React component library for your sign-in and account pages.
 
-![Account linking and sign-in flow](docs/assets/auth-flow.svg)
+[![React sign-in in light and dark themes, alongside linked Google and GitHub accounts](docs/assets/ui-preview.svg)](https://pbauth.akyonlabs.com/demo/)
 
-## Footprint per deployed app
+[Try the playground](https://pbauth.akyonlabs.com/demo/) · [Read the docs](https://pbauth.akyonlabs.com/docs/providers/)
 
-When you self-host 5 small apps on one machine, per-app baseline RAM decides whether everything fits on one modest VPS. Below is **PocketBase + `pbauth`** measured on Linux (`24.23 MiB` stripped Go binary, SQLite embedded) beside **Better Auth** and **Self-hosted Supabase**:
+## What pbauth adds to PocketBase
 
-| Stack                      | Process model                                                | 1 self-hosted app                                       | 5 isolated self-hosted apps                           | Extra services  |
-| -------------------------- | ------------------------------------------------------------ | ------------------------------------------------------- | ----------------------------------------------------- | --------------- |
-| **PocketBase + `pbauth`**  | 1 static Go binary + SQLite                                  | **`37.16 MiB`** idle RSS (`37.79 MiB` active, measured) | **`185.55 MiB`** total RSS (5 processes, measured)    | None            |
-| **Better Auth**            | Node.js server + Postgres (or SQLite)                        | `130-300 MiB` (`80-150 MiB` on SQLite)                  | `450-900 MiB` shared Postgres (`0.7-1.5 GB` isolated) | Node + Postgres |
-| **Supabase (self-hosted)** | Postgres, GoTrue, Kong, PostgREST, Studio, Realtime, Storage | `1.5-3 GB` idle stack (`4 GB` docs min)                 | `7.5-15+ GB` isolated stacks                          | 7+ containers   |
+![pbauth compared with PocketBase alone: same-tab sign-in instead of a popup, several accounts per provider instead of one, Hugging Face and ChatGPT sign-in, automatic Apple secret renewal, React sign-in and account screens, and 1-click sign-in with the last account](docs/assets/feature-matrix.svg)
 
-> [!NOTE]
-> Centralized SSO servers (**Keycloak** / **Authentik**) share one ~`512 MiB` to `1.5 GB` stack across apps. `pbauth` targets per-app self-hosted PocketBase instances where every app keeps its own SQLite database and isolated `users` table. Full methodology in [Footprint benchmarks](docs/benchmarks.md).
-
-![1 app vs 5 self-hosted apps RAM comparison](docs/assets/ram-comparison.svg)
-
-![React sign-in and linked accounts preview](docs/assets/ui-preview.svg)
-
-## Quick start in Go
-
-Install the module:
+## PocketBase plugin
 
 ```bash
-go get github.com/fcakyon/pbauth@v0.1.2
+go get github.com/fcakyon/pbauth
 ```
 
-Register `pbauth` on a PocketBase app. Provider credentials load from environment variables automatically, and `OnServe` mounts the same-tab redirect endpoints, account-linking routes, `_externalAuths` schema update, providers, and SMTP settings:
+Register the migrations and auth routes before you start PocketBase.
 
 ```go
 app := pocketbase.New()
@@ -48,113 +33,30 @@ if err != nil {
 }
 ```
 
-## Environment variables
-
-Set credentials only for the providers your app enables. Every OAuth2 callback URI uses `<PUBLIC_URL>/api/oauth2-redirect`.
-
-| Provider or setting | Environment variables                                                                            | Notes                                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Google              | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                                       | Standard OAuth2 userinfo with PKCE `S256`                                                                  |
-| Microsoft           | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`                                                 | Sets `idTokenEmailClaim=any_verified` for MSA and Entra ID                                                 |
-| GitHub              | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`                                                       | Reads verified primary email from `/user/emails`                                                           |
-| Apple               | `APPLE_CLIENT_ID`, `APPLE_CLIENT_SECRET` or `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Uses `form_post`, mints 150-day ES256 JWT from `.p8`, rotates weekly                                       |
-| Hugging Face        | `HF_CLIENT_ID`, `HF_CLIENT_SECRET` (or `HUGGINGFACE_CLIENT_*`)                                   | Uses PocketBase slot `oidc`                                                                                |
-| ChatGPT             | `CHATGPT_CLIENT_ID`, `CHATGPT_CLIENT_SECRET` (or `OPENAI_OAUTH_CLIENT_*`)                        | Uses PocketBase slot `oidc2` with OpenAI JWKS verification                                                 |
-| Email auth          | `PBAUTH_EMAIL_AUTH`, `PBAUTH_EMAIL_SIGNUP`, `PBAUTH_MIN_PASSWORD_LENGTH`                         | Optional `PBAUTH_DISABLE_EMAIL_VERIFICATION`, `PBAUTH_DISABLE_PASSWORD_RESET`, `PBAUTH_ALLOW_EMAIL_CHANGE` |
-| SMTP                | `PUBLIC_URL`, `MAIL_FROM`, `SMTP_URL`                                                            | Supports `smtp://` (STARTTLS) and `smtps://` (TLS)                                                         |
+Set credentials for the providers you use and register `<PUBLIC_URL>/api/oauth2-redirect` as their callback. [Provider setup](docs/providers.md#social-providers) · [Configuration options](docs/providers.md#config-options)
 
 ## React components
 
-Install from `web/` alongside the PocketBase JS SDK:
-
 ```bash
-npm install pocketbase ./web
+npm install pbauth pocketbase
 ```
 
-```tsx
-import PocketBase from "pocketbase";
-import "pbauth/pbauth.css";
-import { AuthCard, LinkedAccounts, createPBAuthClient } from "pbauth";
+Use `AuthCard` on your sign-in page and `LinkedAccounts` in account settings. [Connect the components to PocketBase](docs/ui.md#client-setup).
 
-const pb = new PocketBase(window.location.origin);
-const client = createPBAuthClient(pb);
+## Self-hosting
 
-export function SignInPage() {
-  return <AuthCard client={client} onAuthenticated={() => location.assign("/")} />;
-}
+pbauth runs inside PocketBase, a single Go binary with its own SQLite database. No Postgres, no Node.js server, no extra containers.
 
-export function AccountSettingsPage() {
-  return <LinkedAccounts client={client} />;
-}
-```
+[![Self-hosting cost: idle RAM for 1 app is 37 MiB with pbauth, 130 to 300 MiB with Better Auth and 1.5 to 3 GB with Supabase. For 5 apps it is 186 MiB, 450 to 900 MiB and 7.5 to 15 GB. pbauth runs 1 process, Better Auth needs Node.js and Postgres, Supabase runs 7 or more containers](docs/assets/ram-comparison.svg)](docs/benchmarks.md)
 
-`<AuthCard />` uses a clean header by default (`brand` optional), completes same-tab OAuth redirects while mounted on the return page ([dialogs and gated UI](docs/ui.md#where-the-sign-in-returns)), offers 1-click remembered last login (`[Logo] email [Last used]`), and adapts 1 to 6 provider tiles cleanly across desktop and phone widths.
+Compared with [Better Auth](https://www.better-auth.com) and [Supabase](https://supabase.com). [How we measured](docs/benchmarks.md).
 
-## Agent plugin installation
+## Repository
 
-This repository ships cross-harness manifests at the root (`plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`) pointing to [skills/pbauth/SKILL.md](skills/pbauth/SKILL.md) and the live zero-credential check script [skills/pbauth/scripts/check-oauth.mjs](skills/pbauth/scripts/check-oauth.mjs).
-
-```bash
-npx skills add fcakyon/pbauth
-```
-
-## Config options
-
-| Field                             | Default                                     | Purpose                                                                                   |
-| --------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `Collection`                      | `"users"`                                   | Target PocketBase auth collection                                                         |
-| `AllowedProviders`                | all 6                                       | Canonical or PocketBase names allowed on this collection                                  |
-| `Providers`                       | `ProvidersFromEnv()`                        | Explicit `[]core.OAuth2ProviderConfig` slice when non-nil                                 |
-| `MaxPerProvider`                  | `nil` (unlimited)                           | Max connected accounts per user per provider (`0` blocks connecting)                      |
-| `EmailAuth`                       | disabled                                    | Email/password sign-in, signup, verification, reset, and email-change rules               |
-| `SessionDuration`                 | collection default                          | Auth token lifetime when greater than zero                                                |
-| `RoutePrefix`                     | `"/api/auth"`                               | Base path for `/methods`, `/oauth/*`, `/accounts`, `/accounts/connect`, `/accounts/{id}`  |
-| `ExposeMethodsRoute`              | `false`                                     | Serves `GET <RoutePrefix>/methods` without authentication                                 |
-| `ProofHeaders`                    | `X-Account-Proof`, `X-PBAuth-Account-Proof` | Request headers that switch OAuth2 exchange into proof-token mode                         |
-| `ProofSecretSuffix`               | `"pbauth-account-proof"`                    | Suffix appended to `record.TokenKey()` when signing proof JWTs                            |
-| `ProofTTL`                        | `5m`                                        | Expiration window for account proof JWTs                                                  |
-| `AllowEmail`                      | `nil`                                       | Predicate gating OAuth2 login, signup, verification, and password reset                   |
-| `IsAuthorizedUser`                | `nil`                                       | Predicate checked on sessions, sign-ins, and account routes                               |
-| `AllowExistingUnlinkedEmailMatch` | `false`                                     | Allows OAuth2 to link an existing unlinked user with zero `_externalAuths` rows           |
-| `AllowUnlinkLastWhenPasswordSet`  | `false`                                     | Permits removing the final OAuth2 link when password auth is active on a verified account |
-| `OnUserSync`                      | `nil`                                       | Syncs user fields after OAuth2 login commits, before writing the HTTP response            |
-| `OnOAuthSuccess`                  | `nil`                                       | Runs after `OnUserSync` on completed non-proof OAuth2 logins                              |
-| `OnMerge`                         | `nil` (`409 Conflict`)                      | Transaction callback to merge another user when linking an already-owned identity         |
-| `DisableCOOPMiddleware`           | `false`                                     | Skips `Cross-Origin-Opener-Policy` headers on regular and redirect routes                 |
-| `AppleRefreshCron`                | `"0 3 * * 0"`                               | Weekly schedule to rotate Apple ES256 client secrets                                      |
-
-## Testing with mockidp in CI
-
-The `mockidp` package starts an in-process `httptest.Server` simulating Google, Microsoft (personal MSA, Entra ID, and unverified spoof rejection), GitHub `/user/emails`, Apple (ES256 `id_token`, `/apple/keys`, Hide My Email, and `.p8` client secret verification), Hugging Face (`oidc`), and ChatGPT (`oidc2` with RS256 `id_token`, `/chatgpt/userinfo`, and `/chatgpt/keys`).
-
-```go
-func TestAuth(t *testing.T) {
-	idp := mockidp.New(t)
-	idp.Register("alice-google", mockidp.User{
-		Subject: "g-1",
-		Email:   "alice@example.com",
-		Name:    "Alice",
-	})
-
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
-
-	pbauth.Register(app, pbauth.Config{
-		Providers:          idp.Providers(),
-		ExposeMethodsRoute: true,
-	})
-}
-```
-
-## Documentation
-
-- [Provider setup and same-tab OAuth2](docs/providers.md)
-- [Account linking and nOAuth defense](docs/linking.md)
-- [React UI components and theming](docs/ui.md)
-- [Footprint benchmarks (1 vs 5 apps)](docs/benchmarks.md)
-- [Design system rules](DESIGN.md)
-- [Provider app setup guides](skills/pbauth/references/provider-setup.md)
-- [Agent integration skill](skills/pbauth/SKILL.md)
+| Location | Contents |
+| --- | --- |
+| Root | PocketBase plugin, Go module `github.com/fcakyon/pbauth`, and its tests |
+| [web/](web/) | React component library, published to npm as `pbauth`, and the playground |
+| [mockidp/](mockidp/) | Mock OAuth providers for Go tests |
+| [docs/](docs/) · [site/](site/) | Guides, design assets and documentation site |
+| [skills/pbauth/](skills/pbauth/) | Agent integration skill, install with `npx skills add fcakyon/pbauth` |

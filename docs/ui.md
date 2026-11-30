@@ -1,70 +1,112 @@
-# React UI components
+# React components
 
-The `web/` workspace provides React components (`<AuthCard />`, `<LinkedAccounts />`, `<SocialSignIn />`, `<ProviderLogo />`) and a PocketBase client adapter (`createPBAuthClient`).
+Drop-in sign-in and account screens for React apps that run the pbauth Go plugin. They work in light and dark mode and fit any width down to 320 px.
+
+| Component            | Use it for                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| `<AuthCard />`       | The sign-in page: social buttons, email login, signup, verification and password reset |
+| `<LinkedAccounts />` | Account settings: list, connect and remove linked sign-ins                             |
+| `<SocialSignIn />`   | Only the provider buttons, inside your own form                                        |
+| `<ProviderLogo />`   | An official provider logo                                                              |
+
+[![AuthCard in light and dark themes, beside LinkedAccounts](assets/ui-preview.svg)](https://pbauth.akyonlabs.com/demo/)
+
+[Try them in the playground](https://pbauth.akyonlabs.com/demo/).
 
 ## Client setup
 
-`createPBAuthClient(pb, options)` connects the React components to your PocketBase instance and `pbauth` routes. Same-tab redirect (`flow: "redirect"`) and remembered 1-click last login (`rememberKey: "pbauth.lastLogin"`) are enabled by default:
+Install the package next to the PocketBase SDK, import the stylesheet once and create one client for the whole app:
 
-```ts
-import PocketBase from "pocketbase"
-import { createPBAuthClient } from "pbauth"
-
-const pb = new PocketBase(window.location.origin)
-const client = createPBAuthClient(pb, {
-  collection: "users",
-  routePrefix: "/api/auth",
-  proofHeader: "X-PBAuth-Account-Proof",
-  flow: "redirect",
-})
+```bash
+npm install pbauth pocketbase
 ```
 
-If a backend does not mount `GET <routePrefix>/methods`, `createPBAuthClient` falls back to PocketBase's native `/api/collections/{collection}/auth-methods`. Pass `flow: "popup"` only when you specifically need a popup flow.
+```ts
+import PocketBase from "pocketbase";
+import "pbauth/pbauth.css";
+import { createPBAuthClient } from "pbauth";
 
-## Remembered 1-click last login and brandless card header
+const pb = new PocketBase(window.location.origin);
+export const client = createPBAuthClient(pb);
+```
 
-- After any verified social or email login, `pbauth` saves non-secret `{ email, provider }` in `localStorage` under `rememberKey` and preserves it across sign-out.
-- When the saved provider is still enabled, `<AuthCard />` shows a 44px 1-click button (`[Logo] email [Last used]`) that forwards `login_hint` in the same tab.
-- Generic provider buttons omit `login_hint` and pass `prompt=select_account` so users can choose or add another account easily.
-- `<AuthCard />` keeps `brand` optional and omits it by default so the header stays compact without an extra product badge above the heading.
+The defaults match the Go plugin's defaults. Change an option only if you changed it on the server too:
+
+| Option        | Default                    | Change it when                                             |
+| ------------- | -------------------------- | ---------------------------------------------------------- |
+| `collection`  | `"users"`                  | Your auth collection has another name                      |
+| `routePrefix` | `"/api/auth"`              | You set `Config.RoutePrefix`                               |
+| `proofHeader` | `"X-PBAuth-Account-Proof"` | You set `Config.ProofHeaders`                              |
+| `flow`        | `"redirect"`               | You need PocketBase's popup flow (`"popup"`)               |
+| `storage`     | `localStorage`             | You want another store, or `null` to forget the last login |
+| `rememberKey` | `"pbauth.lastLogin"`       | Several apps share one origin                              |
+
+The client reads enabled providers from `GET /api/auth/methods`. If the server doesn't expose that route, it falls back to PocketBase's `auth-methods`.
 
 ## AuthCard
 
-`<AuthCard />` handles remembered sign-in, social sign-in, email/password login, signup, email verification (`verifyToken`), password reset (`resetToken`), and same-tab callback completion (`client.completeRedirect()`) when it mounts on the page the provider returns to. See [Where the sign-in returns](#where-the-sign-in-returns).
+```tsx
+<AuthCard client={client} onAuthenticated={() => location.assign("/")} />
+```
 
-| Prop                                     | Type                                 | Default                           | Notes                                                                      |
-| ---------------------------------------- | ------------------------------------ | --------------------------------- | -------------------------------------------------------------------------- |
-| `client`                                 | `PBAuthClient`                       | required                          | Client from `createPBAuthClient` or custom implementation                  |
-| `onAuthenticated`                        | `(record: RecordModel) => void`      | required                          | Called after social login, redirect completion, or password login          |
-| `methods`                                | `PublicMethods`                      | fetched via `client.getMethods()` | Optional preloaded methods                                                 |
-| `theme`                                  | `"light" \| "dark" \| "auto"`        | `"auto"`                          | Theme mode                                                                 |
-| `layout`                                 | `"icons" \| "labels"`                | `"icons"` for 2+ providers        | Count-aware responsive tiles or full labeled buttons                       |
-| `rememberedStyle`                        | `"inline" \| "collapsed" \| "off"`   | `"inline"`                        | Show 1-click last login inline above providers, collapsed alone, or hidden |
-| `returnTo`                               | `string`                             | current path and query            | Relative return destination for same-tab OAuth redirects                   |
-| `initialPhase`                           | `"sign-in" \| "sign-up" \| "forgot"` | `"sign-in"`                       | Starting screen when no URL token is given                                 |
-| `verifyToken`                            | `string`                             | `undefined`                       | Confirms verification token immediately when present                       |
-| `resetToken`                             | `string`                             | `undefined`                       | Opens new-password form when present                                       |
-| `minPasswordLength`                      | `number`                             | `8`                               | Minimum password length validation hint                                    |
-| `brand`, `title`, `description`, `legal` | `ReactNode` / `string`               | `"Sign in"`                       | Optional header and footer slots (`brand` omitted by default)              |
+The card shows every enabled provider and the email form, and it finishes a social sign-in when it mounts on the page the provider returns to.
+
+| Sign in                                                                                                                 | Sign up                                                                                               | Forgot password                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| ![Sign in screen with the last-used Google account, six provider tiles and the email form](assets/screenshots/card-sign-in.webp) | ![Sign up screen with provider tiles, email, optional name and password](assets/screenshots/card-sign-up.webp) | ![Forgot password screen asking for the email to send a reset link to](assets/screenshots/card-forgot.webp) |
+
+Every prop except `client` and `onAuthenticated` is optional:
+
+| Prop                                     | Default                | What it does                                                              |
+| ---------------------------------------- | ---------------------- | ------------------------------------------------------------------------- |
+| `theme`                                  | `"auto"`               | `"light"`, `"dark"`, or follow the page                                   |
+| `layout`                                 | `"icons"`              | Logo tiles, or `"labels"` for full-width labeled buttons                  |
+| `rememberedStyle`                        | `"inline"`             | Where the last-used account appears: `"inline"`, `"collapsed"` or `"off"` |
+| `returnTo`                               | current path and query | Page the provider sends the user back to                                  |
+| `initialPhase`                           | `"sign-in"`            | First screen: `"sign-in"`, `"sign-up"` or `"forgot"`                      |
+| `verifyToken`                            | none                   | Confirms an email verification link right away                            |
+| `resetToken`                             | none                   | Opens the new password form                                               |
+| `minPasswordLength`                      | `8`                    | Shortest password the form accepts                                        |
+| `methods`                                | fetched                | Preloaded providers, to skip the request                                  |
+| `brand`, `title`, `description`, `legal` | no brand, `"Sign in"`  | Header and footer content                                                 |
+
+### Last-used account
+
+After any successful sign-in, the client saves the email and provider (no tokens) under `rememberKey`, and keeps them after sign-out. Next time the card offers a 44 px **Continue as ada@gmail.com** button marked **Last used**, which takes the user straight to that account. The plain provider buttons open the provider's account chooser instead. With `rememberedStyle="collapsed"` the card shows only that button and a link to the other options:
+
+![Sign in card showing only the last-used Google account and a Sign in with another account link](assets/screenshots/card-collapsed.webp)
+
+### Provider layouts
+
+The provider grid adapts to the provider count and the card width, and never leaves a single button alone on a row:
+
+| Providers | Layout                                       | At phone width                                         |
+| --------- | -------------------------------------------- | ------------------------------------------------------ |
+| 1         | One full-width "Continue with Google" button | ![1 provider at phone width](assets/screenshots/social-1.webp)  |
+| 2         | One row                                      | ![2 providers at phone width](assets/screenshots/social-2.webp) |
+| 3         | One row                                      | ![3 providers at phone width](assets/screenshots/social-3.webp) |
+| 4         | One row, 2 × 2 below 280 px                  | ![4 providers at phone width](assets/screenshots/social-4.webp) |
+| 5         | One row, 3 + 2 below 300 px                  | ![5 providers at phone width](assets/screenshots/social-5.webp) |
+| 6         | 3 × 2 grid                                   | ![6 providers at phone width](assets/screenshots/social-6.webp) |
 
 ## Where the sign-in returns
 
-A same-tab sign-in leaves the page and comes back to `returnTo` (the current path and query by default) with a one-time `#pbauth_ticket` or `?auth_error`. Whatever calls `client.completeRedirect()` first on that page consumes the result and strips it from the address bar, and later calls that read the cleaned address get `{ kind: "none" }`.
+A social sign-in leaves your page and comes back to `returnTo` with a one-time `#pbauth_ticket` or an `?auth_error=`. The first `client.completeRedirect()` call on that page uses the result and removes it from the address bar. Later calls get `{ kind: "none" }`.
 
-- **One owner per return path.** If nothing on the return page calls it, the user comes back signed out with no message. A sign-in dialog that starts closed on page load can't finish its own redirect.
-- `<AuthCard />` handles `login` and `error` results and ignores `connect`. `<LinkedAccounts />` handles `connect` and `error` and ignores `login`. Don't mount both on one return path.
-- A callback whose server transaction is gone (older than 10 minutes, or a reused callback link) can't know its return path and lands on `/?auth_error=expired`.
+> [!IMPORTANT]
+> Something must call `completeRedirect()` on the return page, or the user comes back signed out with no message. `<AuthCard />` handles `login` and `error` results, and `<LinkedAccounts />` handles `connect` and `error`. Don't mount both on the same return page.
 
-Pick the pattern that fits the UI you already have.
+An expired sign-in (older than 10 minutes, or a reused link) has lost its return path and lands on `/?auth_error=expired`. Pick the pattern that fits your UI.
 
 ### Header link to a sign-in page
 
-Recommended when the sign-in UI can be a page. The public page stays a plain page with a link, and `<AuthCard />` owns every return because `/signin?next=...` is its own `returnTo`:
+The simplest setup: the header links to `/signin?next=<current page>`, and `<AuthCard />` on `/signin` owns every return because that page is its own `returnTo`.
 
 ```tsx
-// The server checks return_to but not your `next`, so check it before navigating.
+// The server checks return_to, not your `next`, so check it here.
 const safeNext = (value: string | null) => {
-  if (!value?.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
+  if (!value?.startsWith("/") || value.startsWith("//") || value.includes("\\"))
+    return "/";
   const url = new URL(value, window.location.origin);
   return url.origin === window.location.origin ? url.href : "/";
 };
@@ -75,19 +117,29 @@ export function SignInLink() {
 }
 
 export function SignInPage() {
-  const next = safeNext(new URLSearchParams(window.location.search).get("next"));
-  return <AuthCard client={client} onAuthenticated={() => window.location.replace(next)} />;
+  const next = safeNext(
+    new URLSearchParams(window.location.search).get("next"),
+  );
+  return (
+    <AuthCard
+      client={client}
+      onAuthenticated={() => window.location.replace(next)}
+    />
+  );
 }
 ```
 
-Use your router's replace navigation in place of `location.replace`. A cancelled or failed sign-in comes back to `/signin?next=...&auth_error=...`, where the card shows the reason above the same options and the `next` query survives. If `/` doesn't render the card, forward the expired case there: `/?auth_error=...` replaces itself with `/signin?auth_error=...`.
+Use your router's replace navigation instead of `location.replace`. A cancelled sign-in returns to `/signin?next=...&auth_error=...`, where the card shows the reason above the same options. If `/` doesn't render the card, redirect `/?auth_error=...` to `/signin?auth_error=...` so expired sign-ins show their message too.
 
-### App-level owner for a dialog or custom gated UI
+### Sign-in dialog
 
-When sign-in must stay in a dialog on the page, the page itself owns the return. Keep the first promise in a ref. StrictMode replays the effect after the URL has been cleaned.
+When sign-in lives in a dialog, the page owns the return. Keep the first `completeRedirect()` promise in a ref, because React StrictMode runs the effect twice and the second run sees a cleaned URL:
 
 ```tsx
-export function useSignInReturn(client: PBAuthClient, onLogin: (record: RecordModel) => void) {
+export function useSignInReturn(
+  client: PBAuthClient,
+  onLogin: (record: RecordModel) => void,
+) {
   const pending = useRef<Promise<RedirectResult> | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -106,38 +158,32 @@ export function useSignInReturn(client: PBAuthClient, onLogin: (record: RecordMo
 }
 ```
 
-- On `login` the client has already saved the session and the remembered login, so `onLogin` only updates the UI or navigates.
-- On `error`, open the dialog with `result.message` in a `role="alert"` above `<AuthCard />`. The card mounted afterwards gets `none`, so it can't show the message itself.
-- Render `<AuthCard />` only while the dialog is open. A card kept mounted inside a hidden dialog runs its effect first, consumes the result and shows the error where nobody sees it.
-- A custom UI without `<AuthCard />` keeps the same choices: `client.readRememberedLogin()` gives the saved account, `signInWithProvider(provider, { emailHint })` continues as it, and no hint opens the provider's account chooser.
-- Mount the owner while each login return route is showing, including `/` for expired requests. Keep it mounted until login settles and let `<LinkedAccounts />` own its separate connect return route.
-- The dialog owns focus: move it into the dialog when it opens, close on Escape, and return focus to the **Sign in** button.
+- **On `login`**: the session and the last-used account are already saved, so `onLogin` only updates the UI.
+- **On `error`**: open the dialog and show `result.message` in a `role="alert"` above `<AuthCard />`.
+- **Render the card only while the dialog is open.** A hidden card would use the result first and show the error where nobody sees it.
+- **Mount the hook on every page a sign-in can return to**, including `/` for expired sign-ins. Keep `<LinkedAccounts />` on its own return page.
+- **Manage focus**: move it into the dialog on open, close on Escape and return it to the **Sign in** button.
 
-## Responsive 1 to 6 provider templates
-
-`SocialSignIn` uses CSS container queries and `data-count="1..6"` so cards never wrap into an awkward single-button orphan row on narrow phones (320-390px):
-
-- `1` provider: single full-width `"Continue with <Provider>"` button
-- `2` providers: 2-column row
-- `3` providers: 3-column row
-- `4` providers: 4-column row (`2x2` below 280px card width)
-- `5` providers: 5-column row (`3 + 2` balanced rows below 300px card width)
-- `6` providers: balanced `3x2` grid
+For a fully custom UI, `client.readRememberedLogin()` returns the saved account, `signInWithProvider(provider, { emailHint })` continues with it, and calling it without a hint opens the provider's account chooser.
 
 ## LinkedAccounts
 
-`<LinkedAccounts />` completes pending `mode=connect` redirects on mount, lists connected `_externalAuths` rows, lets the user connect more accounts (including multiple identities per provider when allowed), and disables unlinking on the final remaining identity.
+```tsx
+<LinkedAccounts client={client} />
+```
 
-## Theming and logos
+![LinkedAccounts listing two connected sign-ins with Unlink buttons, and Connect buttons for the other providers](assets/screenshots/linked.webp)
 
-Import `"pbauth/pbauth.css"` once in your app entry. Theme mode `"auto"` follows `[data-theme="light" | "dark"]`, `.light` / `.dark` ancestor classes, or `prefers-color-scheme`. Provider SVGs are inlined from `web/src/logos/` with light and dark variants for monochrome marks (`github`, `apple`, `chatgpt`) and full-color marks for `google`, `microsoft`, and `huggingface`.
+The list shows every linked sign-in with its email, connects more (several per provider unless `MaxPerProvider` limits it) and removes them. It disables **Unlink** on the last one, and finishes connect redirects when it mounts. See [Link several sign-ins to one account](linking.md) for what happens on the server.
 
-## Running the interactive demo
+## Theming
+
+`theme="auto"` follows a `data-theme="light"` or `"dark"` attribute or a `.light` or `.dark` class on any ancestor, then the system setting. Override colors and radii with the `--pbauth-*` CSS variables. Google, Microsoft and Hugging Face logos keep their colors, and the GitHub, Apple and ChatGPT logos switch between black and white with the theme.
+
+## Run the playground locally
 
 ```bash
 cd web
 npm install
 npm run dev
 ```
-
-Or open the hosted interactive playground at [pbauth.akyonlabs.com/demo/](https://pbauth.akyonlabs.com/demo/).

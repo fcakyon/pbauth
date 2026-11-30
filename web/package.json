@@ -1,7 +1,24 @@
 {
   "name": "pbauth",
   "version": "0.1.2",
-  "description": "Compact light and dark PocketBase sign-in, email auth and linked accounts for React.",
+  "description": "React sign-in, email auth and linked-accounts components for PocketBase apps that use the pbauth Go plugin.",
+  "keywords": [
+    "pocketbase",
+    "react",
+    "auth",
+    "oauth",
+    "sign-in",
+    "login",
+    "account-linking",
+    "components"
+  ],
+  "homepage": "https://pbauth.akyonlabs.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fcakyon/pbauth.git",
+    "directory": "web"
+  },
+  "bugs": "https://github.com/fcakyon/pbauth/issues",
   "type": "module",
   "license": "MIT",
   "main": "./dist/pbauth.js",
@@ -17,7 +34,7 @@
   },
   "files": [
     "dist",
-    "src"
+    "src/logos"
   ],
   "scripts": {
     "dev": "vite",

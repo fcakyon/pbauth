@@ -1,106 +1,118 @@
-# Providers, same-tab OAuth2, and email authentication
+# Set up sign-in providers
 
-`pbauth` supports six OAuth2 providers plus PocketBase's built-in email/password authentication. Provider credentials load automatically from environment variables or `Config.Providers`.
+Turn on any of six social providers and email login with environment variables. `pbauth.Register` reads them at startup, so you don't need to touch the PocketBase admin UI.
 
-## Canonical keys and PocketBase slots
+![Google, Microsoft, GitHub, Apple, Hugging Face, ChatGPT and email sign-in](assets/providers.svg)
 
-PocketBase stores `"oidc"` and `"oidc2"` in `_externalAuths.provider` for Hugging Face and ChatGPT. `pbauth` maps those slots to canonical keys in HTTP payloads (`/methods` and `/accounts`) and accepts either form in `Config.AllowedProviders` and `Config.MaxPerProvider`.
+> [!IMPORTANT]
+> Every provider sends users back to `<PUBLIC_URL>/api/oauth2-redirect`. Register that URL in each provider app, plus `http://127.0.0.1:8090/api/oauth2-redirect` for local development.
 
-| Provider     | Canonical key | PocketBase name | Display name |
-| ------------ | ------------- | --------------- | ------------ |
-| Google       | `google`      | `google`        | Google       |
-| Microsoft    | `microsoft`   | `microsoft`     | Microsoft    |
-| GitHub       | `github`      | `github`        | GitHub       |
-| Apple        | `apple`       | `apple`         | Apple        |
-| Hugging Face | `huggingface` | `oidc`          | Hugging Face |
-| ChatGPT      | `chatgpt`     | `oidc2`         | ChatGPT      |
+## Social providers
 
-Use `pbauth.CanonicalProviderKey(name)` and `pbauth.PocketBaseProviderName(key)` when converting manually.
+Create an app with each provider you want, then set its two variables. A provider without credentials stays hidden from the sign-in card.
 
-## Same-tab redirect flow (default) and popup compatibility
+| Provider     | Variables                                                   | Where to create the app                                                                                                                                                     |
+| ------------ | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google       | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                  | [Google Auth Platform](https://developers.google.com/identity/protocols/oauth2/web-server): Web application client                                                          |
+| Microsoft    | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`            | [Entra app registrations](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app): Web platform                                                  |
+| GitHub       | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`                  | [GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps) with `Email addresses: Read-only`, or an OAuth App |
+| Apple        | `APPLE_CLIENT_ID` plus a `.p8` key ([below](#apple-p8-key)) | [Apple Developer](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple): App ID, Services ID and key               |
+| Hugging Face | `HF_CLIENT_ID`, `HF_CLIENT_SECRET`                          | [Connected applications](https://huggingface.co/docs/hub/oauth) with `openid`, `profile` and `email` scopes                                                                 |
+| ChatGPT      | `CHATGPT_CLIENT_ID`, `CHATGPT_CLIENT_SECRET`                | An OpenAI OAuth client with your callback URL                                                                                                                               |
 
-By default, `pbauth` runs a full-page **same-tab OAuth2 redirect flow** so browsers, mobile webviews, and popup blockers never block login or account connection:
+Hugging Face also reads `HUGGINGFACE_CLIENT_ID` and `HUGGINGFACE_CLIENT_SECRET`, and ChatGPT also reads `OPENAI_OAUTH_CLIENT_ID` and `OPENAI_OAUTH_CLIENT_SECRET`.
 
-1. `GET <RoutePrefix>/oauth/{provider}/start` validates `return_to` (or `returnTo`) as a strict relative path, mints PKCE `S256` (`code_challenge_method=S256`) plus `state` (`pbauth_...`) paired to a 10-minute `HttpOnly` `SameSite=Lax` cookie (`__pbauth_oauth_state` scoped to `Path=/api/oauth2-redirect`), sets `Cache-Control: no-store`, and redirects to the provider.
-2. All 6 providers return to `<PUBLIC_URL>/api/oauth2-redirect`. Apple uses `response_mode=form_post`, which `pbauth` answers with `303 See Other` to the same path as a GET carrying the posted `state`, `code` and `error`, so the state cookie is checked for every provider. Apple's first-login `user` stays on the server and never enters that URL. On error, cancellation (`access_denied`), or cookie mismatch, `pbauth` clears the state cookie and redirects `303 See Other` back to `<return_to>?auth_error=...`. On success, it mints a 60-second single-use ticket and redirects to `<return_to>#pbauth_ticket=...`.
-3. `POST <RoutePrefix>/oauth/exchange` (`Cache-Control: no-store`) exchanges the ticket once for a PocketBase `{ token, record }` session (or `{ meta: { proof, owner, email, provider } }` when `mode=connect`).
+What each provider needs beyond its two variables:
 
-Non-`pbauth_` state values on `/api/oauth2-redirect` pass straight through to PocketBase's native SSE popup handler, so `flow: "popup"` also continues to work unchanged.
+- **Microsoft**: add the optional ID claims `email` and `xms_edov` under Token configuration. pbauth then accepts only verified emails from personal and work accounts, which blocks the [nOAuth](linking.md#why-email-matching-is-blocked) takeover.
+- **GitHub**: pbauth reads the verified primary email from `/user/emails`, so the app needs email read access.
+- **Hugging Face and ChatGPT**: PocketBase has no built-in provider for them, so pbauth registers them in its generic `oidc` and `oidc2` slots and checks each ID token against the provider's published keys.
 
-## Social provider credentials
+### Apple .p8 key
 
-Register `<PUBLIC_URL>/api/oauth2-redirect` as the redirect URI for every enabled provider.
+Apple's client secret is a JWT that expires within 6 months. Give pbauth the `.p8` key instead and it signs a 150-day secret at startup and renews it every Sunday at 03:00 (`Config.AppleRefreshCron`).
 
-### Google
+| Variable            | Value                                                  |
+| ------------------- | ------------------------------------------------------ |
+| `APPLE_CLIENT_ID`   | Services ID, for example `com.example.web`             |
+| `APPLE_TEAM_ID`     | 10-character Team ID                                   |
+| `APPLE_KEY_ID`      | 10-character Key ID of the Sign in with Apple key      |
+| `APPLE_PRIVATE_KEY` | The `.p8` file contents. Escaped `\n` line breaks work |
 
-Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+A fixed `APPLE_CLIENT_SECRET` also works, but you have to replace it yourself before it expires.
 
-### Microsoft
+## Email and password
 
-Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`. `ProvidersFromEnv` adds `Extra["idTokenEmailClaim"] = "any_verified"` so PocketBase accepts `verified_primary_email` on consumer MSA accounts and `email` with `xms_edov=true` on Entra ID accounts while ignoring unverified `mail` claims.
+Pass `pbauth.EmailAuthFromEnv()` as `Config.EmailAuth` to configure email login from these variables:
 
-### GitHub
+| Variable                            | Default | Effect                            |
+| ----------------------------------- | ------- | --------------------------------- |
+| `PBAUTH_EMAIL_AUTH`                 | `false` | Turns on email and password login |
+| `PBAUTH_EMAIL_SIGNUP`               | `false` | Lets new users sign up with email |
+| `PBAUTH_MIN_PASSWORD_LENGTH`        | `8`     | Shortest accepted password        |
+| `PBAUTH_DISABLE_EMAIL_VERIFICATION` | `false` | Lets unverified users sign in     |
+| `PBAUTH_DISABLE_PASSWORD_RESET`     | `false` | Turns off password reset          |
+| `PBAUTH_ALLOW_EMAIL_CHANGE`         | `false` | Lets users change their email     |
 
-Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. PocketBase requests `read:user` and `user:email` and resolves the verified primary address from `/user/emails`.
+Verification is on by default: an unverified user gets `403` on password login until they open the link in their email.
 
-### Apple
+Verification and reset emails need SMTP:
 
-Set `APPLE_CLIENT_ID` plus either a static `APPLE_CLIENT_SECRET` or your `.p8` key details:
+| Variable     | Effect                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------- |
+| `PUBLIC_URL` | Base URL for the links inside emails                                                              |
+| `MAIL_FROM`  | Sender, for example `Acme <hi@acme.dev>`                                                          |
+| `SMTP_URL`   | `smtp://user:pass@host` for STARTTLS on port 587, or `smtps://user:pass@host` for TLS on port 465 |
 
-| Variable            | Value                                                               |
-| ------------------- | ------------------------------------------------------------------- |
-| `APPLE_CLIENT_ID`   | Services ID (for example `com.example.web`)                         |
-| `APPLE_TEAM_ID`     | 10-character Apple Developer Team ID                                |
-| `APPLE_KEY_ID`      | 10-character Key ID for the Sign in with Apple key                  |
-| `APPLE_PRIVATE_KEY` | Contents of the `.p8` private key PEM (`\n` escapes are normalized) |
+pbauth also rate limits password login to 10 attempts per minute, and verification and reset emails to 5 per minute. `Config.AllowEmail`, when set, applies to email signup, verification, password reset and email change too.
 
-`ResolveAppleClientSecret` mints a 150-day ES256 JWT (`aud: "https://appleid.apple.com"`, `iss: APPLE_TEAM_ID`, `sub: APPLE_CLIENT_ID`, header `kid: APPLE_KEY_ID`). `pbauth.Register` installs a cron job (`Config.AppleRefreshCron`, default `"0 3 * * 0"`) to regenerate the secret weekly.
+## How same-tab sign-in works
 
-### Hugging Face
+![Same-tab sign-in from provider redirect to session exchange](assets/auth-flow.svg)
 
-Set `HF_CLIENT_ID` and `HF_CLIENT_SECRET` (or `HUGGINGFACE_CLIENT_ID` and `HUGGINGFACE_CLIENT_SECRET`). Uses `https://huggingface.co/oauth/authorize`, `https://huggingface.co/oauth/token`, and `https://huggingface.co/oauth/userinfo` with issuer `https://huggingface.co`, and RS256 JWKS `https://huggingface.co/oauth/jwks`.
+The whole sign-in runs in the tab the user started in, so popup blockers and in-app browsers can't break it:
 
-### ChatGPT
+1. **Start**: `GET /api/auth/oauth/{provider}/start` checks that `return_to` is a path on your site, creates a PKCE `S256` challenge and a 10-minute state, and binds the state to an `HttpOnly` cookie that only `/api/oauth2-redirect` receives.
+2. **Callback**: the provider returns to `/api/oauth2-redirect`. pbauth checks the cookie, then sends the user back to `return_to` with a single-use ticket in the URL fragment, which stays out of server logs. A cancel or an error returns `?auth_error=` instead.
+3. **Exchange**: the React client posts the ticket to `/api/auth/oauth/exchange` within 60 seconds and receives the PocketBase session.
 
-Set `CHATGPT_CLIENT_ID` and `CHATGPT_CLIENT_SECRET` (or `OPENAI_OAUTH_CLIENT_ID` and `OPENAI_OAUTH_CLIENT_SECRET`). Uses `https://auth.openai.com/api/accounts/authorize`, `https://auth.openai.com/api/accounts/oauth/token`, `https://auth.openai.com/api/accounts/oauth/userinfo`, issuer `https://auth.openai.com`, and JWKS `https://auth.openai.com/.well-known/jwks.json`.
+Apple posts its callback as a form, so pbauth converts it into a `303` redirect to the same URL first, and the cookie check covers Apple too. PocketBase's own popup flow still works: callbacks whose state doesn't start with `pbauth_` pass straight through, so `flow: "popup"` behaves as before.
 
-## Email, verification, password reset, and SMTP
+## Provider names in the API
 
-Set `Config.EmailAuth` manually or with `pbauth.EmailAuthFromEnv()`:
+PocketBase stores Hugging Face as `oidc` and ChatGPT as `oidc2`. pbauth's routes always return the readable key, and `Config.AllowedProviders` and `Config.MaxPerProvider` accept either form.
 
-| Variable                            | Field                      | Default |
-| ----------------------------------- | -------------------------- | ------- |
-| `PBAUTH_EMAIL_AUTH`                 | `Enabled`                  | `false` |
-| `PBAUTH_EMAIL_SIGNUP`               | `AllowSignup`              | `false` |
-| `PBAUTH_DISABLE_EMAIL_VERIFICATION` | `DisableEmailVerification` | `false` |
-| `PBAUTH_DISABLE_PASSWORD_RESET`     | `DisablePasswordReset`     | `false` |
-| `PBAUTH_ALLOW_EMAIL_CHANGE`         | `AllowEmailChange`         | `false` |
-| `PBAUTH_MIN_PASSWORD_LENGTH`        | `MinPasswordLength`        | `8`     |
+| Provider                         | Key in pbauth | Name in PocketBase |
+| -------------------------------- | ------------- | ------------------ |
+| Hugging Face                     | `huggingface` | `oidc`             |
+| ChatGPT                          | `chatgpt`     | `oidc2`            |
+| Google, Microsoft, GitHub, Apple | Same in both  | Same in both       |
 
-When `DisableEmailVerification` is `false`, `ApplySettings` sets the collection `AuthRule` to `verified = true`, so unverified accounts receive HTTP `403` on password login until they confirm via `POST /api/collections/users/confirm-verification`.
+`pbauth.CanonicalProviderKey` and `pbauth.PocketBaseProviderName` convert between them.
 
-`ApplySMTPFromEnv` configures:
+## Config options
 
-| Variable     | Effect                                                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------ |
-| `PUBLIC_URL` | Sets `Meta.AppURL` for links in verification and reset emails                                    |
-| `MAIL_FROM`  | Sets `Meta.SenderName` and `Meta.SenderAddress`                                                  |
-| `SMTP_URL`   | Enables SMTP from `smtp://user:pass@host:port` (STARTTLS) or `smtps://user:pass@host:port` (TLS) |
+Every field is optional.
 
-`ApplySMTPFromEnv` also sets rate limits of `10/60s` on `*:authWithPassword`, `5/60s` on `*:requestVerification`, and `5/60s` on `*:requestPasswordReset`.
-
-If `Config.AllowEmail` is set, `pbauth` enforces it on email signup, verification requests, verification confirmation, password-reset requests, password-reset confirmation, and email-change requests.
-
-
-## Provider app registration and official docs
-
-Use `<PUBLIC_URL>/api/oauth2-redirect` (plus `http://127.0.0.1:8090/api/oauth2-redirect` locally) as the redirect URI across every provider below.
-
-| Provider | How to create and configure the app | Official documentation |
-| --- | --- | --- |
-| Google | Google Cloud Console -> Google Auth Platform -> Web application OAuth client -> add redirect URI -> copy Client ID and Secret | [Google OIDC](https://developers.google.com/identity/openid-connect/openid-connect), [Web Server OAuth2](https://developers.google.com/identity/protocols/oauth2/web-server) |
-| Apple | Apple Developer -> App ID (Sign in with Apple) -> Services ID (domains + Return URL) -> ES256 `.p8` key (Key ID + Team ID) | [Environment setup](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple), [Other platforms](https://developer.apple.com/documentation/signinwithapple/incorporating-sign-in-with-apple-into-other-platforms), [Client secrets](https://developer.apple.com/documentation/accountorganizationaldatasharing/creating-a-client-secret) |
-| Microsoft | Entra admin center -> App registrations -> Web platform redirect URI -> Client Secret -> Token configuration optional ID claims `email` and `xms_edov` | [Register app](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app), [OIDC protocol](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc), [Optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims) |
-| GitHub | GitHub Developer settings -> **GitHub App** (Account permission `Email addresses: Read-only`) or legacy OAuth App -> Callback URL + Client Secret | [Creating GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps), [User access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) |
-| Hugging Face | `huggingface.co/settings/connected-applications` -> New OAuth App -> enable `openid`, `profile`, `email` scopes + redirect URI | [Hugging Face OAuth docs](https://huggingface.co/docs/hub/oauth) |
-| ChatGPT | OpenAI auth client -> register callback URI -> set `CHATGPT_CLIENT_ID` and `CHATGPT_CLIENT_SECRET` (`JWKS` verified against OpenAI) | Verified via OpenAI OIDC discovery and JWKS |
+| Field                             | Default                                     | What it does                                                                                    |
+| --------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `Collection`                      | `"users"`                                   | Auth collection pbauth manages                                                                  |
+| `AllowedProviders`                | all 6                                       | Providers this collection accepts                                                               |
+| `Providers`                       | from env                                    | Provider configs, when you don't use environment variables                                      |
+| `MaxPerProvider`                  | unlimited                                   | Linked accounts allowed per provider. `0` blocks a provider                                     |
+| `EmailAuth`                       | off                                         | Email login rules, usually `EmailAuthFromEnv()`                                                 |
+| `SessionDuration`                 | collection default                          | Session token lifetime                                                                          |
+| `RoutePrefix`                     | `"/api/auth"`                               | Base path for pbauth's routes                                                                   |
+| `ExposeMethodsRoute`              | `false`                                     | Serves `GET /api/auth/methods` to signed-out visitors                                           |
+| `AllowEmail`                      | none                                        | Decides which emails may sign in or sign up                                                     |
+| `IsAuthorizedUser`                | none                                        | Checked on every session, sign-in and account route                                             |
+| `AllowExistingUnlinkedEmailMatch` | `false`                                     | Lets a social login claim a user that has no linked accounts yet                                |
+| `AllowUnlinkLastWhenPasswordSet`  | `false`                                     | Lets a user with a verified password remove their last linked account                           |
+| `OnUserSync`                      | none                                        | Copies provider data onto the user after each social login                                      |
+| `OnOAuthSuccess`                  | none                                        | Runs after `OnUserSync` on each completed social login                                          |
+| `OnMerge`                         | none                                        | Merges two users when one links an account the other owns. Without it the link fails with `409` |
+| `ProofHeaders`                    | `X-Account-Proof`, `X-PBAuth-Account-Proof` | Headers that turn a login into an account-linking proof                                         |
+| `ProofSecretSuffix`               | `"pbauth-account-proof"`                    | Added to the user's token key to sign proofs                                                    |
+| `ProofTTL`                        | `5m`                                        | How long a linking proof stays valid                                                            |
+| `DisableCOOPMiddleware`           | `false`                                     | Stops pbauth from setting `Cross-Origin-Opener-Policy`                                          |
+| `AppleRefreshCron`                | `"0 3 * * 0"`                               | When the Apple secret is renewed                                                                |

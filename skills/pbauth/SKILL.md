@@ -20,7 +20,7 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 
 ## 2. Go backend setup (PocketBase v0.40.6)
 
-1. Add or upgrade dependencies: `go get github.com/pocketbase/pocketbase@v0.40.6 github.com/fcakyon/pbauth@v0.1.2`
+1. Add or upgrade dependencies: `go get github.com/pocketbase/pocketbase@v0.40.6 github.com/fcakyon/pbauth@latest`
 2. Call `pbauth.RegisterMigrations()` before `app.Bootstrap()`.
 3. Call `pbauth.Register(app, cfg)` with `pbauth.Config`:
    - Leave `Providers: nil` to auto-load configured providers from environment variables (`GOOGLE_CLIENT_*`, `MICROSOFT_CLIENT_*`, `GITHUB_CLIENT_*`, `APPLE_CLIENT_*` or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`, `HF_CLIENT_*`, `CHATGPT_CLIENT_*`).
@@ -39,7 +39,7 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 
 ## 4. React frontend setup
 
-1. Install from `./web` (or publish/copy `web/src/`) and import `"pbauth/pbauth.css"`.
+1. Run `npm install pbauth pocketbase` and import `"pbauth/pbauth.css"`.
 2. Create the client with `createPBAuthClient(pb)` using the same `collection` and `routePrefix` (`"/api/auth"`) as Go. `flow` defaults to `"redirect"` (same tab) and `getMethods()` coalesces concurrent in-flight calls.
 3. Render `<AuthCard client={client} onAuthenticated={...} />` (`brand` omitted by default, balanced `1..6` provider grids, 1-click remembered login). It finishes a same-tab redirect only while mounted on the return page, so a header **Sign in** goes to a sign-in page, or the app owns the return for a dialog. Read "Who finishes the redirect on the return page" in the [integration reference](references/integration.md) for both patterns and their acceptance checks.
 4. Render `<LinkedAccounts client={client} />` inside authenticated settings so users can view, add (multiple accounts per provider when allowed), and safely unlink providers.

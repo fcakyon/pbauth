@@ -10,3 +10,6 @@ pb_public/
 *.test
 *.out
 .DS_Store
+
+# Local secrets
+.env

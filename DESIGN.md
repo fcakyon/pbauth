@@ -1,23 +1,24 @@
 ---
 version: alpha
 name: pbauth
-description: Compact, neutral, brandless-by-default authentication components and docs system for PocketBase Go and React apps.
+description: Neutral sign-in components, docs images and brand assets for PocketBase apps that use pbauth.
 ---
 
 # pbauth design rules
 
-Shared visual and structural rules for `pbauth` React components (`web/`), official provider marks (`web/src/logos/`), docs diagrams (`docs/assets/`), static site (`site/`), and social previews (`og-image.png`, `og/*.png`).
+These rules cover the React components (`web/`), provider logos (`web/src/logos/`), docs images (`docs/assets/`), the docs site (`site/`) and the social preview cards (`og-image.png`, `og/*.png`). Read them before you change any of those.
 
 ## Overview
 
-`pbauth` pairs a neutral, brandless-by-default sign-in card with high-contrast system typography and official provider marks so host PocketBase apps adopt it without fighting competing branding. Light and dark surfaces switch cleanly through `--pbauth-*` tokens, same-tab PKCE `S256` redirects replace fragile popups, and social previews highlight actual UI and logos instead of micro-text cards.
+The sign-in card stays neutral so it fits inside any PocketBase app without clashing with that app's brand. It uses system fonts, official provider logos and one set of `--pbauth-*` color tokens for light and dark mode. pbauth's own brand mark appears on the README, the docs site and the social cards, never inside the components.
 
-- **Brandless default:** `<AuthCard />` renders no logo or company name unless the caller passes `brand`.
-- **Site & package voice:** Technical, direct, verifiable. State measured footprints (`37.16 MiB` single binary) and real protocol behaviors with zero marketing fluff.
+- **Brandless card**: `<AuthCard />` shows no logo or company name unless the host app passes `brand`.
+- **Brand mark**: a white keyhole on a blue gradient tile, `#3b82f6` at the top left to `#4338ca` at the bottom right, with corner radius 16 on a 64 grid. The master file is `docs/assets/pbauth.svg`. `site/build-site.mjs` draws the same shapes for the site header, favicon and app icons, and every OG card embeds it as the `key` symbol. The tile reads on light and dark backgrounds, so it has no dark variant.
+- **Voice**: technical and checkable. Quote measured numbers (37.2 MiB for one idle app) and real protocol behavior, and say which figures are estimates.
 
 ## Colors
 
-Light surfaces use crisp white over neutral borders with `#111827` primary ink. Dark surfaces use deep slate (`#0b0e12` base, `#13161b` card) with `#f4f4f5` ink and accessible semantic tones.
+Light mode uses white surfaces, gray borders and `#111827` ink. Dark mode uses `#0b0e12` for the page, `#13161b` for cards and `#f4f4f5` for ink. Link blue (`#2563eb` light, `#7cb4ff` dark) doubles as the highlight color in docs charts.
 
 ```yaml
 colors:
@@ -49,14 +50,14 @@ colors:
     success-surface: "#064e3b"
 ```
 
-- **CSS custom properties (`web/src/pbauth.css`, `site/site.css`):** Expose `--pbauth-surface`, `--pbauth-card`, `--pbauth-field`, `--pbauth-subtle`, `--pbauth-hover`, `--pbauth-ink`, `--pbauth-muted` (`#6b7280` light / `#a1a1aa` dark), `--pbauth-border` (`#e5e7eb` / `#24282b`), `--pbauth-border-strong` (`#d1d5db` / `#3a3f44`), `--pbauth-primary`, `--pbauth-primary-hover`, `--pbauth-primary-ink`, `--pbauth-link`, `--pbauth-focus`, `--pbauth-error`, `--pbauth-error-bg`, `--pbauth-success`, `--pbauth-success-bg`, and `--pbauth-badge`.
-- **Theme precedence (`data-pbauth-theme`):** Light selectors outrank `@media (prefers-color-scheme: dark)` when `data-pbauth-theme="auto"` sits inside a `.light` or `[data-theme="light"]` ancestor, guaranteeing an embedded light app keeps a light card on a dark OS.
-- **Inline SVG theming:** Docs diagrams (`auth-flow.svg`, `ui-preview.svg`, `ram-comparison.svg`) ship a `@media (prefers-color-scheme: dark)` style block, which `site/build-site.mjs` also scopes to `:root[data-theme="dark"]` and `:root:not([data-theme="light"])` so the site header switch updates every diagram live.
-- **Social OG canvas:** Static `1200 x 630` Open Graph PNGs use a crisp fixed dark palette (`#0b0e12` / `#13161b` with bright `#f4f4f5` text and authentic `#ffffff` or `#13161b` component cards) so previews stay legible in both light and dark social feeds.
+- **CSS custom properties** (`web/src/pbauth.css`, `site/site.css`): `--pbauth-surface`, `--pbauth-card`, `--pbauth-field`, `--pbauth-subtle`, `--pbauth-hover`, `--pbauth-ink`, `--pbauth-muted` (`#6b7280` light, `#a1a1aa` dark), `--pbauth-border` (`#e5e7eb`, `#24282b`), `--pbauth-border-strong` (`#d1d5db`, `#3a3f44`), `--pbauth-primary`, `--pbauth-primary-hover`, `--pbauth-primary-ink`, `--pbauth-link`, `--pbauth-focus`, `--pbauth-error`, `--pbauth-error-bg`, `--pbauth-success`, `--pbauth-success-bg` and `--pbauth-badge`.
+- **Theme precedence** (`data-pbauth-theme`): with `data-pbauth-theme="auto"` inside a `.light` or `[data-theme="light"]` ancestor, the light selectors win over `@media (prefers-color-scheme: dark)`. An embedded light app keeps a light card on a dark OS.
+- **SVG theming**: docs images (`auth-flow.svg`, `ui-preview.svg`, `ram-comparison.svg`, `feature-matrix.svg`, `providers.svg`, `linking-flow.svg`) carry a `@media (prefers-color-scheme: dark)` style block. `site/build-site.mjs` also scopes it to `:root[data-theme="dark"]` and `:root:not([data-theme="light"])`, so the theme switch in the site header recolors every image at once.
+- **Open Graph (OG) cards**: the 1200 × 630 PNGs use a fixed dark palette (`#0b0e12` and `#13161b` backgrounds, `#f4f4f5` text, white or `#13161b` component cards) so they read in light and dark social feeds.
 
 ## Typography
 
-Use zero external font downloads inside the reusable component library (`web/`) so host apps load zero extra font bytes unless desired, while using native system sans and mono stacks cleanly.
+The component library loads no web fonts. It uses the system sans and mono stacks, so host apps download no extra font files.
 
 ```yaml
 typography:
@@ -99,12 +100,12 @@ typography:
     lineHeight: 1.5
 ```
 
-- **Prevent iOS auto-zoom:** Keep text input controls at `16px` (`body-lg`) inside `.pbauth-input`.
-- **Single-line actions:** Button labels keep `white-space: nowrap`, `14px` medium (`500`) or `13px` on compact row actions.
+- **No iOS zoom on focus**: text inputs in `.pbauth-input` stay at 16 px (`body-lg`).
+- **One-line buttons**: button labels use `white-space: nowrap` at 14 px and weight 500, or 13 px on compact row actions.
 
 ## Layout
 
-Components sit comfortably inside a `400px` centered card with a minimum `44px` interactive height on every button, field, provider tile and password reveal toggle.
+Components sit in a 400 px centered card. Every button, field, provider tile and password toggle is at least 44 px tall.
 
 ```yaml
 spacing:
@@ -116,19 +117,19 @@ spacing:
   xxl: 24px
 ```
 
-- **Card container:** `max-inline-size: 400px`, `padding: 28px 24px 24px`, `gap: 20px` between header, social/form sections and footer.
-- **Balanced provider grids (`1..6`, zero orphan rows):** Container queries (`@container` on `.pbauth-social`) adapt tile layouts cleanly across widths: `2` uses `repeat(2, 1fr)`, `3` and `6` use `repeat(3, 1fr)`, `4` steps down from 4-up to `2 x 2` at `<= 280px`, and `5` steps down from 5-up to `3 + 2` (2-span top three + 3-span bottom two) at `<= 300px`.
-- **Docs site layout:** `max-inline-size: 1140px` wrapper with sticky `60px` header, horizontal scroll safety on wide SVG figures, and zero horizontal overflow down to `390px`.
+- **Card**: `max-inline-size: 400px`, 28 px top padding and 24 px on the other sides, and a 20 px gap between the header, the sign-in sections and the footer.
+- **Provider grids without orphan rows** (1 to 6 providers): container queries on `.pbauth-social` set the columns. 2 providers use `repeat(2, 1fr)`, 3 and 6 use `repeat(3, 1fr)`, 4 drop from one row to 2 × 2 at 280 px or less, and 5 drop from one row to 3 + 2 at 300 px or less (the top three span 2 columns each, the bottom two span 3).
+- **Docs site**: 1140 px max width, a sticky 60 px header, horizontal scroll inside wide SVG figures and no page-level horizontal scroll down to 390 px.
 
 ## Elevation & Depth
 
-Cards rely on clear `1px` structural hairlines (`#e5e7eb` light, `#24282b` dark) and quiet ambient lift (`0 1px 2px rgb(16 24 40 / 0.04), 0 12px 32px -12px rgb(16 24 40 / 0.14)` in light, `0 16px 40px -16px rgb(0 0 0 / 0.6)` in dark) without inner frame-within-frame clutter.
+Cards use a 1 px border (`#e5e7eb` light, `#24282b` dark) and a soft shadow: `0 1px 2px rgb(16 24 40 / 0.04), 0 12px 32px -12px rgb(16 24 40 / 0.14)` in light mode and `0 16px 40px -16px rgb(0 0 0 / 0.6)` in dark mode. Don't nest a bordered card inside another card.
 
-- Sticky navigation on `pbauth.akyonlabs.com` uses translucent background (`88%`) with `saturate(1.4) blur(10px)` and a `1px` bottom border.
+- The sticky header on `pbauth.akyonlabs.com` uses an 88% opaque background with `saturate(1.4) blur(10px)` and a 1 px bottom border.
 
 ## Shapes
 
-Sharp, friendly geometric radii keep cards (`14px`) visually distinct from inner controls (`8px`) and status badges (`999px`).
+Cards use a 14 px radius, inner controls 8 px and badges a full pill, so a card reads as a separate layer from its buttons. The brand mark tile rounds its corners by a quarter of its width (16 on a 64 grid).
 
 ```yaml
 rounded:
@@ -138,39 +139,68 @@ rounded:
   pill: 999px
 ```
 
-- Override inner radius with `--pbauth-radius` (`8px` default) and outer card radius with `--pbauth-card-radius` (`14px` default).
+- Host apps override the inner radius with `--pbauth-radius` (8 px default) and the card radius with `--pbauth-card-radius` (14 px default).
 
 ## Motion & Micro-interaction
 
-Fast, deterministic `150ms` transitions respond cleanly to pointer and keyboard focus changes, with a crisp `700ms` rotation for loading spinners.
+State changes animate in 150 ms, and the loading spinner turns once every 700 ms.
 
 | Token | Duration | Delay | Timing function |
 | --- | --- | --- | --- |
 | `state-change` | `150ms` | `0ms` | `ease` |
 | `spinner` | `700ms` | `0ms` | `linear` |
 
-- Focus rings render an unmistakable `2px` `--pbauth-focus` outline (`2px` offset, or `-4px` inset inside `.pbauth-password__toggle`). Text inputs add a `3px` translucent focus halo.
+- Focus rings are a 2 px `--pbauth-focus` outline with a 2 px offset, inset by 4 px inside `.pbauth-password__toggle`. Text inputs add a 3 px translucent halo.
 
 ## Voice & Content Strategy
 
-Write concise, honest UI copy that names real capabilities, errors and recovery steps without jargon.
+UI copy says what happened and what the user can do next. Keep protocol terms (OAuth, PKCE, JWT) out of anything a signed-out visitor reads.
 
 ### Component copy
 
-- **Remembered 1-click button:** Show `[Provider logo] <email truncated with ellipsis> [Last used]` plus a quiet `Use another account` toggle link so users recognize their saved identity immediately.
-- **Availability and guards:** Display `Not available` when `max_per_provider` is `0`, keep a neutral guard message on the final remaining identity unless password unlink is allowed, and offer a clear cross-account merge prompt (`409` conflict recovery across same-tab redirects via `pbauth.pendingMerge`).
-- **Docs Markdown discipline:** Keep all `.md` documentation crisp and readable without semicolons or em-dashes.
+- **Remembered account button**: `[Provider logo] email [Last used]`, with the email cut off by an ellipsis when it's long and a `Use another account` link below.
+- **Availability and guards**: show `Not available` when `max_per_provider` is `0`. Keep a neutral message on the last remaining sign-in unless password unlink is allowed. A `409` conflict opens a merge prompt that survives the same-tab redirect through `pbauth.pendingMerge`.
+- **Markdown docs**: no semicolons and no em dashes.
+
+### README first screen
+
+Visitors decide from the README's first screen whether pbauth is worth a closer look, so that screen shows the product before it explains anything:
+
+1. The brand mark beside the title, then one plain sentence that says what a visitor can do with pbauth.
+2. `ui-preview.svg`, linked to the playground at `/demo/`, then `feature-matrix.svg` under "What pbauth adds to PocketBase".
+3. The quick start, then one short paragraph each for React and self-hosting, each linking to its docs page.
+4. Long tables (environment variables, config options, test setup) go in `docs/` or the agent skill, not the README.
+
+Link a third-party product the first time it's mentioned (PocketBase to `pocketbase.io`, Better Auth to `better-auth.com`, Supabase to `supabase.com`), because plenty of readers won't know them. GitHub drops links inside an SVG shown as a README image, so put the links in the text next to the image.
+
+### Memory comparison chart
+
+`docs/assets/ram-comparison.svg` compares PocketBase with pbauth, Better Auth and Supabase on idle RAM for 1 app, idle RAM for 5 apps and the services each one runs. It appears in the README and at the top of `docs/benchmarks.md`, and it replaces the old comparison tables:
+
+- **One block per metric**: the metric name, then the gain in link blue under it (`40–80× less than Supabase`), then one bar per stack.
+- **Own linear scale per metric**: the 6 px pbauth bar beside the full-width Supabase bar is the point. A log scale makes them look close.
+- **Logos instead of colors**: each bar starts with the official Simple Icons logo at 20 px (Supabase in its brand green `#3FCF8E`, the monochrome marks in text ink), and a legend with the same logos sits under the title.
+- **Bars**: pbauth in link blue, Better Auth in light gray, Supabase in dark gray. A range draws its low end solid and the rest at 35% opacity. Counts (services to run) draw one 28 px block per service.
+- **Footnote**: name the row that was measured and the rows that are estimates.
+
+### Feature matrix
+
+`docs/assets/feature-matrix.svg` lists what pbauth adds to PocketBase, in the style of the comparison in `fcakyon/browser-network-cli`. The pbauth column sits on a light blue band with the keyhole mark, and PocketBase uses its Simple Icons logo. A check means supported, a gray dash means missing, and short words (`Popup`, `Manual`, `DIY`) name the alternative. Every row must be checkable in PocketBase's source or docs, so the matrix compares only pbauth with PocketBase alone.
+
+### Docs screenshots
+
+Docs pages show the real components, not mockups. `docs/assets/screenshots/*.webp` are element screenshots of the playground at 2× scale, light theme and the mobile frame, opened through its URL parameters (`?preview=sign-in&providers=6&remembered=inline&theme=light&frame=mobile`). The site shows them at half their pixel width (340 px at most). Put several in one table row so GitHub also shrinks them, and give each one alt text that says what the screen shows.
 
 ### Social share previews (OG cards)
 
-- Render crisp `1200 x 630` PNG previews (`< 150 KB` via `rsvg-convert`) led by **actual UI and official provider logos** rather than dense explanatory prose.
-- **Home (`/og-image.png`):** Left column shows the `pbauth` key mark, large display title (`>= 68px`) and crisp subtitle (`>= 32px`). Right side centers an authentic, zoomed-in `<AuthCard />` sign-in card with 1-click Google row, real `3 x 2` provider marks and email input.
-- **Per-page previews (`/og/{providers,linking,ui,benchmarks,demo}.png`):** Show large provider marks flowing to PocketBase (`providers`), an authentic `<LinkedAccounts />` screen (`linking`), overlapping light and dark `<AuthCard />` cards (`ui`), bold 3-bar memory bars (`benchmarks`), and the interactive `<AuthCard />` playground (`demo`).
-- **Phone-feed legibility check:** Inspect every OG PNG scaled to ~`360px` phone width. Avoid micro-text below ~`26px` SVG canvas size, avoid decorative inner card-border wrappers around the whole image, and omit redundant URL or license footers.
+- Render 1200 × 630 PNGs under 150 KB with `rsvg-convert`. Lead with real UI and official provider logos, not paragraphs of text.
+- **Home** (`/og-image.png`): the left column has the keyhole mark, the title at 68 px or larger and the subtitle at 32 px or larger. The right side shows a zoomed `<AuthCard />` with the remembered Google row, the 3 × 2 provider grid and the email field.
+- **Per-page cards** (`/og/{providers,linking,ui,benchmarks,demo}.png`): provider logos flowing to PocketBase (`providers`), a `<LinkedAccounts />` screen (`linking`), overlapping light and dark `<AuthCard />` cards (`ui`), three memory bars (`benchmarks`) and the `<AuthCard />` playground (`demo`).
+- **Phone check**: look at every OG PNG scaled to 360 px wide. Keep text at 26 px or more on the SVG canvas, don't wrap the whole image in a bordered card, and leave out URL and license footers.
 
 ## Components
 
-Light and dark semantic states across `<AuthCard />`, `<SocialSignIn />`, `<LinkedAccounts />` and docs cards map to the following component tokens, all verified above WCAG AA `4.5:1`.
+Every color pair below passes WCAG AA contrast (4.5:1) in light and dark mode. The pairs cover `<AuthCard />`, `<SocialSignIn />`, `<LinkedAccounts />` and the docs site cards.
 
 ```yaml
 components:
@@ -264,19 +294,21 @@ components:
 
 ### Provider logos
 
-- Official vector logos live in `web/src/logos/` (`google`, `microsoft`, `github`, `apple`, `huggingface`, `chatgpt`) at `18 x 18 px` inside `.pbauth-logo`. Monochrome marks (`github`, `apple`, `chatgpt`) switch automatically via `.pbauth-logo__light` and `.pbauth-logo__dark`.
+- Official SVG logos live in `web/src/logos/` (`google`, `microsoft`, `github`, `apple`, `huggingface`, `chatgpt`) and render at 18 × 18 px inside `.pbauth-logo`. The monochrome marks (`github`, `apple`, `chatgpt`) ship both colors, and `.pbauth-logo__light` and `.pbauth-logo__dark` show the one that matches the theme.
 
-### Cookie, cache and protocol discipline
+### Cookies, caching and the redirect ticket
 
-- **Callback-scoped state cookie:** Scope `__pbauth_oauth_state` strictly to `Path=/api/oauth2-redirect` (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS, `Max-Age=600`) so normal page and API traffic carries zero OAuth state cookie bytes.
-- **Explicit cache directives:** Emit `Cache-Control: no-store` on `/oauth/{provider}/start` and `/oauth/exchange`, `Cache-Control: private, no-store` + `Vary: Authorization` on `/accounts*`, and `Cache-Control: public, max-age=60, stale-while-revalidate=300` on `/methods`.
-- **Single-use ticket & StrictMode deduplication:** Exchange `pbauth_ticket` once via `POST /api/auth/oauth/exchange`, strip only the five redirect keys from the URL without rewriting unrelated query/hash params, and coalesce concurrent client `getMethods()` calls.
+- **State cookie scoped to the callback**: `__pbauth_oauth_state` uses `Path=/api/oauth2-redirect`, `HttpOnly`, `SameSite=Lax`, `Max-Age=600` and `Secure` over HTTPS, so other requests never send it.
+- **Cache headers**: `Cache-Control: no-store` on `/oauth/{provider}/start` and `/oauth/exchange`, `Cache-Control: private, no-store` with `Vary: Authorization` on `/accounts*`, and `Cache-Control: public, max-age=60, stale-while-revalidate=300` on `/methods`.
+- **Single-use ticket**: the client exchanges `pbauth_ticket` once through `POST /api/auth/oauth/exchange` even when React StrictMode runs the effect twice, removes only the five redirect keys from the URL and shares one in-flight `getMethods()` call.
 
 ## Do's and Don'ts
 
-- **Do** keep `<AuthCard />` brandless unless `brand` is explicitly passed by the host app.
-- **Do** navigate the same tab (`flow: "redirect"`) with PKCE `S256` by default so mobile Safari/PWA flows never hit popup blockers.
-- **Do** show real login/linking UI and real official provider logos cleanly in social share cards (`og-image.png`, `og/*.png`).
-- **Don't** render orphan rows in `1..6` provider grids or send `prompt=select_account` alongside `login_hint`.
-- **Don't** put URL/license footers, small unreadable badges or dark card-in-card slop inside Open Graph social images.
-- **Don't** scope OAuth transaction cookies to `/` when `/api/oauth2-redirect` is the sole consumer.
+- **Do** keep `<AuthCard />` brandless unless the host app passes `brand`.
+- **Do** use the keyhole mark for pbauth's own README, site, icons and OG cards.
+- **Do** redirect in the same tab (`flow: "redirect"`) with PKCE `S256` by default, so mobile Safari and installed web apps never hit a popup blocker.
+- **Do** show real sign-in and linking UI with official provider logos in OG cards.
+- **Don't** leave orphan rows in 1 to 6 provider grids, or send `prompt=select_account` together with `login_hint`.
+- **Don't** put URL or license footers, tiny badges or nested dark cards inside OG images.
+- **Don't** scope OAuth state cookies to `/` when `/api/oauth2-redirect` is the only reader.
+- **Don't** use a dense comparison table where a chart shows the answer.

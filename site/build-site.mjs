@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// build-site.mjs renders https://pbauth.akyonlabs.com into site/dist from README.md, docs/*.md, docs/assets/*.svg and
+// build-site.mjs renders https://pbauth.akyonlabs.com into site/dist from README.md, docs/*.md, docs/assets images and
 // the built playground in web/dist-demo. Run `npm run build` in web/ first. It needs only Node and rsvg-convert.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,41 +16,33 @@ const TODAY = new Date().toISOString().slice(0, 10);
 const DOCS = [
   {
     slug: "providers",
-    title: "Providers, same-tab OAuth2 and email auth",
+    title: "Set up sign-in providers",
     nav: "Providers",
     description:
-      "Set up Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT sign-in for PocketBase with same-tab PKCE, email verification and password reset.",
+      "Turn on Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT sign-in and email login for PocketBase with environment variables.",
   },
   {
     slug: "linking",
-    title: "Account linking and nOAuth defense",
+    title: "Link several sign-ins to one account",
     nav: "Account linking",
     description:
-      "How pbauth links Google, GitHub or Apple accounts to one PocketBase user with proof tokens, blocks silent email matching and guards the last sign-in.",
+      "How pbauth links several Google, GitHub or Apple accounts to one PocketBase user with ownership proofs, and why it never links by matching email.",
   },
   {
     slug: "ui",
-    title: "React sign-in components",
+    title: "React components",
     nav: "React UI",
     description:
-      "AuthCard, LinkedAccounts and SocialSignIn for PocketBase: same-tab OAuth, remembered 1-click sign-in, balanced 1 to 6 provider grids and dark mode.",
+      "Install AuthCard and LinkedAccounts from npm, connect them to PocketBase and choose where a sign-in returns.",
   },
   {
     slug: "benchmarks",
-    title: "Footprint benchmarks: 1 vs 5 self-hosted apps",
+    title: "Idle memory for self-hosted auth",
     nav: "Benchmarks",
     description:
       "Measured Linux RAM for PocketBase with pbauth (37.2 MiB per app, 185.6 MiB for five) beside typical Better Auth and self-hosted Supabase footprints.",
   },
 ];
-
-// FALLBACK keeps every docs route alive when its Markdown source has not been written yet.
-const FALLBACK = {
-  providers: `# Providers and same-tab OAuth2\n\npbauth signs in with Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT through \`GET /api/auth/oauth/{provider}/start\`, the shared \`/api/oauth2-redirect\` callback and a single-use ticket exchanged at \`POST /api/auth/oauth/exchange\`.\n\nSee the [README](${REPO}#readme) for every environment variable.`,
-  linking: `# Account linking and nOAuth defense\n\npbauth links extra sign-ins only through a short-lived proof token sent to \`POST /api/auth/accounts/connect\`, never by matching email addresses.`,
-  ui: `# React sign-in components\n\n\`<AuthCard />\` and \`<LinkedAccounts />\` connect to pbauth through \`createPBAuthClient(pb)\`. Try them in the [live demo](/demo/).`,
-  benchmarks: `# Footprint benchmarks: 1 vs 5 self-hosted apps\n\n![1 app vs 5 isolated self-hosted apps memory comparison](assets/ram-comparison.svg)\n\n| Stack | 1 self-hosted app | 5 isolated self-hosted apps |\n| --- | --- | --- |\n| **PocketBase + \`pbauth\`** | **\`37.16 MiB\`** VmRSS, measured | **\`185.55 MiB\`** total VmRSS, measured |\n| Better Auth | \`130-300 MiB\` (\`80-150 MiB\` on SQLite) | \`450-900 MiB\` shared Postgres (\`0.7-1.5 GB\` isolated) |\n| Supabase (self-hosted) | \`1.5-3 GB\` idle stack (\`4 GB\` docs minimum) | \`7.5-15+ GB\` isolated stacks |\n\nThe pbauth numbers come from a stripped \`24.23 MiB\` Linux binary with PocketBase v0.40.5 and embedded SQLite.`,
-};
 
 // ---------- small helpers ----------
 
@@ -243,14 +235,11 @@ function markdown(md, from) {
 
 // ---------- page shell ----------
 
-const KEY_PATH =
-  "M13 18.5a4.5 4.5 0 1 1 3.6-1.8L23 23.1 21.1 25l-1.4-1.4-1.3 1.3-1.5-1.5 1.3-1.3-2-2A4.5 4.5 0 0 1 13 18.5Zm0-2.4a2.1 2.1 0 1 0 0-4.2 2.1 2.1 0 0 0 0 4.2Z";
-const ICON = `<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="${KEY_PATH}" fill="var(--bg)"/></svg>`;
-const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>rect{fill:#111827}path{fill:#fff}@media (prefers-color-scheme:dark){rect{fill:#f4f4f5}path{fill:#0b0e12}}</style><rect width="32" height="32" rx="8"/><path d="${KEY_PATH}"/></svg>\n`;
-// Raster icons cannot follow the color scheme, so they use the light colors. rx 0 gives the full-bleed square that iOS
-// rounds itself, because it fills transparent corners with black.
-const rasterIcon = (rx) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="${rx}" fill="#111827"/><path d="${KEY_PATH}" fill="#ffffff"/></svg>`;
+// MARK is the keyhole logo from docs/assets/pbauth.svg. Its gradient tile reads on light and dark backgrounds, so it has no
+// theme variant. Raster icons take an rx, where 0 gives the full-bleed square that iOS rounds itself.
+const MARK = read("docs/assets/pbauth.svg").trim();
+const ICON = MARK.replace(/<svg[^>]*>/, '<svg viewBox="0 0 64 64" aria-hidden="true">').replace(/<title>[^<]*<\/title>/, "");
+const rasterIcon = (rx) => MARK.replace('rx="16"', `rx="${rx}"`);
 const ICON_LINKS = `<link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">
@@ -479,17 +468,16 @@ function landing() {
 
 <section class="wrap section" aria-labelledby="footprint">
   <div class="section__head">
-    <h2 id="footprint">Small enough to run five</h2>
+    <h2 id="footprint">Idle memory by stack</h2>
     <div class="segmented" role="radiogroup" aria-label="Number of apps">
       <button type="button" role="radio" aria-checked="true" data-apps="one">1 app</button>
       <button type="button" role="radio" aria-checked="false" data-apps="five">5 apps</button>
     </div>
   </div>
-  <p class="muted">Each self-hosted app keeps its own users and SQLite file. pbauth is measured; the other stacks are typical or documented footprints.</p>
+  <p class="muted">Only PocketBase with pbauth was measured on Linux. The other figures are estimates.</p>
   <div class="stacks" aria-live="polite">
 ${cards}
   </div>
-  ${figure("ram-comparison.svg")}
   <p><a href="/docs/benchmarks/">How the numbers were measured →</a></p>
 </section>
 
@@ -551,7 +539,7 @@ ${docCards}
 
 function docPage(doc) {
   const source = `docs/${doc.slug}.md`;
-  const md = existsSync(join(ROOT, source)) ? read(source) : FALLBACK[doc.slug];
+  const md = read(source);
   const { html, title, headings } = markdown(md, source);
   const heading = title || doc.title;
   const url = `${ORIGIN}/docs/${doc.slug}/`;
@@ -691,9 +679,9 @@ function ico(image) {
 
 function images() {
   for (const [path, file] of Object.entries(OG_CARDS)) png(path, 1200, 630, { file });
-  png("favicon-32x32.png", 32, 32, { svg: rasterIcon(8) });
-  png("icon-192.png", 192, 192, { svg: rasterIcon(8) });
-  png("icon-512.png", 512, 512, { svg: rasterIcon(8) });
+  png("favicon-32x32.png", 32, 32, { svg: rasterIcon(16) });
+  png("icon-192.png", 192, 192, { svg: rasterIcon(16) });
+  png("icon-512.png", 512, 512, { svg: rasterIcon(16) });
   png("apple-touch-icon.png", 180, 180, { svg: rasterIcon(0) });
   write("favicon.ico", ico(readFileSync(join(OUT, "favicon-32x32.png"))));
   write(
@@ -733,7 +721,7 @@ ${DOCS.map((d) => `- [${d.title}](${ORIGIN}/docs/${d.slug}.md): ${d.description}
 ## Optional
 
 - [Live React playground](${ORIGIN}/demo/): AuthCard and LinkedAccounts with an in-memory client.
-- [Source code](${REPO}): Go module github.com/fcakyon/pbauth and the React package in web/.
+- [Source code](${REPO}): the Go plugin github.com/fcakyon/pbauth and the React package pbauth on npm, built from web/.
 - [Agent skill](${REPO}/blob/main/skills/pbauth/SKILL.md): integration checklist and a zero-credential OAuth check script.
 
 ## README
@@ -753,14 +741,13 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 cpSync(join(import.meta.dirname, "site.css"), join(OUT, "site.css"));
 cpSync(join(import.meta.dirname, "site.js"), join(OUT, "site.js"));
-write("favicon.svg", FAVICON);
-for (const name of readdirSync(join(ROOT, "docs", "assets")).filter((n) => n.endsWith(".svg")))
-  cpSync(join(ROOT, "docs", "assets", name), join(OUT, "docs", "assets", name));
+write("favicon.svg", `${MARK}\n`);
+cpSync(join(ROOT, "docs", "assets"), join(OUT, "docs", "assets"), { recursive: true });
 write("index.html", landing());
 for (const doc of DOCS) {
   write(`docs/${doc.slug}/index.html`, docPage(doc));
   const source = join(ROOT, "docs", `${doc.slug}.md`);
-  write(`docs/${doc.slug}.md`, existsSync(source) ? readFileSync(source, "utf8") : `${FALLBACK[doc.slug]}\n`);
+  write(`docs/${doc.slug}.md`, readFileSync(source, "utf8"));
 }
 demo();
 images();
