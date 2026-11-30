@@ -1,16 +1,27 @@
 {
   "name": "pbauth",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "description": "React sign-in, email auth and linked-accounts components for PocketBase apps that use the pbauth Go plugin.",
   "keywords": [
     "pocketbase",
-    "react",
+    "pocketbase-plugin",
     "auth",
-    "oauth",
-    "sign-in",
+    "authentication",
     "login",
+    "sign-in",
+    "oauth",
+    "oauth2",
+    "social-login",
     "account-linking",
-    "components"
+    "google",
+    "github",
+    "microsoft",
+    "apple",
+    "huggingface",
+    "chatgpt",
+    "email",
+    "react",
+    "react-components"
   ],
   "homepage": "https://pbauth.akyonlabs.com",
   "repository": {
@@ -43,7 +54,8 @@
     "build:lib": "vite build && tsc -p tsconfig.build.json",
     "build": "vite build && tsc -p tsconfig.build.json && vite build --mode demo",
     "prepare": "npm run build:lib",
-    "preview": "vite preview --outDir dist-demo"
+    "preview": "vite preview --outDir dist-demo",
+    "prepack": "cp ../LICENSE LICENSE"
   },
   "peerDependencies": {
     "pocketbase": ">=0.26",

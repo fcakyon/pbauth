@@ -158,7 +158,7 @@ UI copy says what happened and what the user can do next. Keep protocol terms (O
 
 ### Component copy
 
-- **Remembered account button**: `[Provider logo] email [Last used]`, with the email cut off by an ellipsis when it's long and a `Use another account` link below.
+- **Remembered account button**: `[Provider logo] email [Last used]`, with the email cut off by an ellipsis when it's long and a `Sign in with another account` link below.
 - **Availability and guards**: show `Not available` when `max_per_provider` is `0`. Keep a neutral message on the last remaining sign-in unless password unlink is allowed. A `409` conflict opens a merge prompt that survives the same-tab redirect through `pbauth.pendingMerge`.
 - **Markdown docs**: no semicolons and no em dashes.
 
@@ -189,7 +189,7 @@ Link a third-party product the first time it's mentioned (PocketBase to `pocketb
 
 ### Docs screenshots
 
-Docs pages show the real components, not mockups. `docs/assets/screenshots/*.webp` are element screenshots of the playground at 2× scale, light theme and the mobile frame, opened through its URL parameters (`?preview=sign-in&providers=6&remembered=inline&theme=light&frame=mobile`). The site shows them at half their pixel width (340 px at most). Put several in one table row so GitHub also shrinks them, and give each one alt text that says what the screen shows.
+Docs pages show the real components, not mockups. `docs/assets/screenshots/*.webp` are element screenshots of the playground at 2× scale, light theme and the mobile frame, opened through its URL parameters (`?preview=sign-in&providers=6&remembered=inline&theme=light&frame=mobile`). The site shows them at most 340 px wide, so they stay sharp. Put several in one table row so GitHub also shrinks them, and give each one alt text that says what the screen shows.
 
 ### Social share previews (OG cards)
 

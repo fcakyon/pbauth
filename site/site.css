@@ -851,7 +851,7 @@ blockquote {
   max-inline-size: 100%;
 }
 
-/* Screenshots are captured at 2x, so they show at half their pixel width. */
+/* Screenshots are captured at 2x, so capping their width keeps them sharp. */
 .prose img[src*="/screenshots/"] {
   display: block;
   inline-size: 100%;

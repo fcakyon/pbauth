@@ -72,7 +72,7 @@ Every prop except `client` and `onAuthenticated` is optional:
 
 ### Last-used account
 
-After any successful sign-in, the client saves the email and provider (no tokens) under `rememberKey`, and keeps them after sign-out. Next time the card offers a 44 px **Continue as ada@gmail.com** button marked **Last used**, which takes the user straight to that account. The plain provider buttons open the provider's account chooser instead. With `rememberedStyle="collapsed"` the card shows only that button and a link to the other options:
+After any successful sign-in, the client saves the email and provider (no tokens) under `rememberKey`, and keeps them after sign-out. Next time the card offers a 44 px button with the provider logo, `ada@gmail.com` and a **Last used** badge, which takes the user straight to that account. The plain provider buttons open the provider's account chooser instead. With `rememberedStyle="collapsed"` the card shows only that button and a link to the other options:
 
 ![Sign in card showing only the last-used Google account and a Sign in with another account link](assets/screenshots/card-collapsed.webp)
 
@@ -174,7 +174,7 @@ For a fully custom UI, `client.readRememberedLogin()` returns the saved account,
 
 ![LinkedAccounts listing two connected sign-ins with Unlink buttons, and Connect buttons for the other providers](assets/screenshots/linked.webp)
 
-The list shows every linked sign-in with its email, connects more (several per provider unless `MaxPerProvider` limits it) and removes them. It disables **Unlink** on the last one, and finishes connect redirects when it mounts. See [Link several sign-ins to one account](linking.md) for what happens on the server.
+The list shows every linked sign-in with its email, connects more (several per provider unless `MaxPerProvider` limits it) and removes them. It shows **Connected** instead of **Unlink** on the last one, and finishes connect redirects when it mounts. See [Link several sign-ins to one account](linking.md) for what happens on the server.
 
 ## Theming
 

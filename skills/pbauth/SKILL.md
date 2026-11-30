@@ -5,7 +5,7 @@ description: Use when adding, auditing, or upgrading multi-provider social login
 
 # pbauth integration and audit skill
 
-Use this skill when wiring `github.com/fcakyon/pbauth@v0.1.2` (PocketBase `v0.40.6`) into a Go backend and React frontend, configuring OAuth apps for any of the 6 supported providers, or auditing an existing repo for auth, cookie, cache, and memory inefficiencies.
+Use this skill when wiring `github.com/fcakyon/pbauth` (PocketBase `v0.40.6`) into a Go backend and React frontend, configuring OAuth apps for any of the 6 supported providers, or auditing an existing repo for auth, cookie, cache, and memory inefficiencies.
 
 ## 1. Audit an existing repo first
 
