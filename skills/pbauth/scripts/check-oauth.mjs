@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 const DEFAULT_TIMEOUT_MS = 15_000;
 export const MIN_STATE_MAX_AGE_SEC = 600;
 export const DEFAULT_STATE_PREFIX = "pbauth_";
+const STATE_COOKIE_NAME = "__pbauth_oauth_state";
 export const DEFAULT_IGNORED_OAUTH_COOKIES = ["lang", "__cf_bm", "cf_clearance", "_cfuvid", "NEXT_LOCALE"];
 export const UNSAFE_RETURN_TARGETS = [
   "https://evil.example/phish",
@@ -105,7 +106,7 @@ async function manualGet(url, { cookie, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   };
 }
 
-function validateStartResponse(res, startUrl, expectedOrigin, returnTo, ignoredCookies) {
+function validateStartResponse(res, startUrl, callbackUrl, returnTo) {
   const problems = [];
   if (res.status < 300 || res.status >= 400 || !res.location) {
     problems.push(`start(${returnTo}) expected 3xx redirect with Location, got HTTP ${res.status}`);
@@ -126,20 +127,20 @@ function validateStartResponse(res, startUrl, expectedOrigin, returnTo, ignoredC
   if (!challenge || method !== "S256") {
     problems.push(`start(${returnTo}) Location missing PKCE S256 challenge`);
   }
-  const redirectUri = loc.searchParams.get("redirect_uri");
-  if (redirectUri) {
-    const parsedRedirect = resolveLocation(redirectUri, expectedOrigin);
-    if (!parsedRedirect || parsedRedirect.origin !== expectedOrigin) {
-      problems.push(`start(${returnTo}) redirect_uri leaves ${expectedOrigin}`);
-    }
+  const redirectUri = resolveLocation(loc.searchParams.get("redirect_uri"));
+  if (redirectUri?.href !== callbackUrl.href) {
+    problems.push(`start(${returnTo}) expected redirect_uri ${callbackUrl.href}`);
   }
-  const activeCookies = res.cookies.filter((cookie) => !cookie.cleared && !ignoredCookies.has(cookie.name));
-  if (!activeCookies.length) {
+  const stateCookies = res.cookies.filter((cookie) => !cookie.cleared && cookie.name === STATE_COOKIE_NAME);
+  if (!stateCookies.length) {
     problems.push(`start(${returnTo}) set no active state cookie`);
   }
   const isHttps = startUrl.protocol === "https:";
   const now = Date.now();
-  for (const cookie of activeCookies) {
+  for (const cookie of stateCookies) {
+    if (cookie.path !== callbackUrl.pathname) {
+      problems.push(`cookie ${cookie.name} expected Path=${callbackUrl.pathname}`);
+    }
     if (!cookie.httpOnly) problems.push(`cookie ${cookie.name} missing HttpOnly`);
     if (cookie.sameSite !== "lax") {
       problems.push(`cookie ${cookie.name} expected SameSite=Lax, got ${cookie.sameSite ?? "none"}`);
@@ -150,7 +151,7 @@ function validateStartResponse(res, startUrl, expectedOrigin, returnTo, ignoredC
       problems.push(`cookie ${cookie.name} Max-Age must be >= ${MIN_STATE_MAX_AGE_SEC}s`);
     }
   }
-  return { problems, loc, state, stateCookies: activeCookies };
+  return { problems, loc, state, stateCookies };
 }
 
 function assertErrorRedirect({ res, callbackUrl, expectedOrigin, expectedClearedNames, ignoredCookies, label }) {
@@ -203,6 +204,7 @@ export async function checkOAuth(options) {
   const startUrl = new URL(options.start);
   const callbackUrl = new URL(options.callback);
   const expectedOrigin = new URL(options.origin || startUrl.origin).origin;
+  if (callbackUrl.origin !== expectedOrigin) throw new Error("Callback URL must use the app origin.");
   const locales = (options.locales ?? []).map((l) => l.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean);
   const ignoredCookies = new Set([...DEFAULT_IGNORED_OAUTH_COOKIES, ...(options.ignoreCookies ?? [])]);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -216,7 +218,7 @@ export async function checkOAuth(options) {
     url.searchParams.set("return_to", returnTo);
     for (const [k, v] of Object.entries(extraParams)) url.searchParams.set(k, v);
     const res = await manualGet(url, { timeoutMs });
-    return { res, ...validateStartResponse(res, startUrl, expectedOrigin, returnTo, ignoredCookies) };
+    return { res, ...validateStartResponse(res, startUrl, callbackUrl, returnTo) };
   };
 
   const probes = await Promise.all([

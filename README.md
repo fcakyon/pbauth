@@ -88,7 +88,7 @@ export function AccountSettingsPage() {
 }
 ```
 
-`<AuthCard />` uses a clean header by default (`brand` optional), completes same-tab OAuth redirects on mount, offers 1-click remembered last login (`[Logo] email [Last used]`), and adapts 1 to 6 provider tiles cleanly across desktop and phone widths.
+`<AuthCard />` uses a clean header by default (`brand` optional), completes same-tab OAuth redirects while mounted on the return page ([dialogs and gated UI](docs/ui.md#where-the-sign-in-returns)), offers 1-click remembered last login (`[Logo] email [Last used]`), and adapts 1 to 6 provider tiles cleanly across desktop and phone widths.
 
 ## Agent plugin installation
 

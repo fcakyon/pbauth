@@ -18,7 +18,7 @@ The cross-harness plugin manifests at the repository root (`plugin.json` for Ant
 ## Frontend checklist
 
 1. Import `"pbauth/pbauth.css"` and create the client with `createPBAuthClient(pb)` (defaults to `flow: "redirect"` same-tab OAuth2 and `rememberKey: "pbauth.lastLogin"`, with concurrent `getMethods()` request coalescing).
-2. Render `<AuthCard client={client} onAuthenticated={...} />` (`brand` is omitted by default so the header stays compact).
+2. Render `<AuthCard client={client} onAuthenticated={...} />` on the page the redirect returns to (`brand` is omitted by default so the header stays compact). A closed dialog can't finish the redirect, so see [Where the sign-in returns](docs/ui.md#where-the-sign-in-returns).
 3. Render `<LinkedAccounts client={client} />` inside authenticated settings.
 
 ## Verification and auditing
