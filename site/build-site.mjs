@@ -709,7 +709,7 @@ function images() {
 // ---------- llms.txt, sitemap and robots ----------
 
 function llms() {
-  const readme = read("README.md");
+  const readme = read("README.md").replace(/^[\s\S]*?\n(?=## )/, "");
   return `# pbauth
 
 > Multi-provider OAuth2 (Google, Microsoft, GitHub, Apple, Hugging Face, ChatGPT), email and password auth, remembered 1-click sign-in and proof-verified multi-account linking for PocketBase Go backends, with React components. Sign-in runs in the same tab with PKCE S256 by default, and each app idles at about 37 MiB of RAM.
