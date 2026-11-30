@@ -18,13 +18,13 @@ Drop-in sign-in and account screens for React apps that run the pbauth Go plugin
 Install the package next to the PocketBase SDK, import the stylesheet once and create one client for the whole app:
 
 ```bash
-npm install pbauth pocketbase
+npm install pocketbase-auth pocketbase
 ```
 
 ```ts
 import PocketBase from "pocketbase";
-import "pbauth/pbauth.css";
-import { createPBAuthClient } from "pbauth";
+import "pocketbase-auth/pbauth.css";
+import { createPBAuthClient } from "pocketbase-auth";
 
 const pb = new PocketBase(window.location.origin);
 export const client = createPBAuthClient(pb);

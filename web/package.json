@@ -1,6 +1,6 @@
 {
-  "name": "pbauth",
-  "version": "0.1.4",
+  "name": "pocketbase-auth",
+  "version": "0.1.5",
   "description": "React sign-in, email auth and linked-accounts components for PocketBase apps that use the pbauth Go plugin.",
   "keywords": [
     "pocketbase",

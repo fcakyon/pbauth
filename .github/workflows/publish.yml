@@ -1,5 +1,5 @@
-# Publishes web/ to npm as `pbauth` when a version tag is pushed. Bump web/package.json to the same version
-# before tagging, so `go get github.com/fcakyon/pbauth@vX.Y.Z` and `npm install pbauth@X.Y.Z` ship together.
+# Publishes web/ to npm as `pocketbase-auth` when a version tag is pushed. Bump web/package.json to the same version
+# before tagging, so `go get github.com/fcakyon/pbauth@vX.Y.Z` and `npm install pocketbase-auth@X.Y.Z` ship together.
 # npm trusted publishing signs in through GitHub OIDC and adds provenance. npm only offers it for a package that already
 # exists, so the first release falls back to the NPM_TOKEN secret, which is deleted once trusted publishing is on.
 name: Publish npm

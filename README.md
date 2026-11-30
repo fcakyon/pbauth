@@ -38,7 +38,7 @@ Set credentials for the providers you use and register `<PUBLIC_URL>/api/oauth2-
 ## React components
 
 ```bash
-npm install pbauth pocketbase
+npm install pocketbase-auth pocketbase
 ```
 
 Use `AuthCard` on your sign-in page and `LinkedAccounts` in account settings. [Connect the components to PocketBase](docs/ui.md#client-setup).
@@ -56,7 +56,7 @@ Compared with [Better Auth](https://www.better-auth.com) and [Supabase](https://
 | Location | Contents |
 | --- | --- |
 | Root | PocketBase plugin, Go module `github.com/fcakyon/pbauth`, and its tests |
-| [web/](web/) | React component library, published to npm as `pbauth`, and the playground |
+| [web/](web/) | React component library, published to npm as `pocketbase-auth`, and the playground |
 | [mockidp/](mockidp/) | Mock OAuth providers for Go tests |
 | [docs/](docs/) · [site/](site/) | Guides, design assets and documentation site |
 | [skills/pbauth/](skills/pbauth/) | Agent integration skill, install with `npx skills add fcakyon/pbauth` |
