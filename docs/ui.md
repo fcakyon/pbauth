@@ -30,7 +30,7 @@ If a backend does not mount `GET <routePrefix>/methods`, `createPBAuthClient` fa
 
 ## AuthCard
 
-`<AuthCard />` handles remembered sign-in, social sign-in, email/password login, signup, email verification (`verifyToken`), password reset (`resetToken`), and same-tab callback completion on mount (`client.completeRedirect()`).
+`<AuthCard />` handles remembered sign-in, social sign-in, email/password login, signup, email verification (`verifyToken`), password reset (`resetToken`), and same-tab callback completion (`client.completeRedirect()`) when it mounts on the page the provider returns to. See [Where the sign-in returns](#where-the-sign-in-returns).
 
 | Prop                                     | Type                                 | Default                           | Notes                                                                      |
 | ---------------------------------------- | ------------------------------------ | --------------------------------- | -------------------------------------------------------------------------- |
@@ -46,6 +46,72 @@ If a backend does not mount `GET <routePrefix>/methods`, `createPBAuthClient` fa
 | `resetToken`                             | `string`                             | `undefined`                       | Opens new-password form when present                                       |
 | `minPasswordLength`                      | `number`                             | `8`                               | Minimum password length validation hint                                    |
 | `brand`, `title`, `description`, `legal` | `ReactNode` / `string`               | `"Sign in"`                       | Optional header and footer slots (`brand` omitted by default)              |
+
+## Where the sign-in returns
+
+A same-tab sign-in leaves the page and comes back to `returnTo` (the current path and query by default) with a one-time `#pbauth_ticket` or `?auth_error`. Whatever calls `client.completeRedirect()` first on that page consumes the result and strips it from the address bar, and later calls that read the cleaned address get `{ kind: "none" }`.
+
+- **One owner per return path.** If nothing on the return page calls it, the user comes back signed out with no message. A sign-in dialog that starts closed on page load can't finish its own redirect.
+- `<AuthCard />` handles `login` and `error` results and ignores `connect`. `<LinkedAccounts />` handles `connect` and `error` and ignores `login`. Don't mount both on one return path.
+- A callback whose server transaction is gone (older than 10 minutes, or a reused callback link) can't know its return path and lands on `/?auth_error=expired`.
+
+Pick the pattern that fits the UI you already have.
+
+### Header link to a sign-in page
+
+Recommended when the sign-in UI can be a page. The public page stays a plain page with a link, and `<AuthCard />` owns every return because `/signin?next=...` is its own `returnTo`:
+
+```tsx
+// The server checks return_to but not your `next`, so check it before navigating.
+const safeNext = (value: string | null) => {
+  if (!value?.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
+  const url = new URL(value, window.location.origin);
+  return url.origin === window.location.origin ? url.href : "/";
+};
+
+export function SignInLink() {
+  const here = `${window.location.pathname}${window.location.search}`;
+  return <a href={`/signin?next=${encodeURIComponent(here)}`}>Sign in</a>;
+}
+
+export function SignInPage() {
+  const next = safeNext(new URLSearchParams(window.location.search).get("next"));
+  return <AuthCard client={client} onAuthenticated={() => window.location.replace(next)} />;
+}
+```
+
+Use your router's replace navigation in place of `location.replace`. A cancelled or failed sign-in comes back to `/signin?next=...&auth_error=...`, where the card shows the reason above the same options and the `next` query survives. If `/` doesn't render the card, forward the expired case there: `/?auth_error=...` replaces itself with `/signin?auth_error=...`.
+
+### App-level owner for a dialog or custom gated UI
+
+When sign-in must stay in a dialog on the page, the page itself owns the return. Keep the first promise in a ref. StrictMode replays the effect after the URL has been cleaned.
+
+```tsx
+export function useSignInReturn(client: PBAuthClient, onLogin: (record: RecordModel) => void) {
+  const pending = useRef<Promise<RedirectResult> | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    pending.current ??= client.completeRedirect();
+    let live = true;
+    void pending.current.then((result) => {
+      if (!live) return;
+      if (result.kind === "login") onLogin(result.auth.record);
+      else if (result.kind === "error") setError(result.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return { error, clearError: () => setError("") };
+}
+```
+
+- On `login` the client has already saved the session and the remembered login, so `onLogin` only updates the UI or navigates.
+- On `error`, open the dialog with `result.message` in a `role="alert"` above `<AuthCard />`. The card mounted afterwards gets `none`, so it can't show the message itself.
+- Render `<AuthCard />` only while the dialog is open. A card kept mounted inside a hidden dialog runs its effect first, consumes the result and shows the error where nobody sees it.
+- A custom UI without `<AuthCard />` keeps the same choices: `client.readRememberedLogin()` gives the saved account, `signInWithProvider(provider, { emailHint })` continues as it, and no hint opens the provider's account chooser.
+- Mount the owner while each login return route is showing, including `/` for expired requests. Keep it mounted until login settles and let `<LinkedAccounts />` own its separate connect return route.
+- The dialog owns focus: move it into the dialog when it opens, close on Escape, and return focus to the **Sign in** button.
 
 ## Responsive 1 to 6 provider templates
 

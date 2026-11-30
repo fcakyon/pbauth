@@ -100,7 +100,7 @@ export type PBAuthClient = {
   saveRememberedLogin(profile: RememberedLogin | null): void;
   /**
    * completeRedirect finishes a same-tab sign-in or connect from the URL it returned to, then removes the pbauth
-   * keys from the address bar. Repeated calls for one ticket share one exchange, so StrictMode replays are safe.
+   * keys from the address bar. Calls that supply the same captured ticket URL share one exchange. Keep the first promise across effect replays.
    */
   completeRedirect(locationHref?: string): Promise<RedirectResult>;
 };

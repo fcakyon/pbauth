@@ -7,7 +7,7 @@
    - Sets `Cache-Control: no-store` and `Pragma: no-cache`.
    - Binds a fresh `HttpOnly`, `SameSite=Lax`, `Max-Age >= 600` cookie (`__pbauth_oauth_state`, `Path=/api/oauth2-redirect`, adding `Secure` on HTTPS) via SHA-256 hash to the one-time server transaction keyed by `pbauth_<random>` state.
    - Generates a fresh PKCE `S256` verifier/challenge (`code_challenge_method=S256`).
-   - Sends `response_mode=form_post` for Apple and forwards `login_hint` (when provided by the 1-click remembered login button) or `prompt=select_account` (when chosen from the provider grid).
+   - Sends `response_mode=form_post` for Apple. Where supported, the provider gets `login_hint` from the remembered button or `prompt=select_account` from the provider grid. GitHub uses `login` for the remembered account.
 
 2. **Callback (`GET|POST <PUBLIC_URL>/api/oauth2-redirect`):**
    - Intercepts only requests whose `state` starts with `pbauth_`. Other requests call `e.Next()` unchanged so PocketBase's native SSE popup flow keeps working.
@@ -21,10 +21,28 @@
    - Accepts `{ "ticket": "..." }`, consumes the ticket atomically, and dispatches internally to `/api/collections/<collection>/auth-with-oauth2` with the server-stored `codeVerifier` and `redirectURL`.
    - Strips any client-supplied proof headers when `mode == "login"` and injects `cfg.proofHeaders()[0]: "1"` only when `mode == "connect"` with the caller's `Authorization` header.
 
+## Who finishes the redirect on the return page
+
+- The first `client.completeRedirect()` on the return page consumes the ticket or `auth_error` and cleans the URL. Every later call returns `{ kind: "none" }`.
+- `<AuthCard />` finishes `login` and `error` only while mounted on that page. `<LinkedAccounts />` finishes `connect` and `error`. A sign-in dialog that starts closed on page load finishes nothing, so the user lands signed out with no message.
+- A lost server transaction (older than 10 minutes, or a reused callback link) redirects to `/?auth_error=expired` whatever `return_to` was.
+- Pick the least change, both shown with code in `docs/ui.md` of the pbauth repo (section "Where the sign-in returns"):
+  1. **Sign-in page:** the header **Sign in** links to `/signin?next=<path+query>`, which renders `<AuthCard />` (its default `returnTo` keeps `next`). `onAuthenticated` validates `next` as same-origin, then replace-navigates. `/` forwards `?auth_error=` to `/signin`.
+  2. **App-level owner:** for a dialog or custom gated UI, hold the first `completeRedirect()` promise in the mounted owner across effect replays. Route on `login` (the session is already saved), and on `error` open the dialog with `result.message` in a `role="alert"`. Mount it on the possible login return routes including `/` for expiry. Keep `<LinkedAccounts />` on its own connect return route. Render `<AuthCard />` only while the dialog is open, because a hidden mounted card consumes the result first. A UI without the card uses `client.readRememberedLogin()` and `signInWithProvider(p, { emailHint })` for the saved account, and no hint for the chooser.
+- Keep the public page usable signed out. Don't add a client API for this or gate the whole route.
+
+Acceptance, against a local server with the real start and callback routes. Steps 1 to 4 need no provider account, only a configured provider (placeholder credentials are enough to render its tile and start the flow):
+
+1. **Signed out, 1280 px and 390 px wide:** the public page shows its content and **Sign in** without horizontal scroll. Tab reaches **Sign in** and Enter opens the sign-in UI. A dialog moves focus inside itself, and on a sign-in page the first Tab stop inside the card is the **Last used** button or the first provider.
+2. **Provider choices:** every enabled provider shows. Selecting a tile opens the chooser where the provider supports it. With a remembered Google account, **Last used** shows that email and Google receives `login_hint`. For a remembered GitHub account, check `login` on the provider redirect. With `rememberedStyle="collapsed"`, **Sign in with another account** reveals the tiles.
+3. **Cancel:** click the Google tile, block the navigation at the provider host and read `state` from that URL, then open `/api/oauth2-redirect?state=<state>&error=access_denied` in the same tab. The sign-in UI shows "Google sign-in was cancelled. Nothing changed." with every option usable. Only `auth_error` and `auth_provider` leave the address bar, and `next` stays.
+4. **Expired:** open `/api/oauth2-redirect?state=pbauth_gone`. The user sees "Provider sign-in took too long and expired. Try again." next to the options, not a silent `/`.
+5. **Success (the one step that needs a real sign-in, by a person with their own test account):** the user lands signed in on the original `next` page, and no `pbauth_ticket` stays in the address bar. Reload makes no second `/oauth/exchange`. `next=//evil.example` or `next=https://evil.example` lands on `/`.
+
 ## Remembered 1-click last login
 
 - Stored client-side in `localStorage` under `pbauth.lastLogin` (configurable via `rememberKey`) as non-secret `{ email, provider }`.
-- Persists across sign-out so returning visitors get a single 44px button (`[Logo] email [Last used]`) that triggers `login_hint=<email>` for social providers or prefills the email input for password logins.
+- Persists across sign-out so returning visitors get a single 44px button (`[Logo] email [Last used]`) that sends the supported provider's account hint or prefills the email input for password logins.
 - Never used for authorization, auto-linking, or bypassing provider authentication. Passwords, OAuth codes, and session tokens are never stored in `rememberKey`.
 - Selecting another provider from the grid omits `login_hint` and requests `prompt=select_account` where supported (Google, Microsoft, Hugging Face, ChatGPT).
 
