@@ -14,7 +14,6 @@ import (
 	"github.com/fcakyon/pbauth/oauth"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
 )
 
 func TestIsCIMDClientIDAndSSRFBlockedIPs(t *testing.T) {
@@ -176,11 +175,7 @@ func TestCIMDLiveFetchPrecedenceSecurityAndFallback(t *testing.T) {
 		},
 	}
 
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
+	app := newClonedOAuthTestApp(t)
 
 	predefined := map[string]oauth.ClientMetadata{
 		clientURL: {
@@ -256,11 +251,7 @@ func TestCIMDLiveFetchPrecedenceSecurityAndFallback(t *testing.T) {
 	}
 
 	// 4. SSRF-blocked server without AllowLoopbackCIMDHTTP rejects loopback literal IP and never falls back.
-	ssrfApp, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ssrfApp.Cleanup()
+	ssrfApp := newClonedOAuthTestApp(t)
 	ssrfSrv := oauth.NewServer(ssrfApp, oauth.Config{
 		PublicURL:         "https://api.example.test",
 		PredefinedClients: predefined,

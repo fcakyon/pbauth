@@ -24,11 +24,7 @@ import (
 
 func setupTestServer(t *testing.T, cfg pbauth.Config) (*tests.TestApp, http.Handler) {
 	t.Helper()
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatalf("new test app: %v", err)
-	}
-	t.Cleanup(app.Cleanup)
+	app := newClonedTestApp(t)
 
 	pbauth.Register(app, cfg)
 	if err := pbauth.ApplySettings(app, cfg); err != nil {
@@ -645,6 +641,7 @@ func TestAllowUnlinkLastWhenPasswordSet(t *testing.T) {
 }
 
 func TestMigrationBackfillsSingleLinkEmailsAndAllowsMultiProvider(t *testing.T) {
+	// Starts from an unmigrated DB to exercise ApplyExternalAuthsSchema backfill and index update.
 	app, err := tests.NewTestApp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -754,11 +751,7 @@ func TestAllowedProvidersFilteringAndEnvHelpers(t *testing.T) {
 		t.Fatalf("PocketBaseProviderName(chatgpt) = %q", got)
 	}
 
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
+	app := newClonedTestApp(t)
 
 	cfg := pbauth.Config{
 		AllowedProviders: []string{"huggingface", "oidc2", "google"},
@@ -864,6 +857,7 @@ func TestZeroConfigOnServeAutoApplyAndPBProofHeader(t *testing.T) {
 	idp.Register("g1", mockidp.User{Subject: "g1", Email: "zero@example.com"})
 	idp.Register("g2", mockidp.User{Subject: "g2", Email: "zero2@example.com"})
 
+	// Starts from an unmigrated DB to verify OnServe automatically applies schema and settings.
 	app, err := tests.NewTestApp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -921,6 +915,7 @@ func TestRegisterMigrationsUpAndDown(t *testing.T) {
 		t.Fatalf("expected exactly 1 migration entry for %s, got %d", pbauth.ExternalAuthsMigrationFile, count)
 	}
 
+	// Starts from an unmigrated DB to exercise RegisterMigrations Up and Down end-to-end.
 	app, err := tests.NewTestApp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { extname, join, relative, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { checkOAuth } from "./check-oauth.mjs";
@@ -95,6 +95,185 @@ function versionLessThan(raw, wantTuple) {
   return false;
 }
 
+function stripGoLineComment(line) {
+  let quote = "";
+  let escaped = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote === "`") {
+      if (ch === "`") quote = "";
+      continue;
+    }
+    if (quote) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === quote) {
+        quote = "";
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+    } else if (ch === "/" && line[i + 1] === "/") {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+function extractNewTestAppArgs(codeLine) {
+  const args = [];
+  const pattern = /\btests\.NewTestApp\s*\(/g;
+  let match;
+  while ((match = pattern.exec(codeLine)) !== null) {
+    let i = match.index + match[0].length;
+    let depth = 1;
+    let quote = "";
+    let escaped = false;
+    const start = i;
+    for (; i < codeLine.length && depth > 0; i++) {
+      const ch = codeLine[i];
+      if (quote === "`") {
+        if (ch === "`") quote = "";
+        continue;
+      }
+      if (quote) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === quote) {
+          quote = "";
+        }
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+      } else if (ch === "(") {
+        depth++;
+      } else if (ch === ")") {
+        depth--;
+      }
+    }
+    if (depth === 0) {
+      args.push(codeLine.slice(start, i - 1).trim());
+      pattern.lastIndex = i;
+    }
+  }
+  return args;
+}
+
+function makeUntemplatedTestAppFinding(file, lines, where) {
+  return {
+    id: "untemplated-testapp-tempdir",
+    severity: "info",
+    category: "testing",
+    file,
+    lines,
+    message: `Go tests call tests.NewTestApp(t.TempDir()) ${where} without a pre-migrated templateDir, replaying all PocketBase and app migrations on every test.`,
+    fix: "Build one pre-migrated templateDir via sync.Once (Bootstrap, RunAllMigrations, PRAGMA wal_checkpoint(TRUNCATE) on DB() and AuxDB(), ClearBootstrap, remove in TestMain) and pass templateDir to tests.NewTestApp(templateDir) per test; see skills/pbauth/references/integration.md.",
+  };
+}
+
+function auditGoTestAppTempDir(testGo) {
+  if (!testGo.length) return [];
+
+  const byPackage = new Map();
+  for (const f of testGo) {
+    const pkgDir = dirname(f.rel);
+    if (!byPackage.has(pkgDir)) byPackage.set(pkgDir, []);
+    byPackage.get(pkgDir).push(f);
+  }
+
+  const findings = [];
+  const allHits = [];
+  let anyPackageHasTemplate = false;
+
+  for (const [, pkgFiles] of byPackage) {
+    const hits = [];
+    let hasNonTempDirCall = false;
+
+    for (const f of pkgFiles) {
+      const lines = f.text.split("\n");
+      let currentFunc = null;
+      for (let i = 0; i < lines.length; i++) {
+        const codeLine = stripGoLineComment(lines[i]);
+        const funcMatch = codeLine.match(/^func\s+(?:\([^)]*\)\s+)?([A-Za-z_]\w*)\s*\(/);
+        if (funcMatch) {
+          const name = funcMatch[1];
+          currentFunc = {
+            name,
+            isTestEntry: /^(Test|Benchmark|Fuzz|Example)[A-Z0-9_]/.test(name) || name === "TestMain",
+            hasHelperCall: false,
+            tempDirVars: new Set(),
+          };
+        } else if (/^(?:type|const|var)\b/.test(codeLine)) {
+          currentFunc = null;
+        }
+
+        if (currentFunc) {
+          if (/\b\w+\.Helper\s*\(\s*\)/.test(codeLine)) {
+            currentFunc.hasHelperCall = true;
+          }
+          const varMatch = codeLine.match(/\b([A-Za-z_]\w*)\s*:?=\s*\w+\.TempDir\s*\(\s*\)/);
+          if (varMatch) {
+            currentFunc.tempDirVars.add(varMatch[1]);
+          }
+        }
+
+        for (const arg of extractNewTestAppArgs(codeLine)) {
+          const isTempDirCall =
+            /^\w+\.TempDir\s*\(\s*\)$/.test(arg) ||
+            Boolean(currentFunc && currentFunc.tempDirVars.has(arg));
+          if (isTempDirCall) {
+            hits.push({ file: f.rel, line: i + 1, funcRef: currentFunc });
+          } else if (arg !== "") {
+            hasNonTempDirCall = true;
+          }
+        }
+      }
+    }
+
+    const hasTemplateSync = pkgFiles.some((f) =>
+      /\bsync\.Once\b|\bClearBootstrap\s*\(|\bwal_checkpoint\b|\bTempDirClone\b/.test(f.text),
+    );
+    const hasTemplatePattern = hasNonTempDirCall && hasTemplateSync;
+    if (hasTemplatePattern) {
+      anyPackageHasTemplate = true;
+    }
+
+    for (const hit of hits) {
+      hit.inHelper = Boolean(hit.funcRef && (!hit.funcRef.isTestEntry || hit.funcRef.hasHelperCall));
+      allHits.push(hit);
+    }
+
+    if (!hasTemplatePattern && (hits.length >= 3 || hits.some((h) => h.inHelper))) {
+      const helperHit = hits.find((h) => h.inHelper);
+      const targetFile = (helperHit || hits[0]).file;
+      const linesInFile = hits.filter((h) => h.file === targetFile).map((h) => h.line);
+      const where = helperHit
+        ? `inside test helper ${helperHit.funcRef.name}()`
+        : `${hits.length} times in package tests`;
+      findings.push(makeUntemplatedTestAppFinding(targetFile, linesInFile, where));
+    }
+  }
+
+  if (!findings.length && !anyPackageHasTemplate && allHits.length >= 3) {
+    const targetFile = allHits[0].file;
+    findings.push(
+      makeUntemplatedTestAppFinding(
+        targetFile,
+        allHits.filter((h) => h.file === targetFile).map((h) => h.line),
+        `${allHits.length} times across the repository`,
+      ),
+    );
+  }
+
+  return findings;
+}
+
 /**
  * Audit a repository statically for auth UX, cookie/cache, provider security, and stack efficiency
  * gaps compared against github.com/fcakyon/pbauth + PocketBase v0.40.6 best practices.
@@ -125,6 +304,7 @@ export function auditRepo(targetDir) {
     }
   }
 
+  const testGo = goCode.filter((f) => f.rel.endsWith("_test.go"));
   const nonTestGo = goCode.filter((f) => !f.rel.endsWith("_test.go"));
   const nonTestWeb = webCode.filter(
     (f) => !/\.(test|spec)\.[jt]sx?$/.test(f.rel) && !f.rel.includes("__tests__"),
@@ -297,6 +477,9 @@ export function auditRepo(targetDir) {
       }
     }
   }
+
+  // 5. Go test template cloning efficiency check
+  findings.push(...auditGoTestAppTempDir(testGo));
 
   const summary = {
     high: findings.filter((f) => f.severity === "high").length,
