@@ -21,6 +21,12 @@ The cross-harness plugin manifests at the repository root (`plugin.json` for Ant
 2. Render `<AuthCard client={client} onAuthenticated={...} />` on the page the redirect returns to (`brand` is omitted by default so the header stays compact). A closed dialog can't finish the redirect, so see [Where the sign-in returns](docs/ui.md#where-the-sign-in-returns).
 3. Render `<LinkedAccounts client={client} />` inside authenticated settings.
 
+## OAuth 2.1 server and MCP checklist
+
+1. Call `oauth.RegisterMigrations()` before `app.Bootstrap()`, then `oauth.Register(app, oauthCfg)` (or `oauth.NewServer` + `srv.Mount(se)` inside `OnServe`) and protect routes via `srv.MountProtectedHTTP(se.Router, "/mcp", handler)` or `srv.ProtectedMiddleware`.
+2. Reuse `pbauth.Config` in `oauth.Config.Auth` so `IsAuthorizedUser`, `AllowEmail`, and `Collection` match.
+3. Wrap consent page routes with `oauth.ConsentPageHeaders()`, render `<OAuthConsentCard client={oauthClient} />` from `"pocketbase-auth/oauth"` (plus `"pocketbase-auth/pbauth.css"`), and add `<ConnectedApps />` + `<MCPSetupCard />` in user settings. See [OAuth 2.1 and MCP guide](docs/oauth.md).
+
 ## Verification and auditing
 
 Run static + live repo audit, Go tests (`mockidp`), React unit tests, and the zero-credential live OAuth check:

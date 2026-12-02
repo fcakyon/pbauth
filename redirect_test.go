@@ -421,3 +421,69 @@ func TestSameTabCookiePathHeadersHintsAppleCancelAndRateLimits(t *testing.T) {
 		t.Fatalf("expected Vary: Authorization on /accounts, got %q", vary)
 	}
 }
+
+func TestResolveBaseURLTrustedProxyHeaders(t *testing.T) {
+	idp := mockidp.New(t)
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+	})
+
+	startWithHeaders := func(fwdHost, fwdProto string) (string, *http.Cookie) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/google/start?return_to=%2F", nil)
+		req.Host = "app.example.test"
+		if fwdHost != "" {
+			req.Header.Set("X-Forwarded-Host", fwdHost)
+		}
+		if fwdProto != "" {
+			req.Header.Set("X-Forwarded-Proto", fwdProto)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusFound {
+			t.Fatalf("start status = %d, want 302; body=%s", rec.Code, rec.Body.String())
+		}
+		loc, err := url.Parse(rec.Header().Get("Location"))
+		if err != nil {
+			t.Fatalf("parse Location: %v", err)
+		}
+		return loc.Query().Get("redirect_uri"), findStateCookie(rec)
+	}
+
+	// 1. When TrustedProxy.Headers is empty, forwarded headers must be ignored.
+	settings := app.Settings()
+	settings.TrustedProxy.Headers = nil
+	if err := app.Save(settings); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	redir, cookie := startWithHeaders("spoofed.example, other.example", "https, http")
+	if redir != "http://app.example.test/api/oauth2-redirect" {
+		t.Fatalf("untrusted proxy redirect_uri = %q, want http://app.example.test/api/oauth2-redirect", redir)
+	}
+	if cookie == nil || cookie.Secure {
+		t.Fatalf("untrusted proxy expected Secure=false cookie, got %+v", cookie)
+	}
+
+	// 2. When TrustedProxy.Headers is configured, X-Forwarded-Host and X-Forwarded-Proto are honored.
+	settings.TrustedProxy.Headers = []string{"X-Forwarded-For"}
+	if err := app.Save(settings); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	redir, cookie = startWithHeaders("proxy.example.com, internal.hop", "https, http")
+	if redir != "https://proxy.example.com/api/oauth2-redirect" {
+		t.Fatalf("trusted proxy redirect_uri = %q, want https://proxy.example.com/api/oauth2-redirect", redir)
+	}
+	if cookie == nil || !cookie.Secure {
+		t.Fatalf("trusted proxy expected Secure=true cookie, got %+v", cookie)
+	}
+
+	// 3. PUBLIC_URL takes precedence over forwarded headers regardless of TrustedProxy settings.
+	t.Setenv("PUBLIC_URL", "https://pinned.example")
+	redir, cookie = startWithHeaders("spoofed.example", "http")
+	if redir != "https://pinned.example/api/oauth2-redirect" {
+		t.Fatalf("PUBLIC_URL redirect_uri = %q, want https://pinned.example/api/oauth2-redirect", redir)
+	}
+	if cookie == nil || !cookie.Secure {
+		t.Fatalf("PUBLIC_URL expected Secure=true cookie, got %+v", cookie)
+	}
+}

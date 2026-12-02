@@ -11,20 +11,46 @@ npm install pocketbase-auth pocketbase
 ```
 
 ```tsx
-import PocketBase from "pocketbase"
-import "pocketbase-auth/pbauth.css"
-import { AuthCard, LinkedAccounts, createPBAuthClient } from "pocketbase-auth"
+import PocketBase from "pocketbase";
+import "pocketbase-auth/pbauth.css";
+import { AuthCard, LinkedAccounts, createPBAuthClient } from "pocketbase-auth";
 
-const pb = new PocketBase(window.location.origin)
-const client = createPBAuthClient(pb)
+const pb = new PocketBase(window.location.origin);
+const client = createPBAuthClient(pb);
 
 export function SignInPage() {
-  return <AuthCard client={client} onAuthenticated={() => location.assign("/")} />
+  return <AuthCard client={client} onAuthenticated={() => location.assign("/")} />;
 }
 
 export function AccountSettingsPage() {
-  return <LinkedAccounts client={client} />
+  return <LinkedAccounts client={client} />;
 }
 ```
 
 `AuthCard` finishes the sign-in when the provider sends the visitor back, so render it on the page they return to. [Where the sign-in returns](https://pbauth.akyonlabs.com/docs/ui/#where-the-sign-in-returns) covers dialogs and custom sign-in UI.
+
+## OAuth 2.1 and MCP components (`pocketbase-auth/oauth`)
+
+Import `"pocketbase-auth/oauth"` and `"pocketbase-auth/pbauth.css"` for authorization consent, grant management, and MCP client onboarding. Login-only apps importing `"pocketbase-auth"` do not bundle this subpath.
+
+```tsx
+import PocketBase from "pocketbase";
+import "pocketbase-auth/pbauth.css";
+import { ConnectedApps, MCPSetupCard, OAuthConsentCard, createPBOAuthClient } from "pocketbase-auth/oauth";
+
+const pb = new PocketBase(window.location.origin);
+const oauthClient = createPBOAuthClient(pb);
+
+export function AuthorizePage() {
+  return <OAuthConsentCard client={oauthClient} appName="Acme" />;
+}
+
+export function ConnectedAppsSection() {
+  return (
+    <>
+      <MCPSetupCard mcpUrl="https://api.example.com/mcp" serverName="Acme" />
+      <ConnectedApps client={oauthClient} />
+    </>
+  );
+}
+```

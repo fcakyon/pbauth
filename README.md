@@ -47,6 +47,23 @@ npm install pocketbase-auth pocketbase
 
 Use `AuthCard` on your sign-in page and `LinkedAccounts` in account settings. [Connect the components to PocketBase](docs/ui.md#client-setup).
 
+## OAuth 2.1 server and MCP
+
+Add an OAuth 2.1 authorization server (`github.com/fcakyon/pbauth/oauth`) and React consent, grant management, and MCP onboarding UI (`pocketbase-auth/oauth`) inside the same PocketBase binary.
+
+```go
+oauth.RegisterMigrations()
+oauthSrv := oauth.Register(app, oauth.Config{
+	Auth:         pbCfg,
+	ResourcePath: "/mcp",
+	Scopes: []oauth.Scope{
+		{Name: "notes:read", Title: "Read notes", Default: true},
+	},
+})
+```
+
+Includes Protected Resource Metadata (RFC 9728), SSRF-safe CIMD + DCR, PKCE `S256`, HMAC refresh token rotation, optional SEP-990 ID-JAG (`EnterpriseAuth`), and SEP-2127 server cards. [OAuth 2.1 and MCP guide](docs/oauth.md).
+
 ## Self-hosting
 
 pbauth runs inside PocketBase, a single Go binary with its own SQLite database. No Postgres, no Node.js server, no extra containers.
@@ -57,10 +74,11 @@ Compared with [Better Auth](https://www.better-auth.com) and [Supabase](https://
 
 ## Repository
 
-| Location | Contents |
-| --- | --- |
-| Root | PocketBase plugin, Go module `github.com/fcakyon/pbauth`, and its tests |
-| [web/](web/) | React component library, published to npm as `pocketbase-auth`, and the playground |
-| [mockidp/](mockidp/) | Mock OAuth providers for Go tests |
-| [docs/](docs/) · [site/](site/) | Guides, design assets and documentation site |
-| [skills/pbauth/](skills/pbauth/) | Agent integration skill, install with `npx skills add fcakyon/pbauth` |
+| Location                         | Contents                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------- |
+| Root                             | PocketBase plugin, Go module `github.com/fcakyon/pbauth`, and its tests               |
+| [oauth/](oauth/)                 | OAuth 2.1 authorization server, CIMD, DCR, ID-JAG and MCP middleware (`pbauth/oauth`) |
+| [web/](web/)                     | React component library, published to npm as `pocketbase-auth`, and the playground    |
+| [mockidp/](mockidp/)             | Mock OAuth providers for Go tests                                                     |
+| [docs/](docs/) · [site/](site/)  | Guides, design assets and documentation site                                          |
+| [skills/pbauth/](skills/pbauth/) | Agent integration skill, install with `npx skills add fcakyon/pbauth`                 |
