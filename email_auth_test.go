@@ -224,11 +224,7 @@ func TestEmailAuthEnvAndSMTPFromEnv(t *testing.T) {
 	t.Setenv("MAIL_FROM", "Acme Auth <noreply@example.com>")
 	t.Setenv("SMTP_URL", "smtps://mailer:topsecret@smtp.example.com:465")
 
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
+	app := newClonedTestApp(t)
 
 	if err := pbauth.ApplySMTPFromEnv(app); err != nil {
 		t.Fatalf("ApplySMTPFromEnv failed: %v", err)

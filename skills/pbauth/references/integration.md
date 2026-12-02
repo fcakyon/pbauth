@@ -61,7 +61,6 @@ Acceptance, against a local server with the real start and callback routes. Step
 - `DELETE <RoutePrefix>/accounts/{id}` and `DELETE /api/collections/_externalAuths/records/{id}` run in a transaction and reject deleting the final identity unless `AllowUnlinkLastWhenPasswordSet: true` is configured and the user has a verified password login.
 - Explicit `MaxPerProvider` entries set to `0` block linking for that provider (`GET /methods` and `GET /accounts` preserve `0`), while omitted keys remain unlimited.
 
-
 ## Cache headers, memory pruning, and native PocketBase RateLimits
 
 - `GET <RoutePrefix>/methods` emits `Cache-Control: public, max-age=60, stale-while-revalidate=300` while `/accounts*` emits `Cache-Control: private, no-store` and `Vary: Authorization`.
@@ -72,6 +71,8 @@ Acceptance, against a local server with the real start and callback routes. Step
 
 The `mockidp` package starts an in-process `httptest.Server` simulating Google, Microsoft (personal MSA, Entra ID, and unverified spoof rejection), GitHub `/user/emails`, Apple (ES256 `id_token`, `/apple/keys`, Hide My Email, and `.p8` client secret verification), Hugging Face (`oidc`), and ChatGPT (`oidc2` with RS256 `id_token`, `/chatgpt/userinfo`, and `/chatgpt/keys`).
 
+For multi-test suites, clone a pre-migrated `templateDir` via `newTestApp(t)` (defined in the next section) instead of passing `t.TempDir()` on every test:
+
 ```go
 func TestAuth(t *testing.T) {
 	idp := mockidp.New(t)
@@ -81,11 +82,7 @@ func TestAuth(t *testing.T) {
 		Name:    "Alice",
 	})
 
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
+	app := newTestApp(t)
 
 	pbauth.Register(app, pbauth.Config{
 		Providers:          idp.Providers(),
@@ -93,3 +90,159 @@ func TestAuth(t *testing.T) {
 	})
 }
 ```
+
+## Fast Go tests with `tests.NewTestApp` template cloning
+
+### Why `tests.NewTestApp(t.TempDir())` slows down Go CI
+
+PocketBase's `tests.NewTestApp(optTestDataDir...)` calls `TempDirClone` on the directory you pass, bootstraps SQLite (`data.db` and `auxiliary.db`), and runs `RunAllMigrations()`. When a per-test helper passes an empty `t.TempDir()`, every test replays every PocketBase system migration and every application migration from scratch under pure-Go SQLite (`modernc.org/sqlite`), and every test that creates throwaway users or OTP records pays default bcrypt hashing cost repeatedly. With `go test -race`, those repeated migrations and hashes quickly dominate Go test runtime.
+
+### Canonical `TestMain` + `sync.Once` template helper
+
+Build ONE pre-migrated (and optionally pre-seeded) `templateDir` per test package, flush its SQLite WAL files, close its DB connections with `ClearBootstrap()`, and pass `templateDir` into `tests.NewTestApp(templateDir)` in each test. PocketBase copies the pre-migrated files via `TempDirClone` so each test still runs against a completely isolated SQLite database.
+
+```go
+package myapp_test
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"sync"
+	"testing"
+
+	"github.com/fcakyon/pbauth"
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tests"
+	"golang.org/x/crypto/bcrypt"
+)
+
+var (
+	templateOnce sync.Once
+	templateDir  string
+	templateErr  error
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if templateDir != "" {
+		_ = os.RemoveAll(templateDir)
+	}
+	os.Exit(code)
+}
+
+func getTemplateDir(t *testing.T) string {
+	t.Helper()
+	templateOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "pb_test_template_*")
+		if err != nil {
+			templateErr = err
+			return
+		}
+		if err := buildTestTemplate(dir); err != nil {
+			_ = os.RemoveAll(dir)
+			templateErr = err
+			return
+		}
+		templateDir = dir
+	})
+	if templateErr != nil {
+		t.Fatalf("init test template dir: %v", templateErr)
+	}
+	return templateDir
+}
+
+func buildTestTemplate(dir string) error {
+	// Match tests.NewTestApp's EncryptionEnv so encrypted settings/fields stay compatible.
+	app := core.NewBaseApp(core.BaseAppConfig{
+		DataDir:       dir,
+		EncryptionEnv: "pb_test_env",
+	})
+	if err := app.Bootstrap(); err != nil {
+		return fmt.Errorf("bootstrap template app: %w", err)
+	}
+	defer func() { _ = app.ClearBootstrap() }()
+
+	// If your package also has explicit migration-from-scratch tests, apply schema helpers
+	// directly here (e.g. pbauth.ApplyExternalAuthsSchema(app), oauth.EnsureCollections(app))
+	// instead of mutating global core.AppMigrations inside template setup.
+	if err := app.RunAllMigrations(); err != nil {
+		return fmt.Errorf("run template migrations: %w", err)
+	}
+	if err := pbauth.ApplyExternalAuthsSchema(app); err != nil {
+		return fmt.Errorf("apply pbauth schema: %w", err)
+	}
+
+	// Optional: pre-seed shared test fixtures or lower bcrypt cost on test templates only
+	// (never in production) so throwaway test users/OTPs don't pay full hash cost per test.
+	for _, colName := range []string{"users", core.CollectionNameOTPs} {
+		col, err := app.FindCollectionByNameOrId(colName)
+		if err != nil {
+			continue
+		}
+		if pw, ok := col.Fields.GetByName(core.FieldNamePassword).(*core.PasswordField); ok && pw != nil {
+			pw.Cost = bcrypt.MinCost
+			if err := app.SaveNoValidate(col); err != nil {
+				return fmt.Errorf("set test bcrypt cost on %s: %w", colName, err)
+			}
+		}
+	}
+
+	// Flush SQLite WAL into the main DB files before cloning.
+	if _, err := app.DB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute(); err != nil {
+		return fmt.Errorf("checkpoint main DB WAL: %w", err)
+	}
+	if _, err := app.AuxDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute(); err != nil {
+		return fmt.Errorf("checkpoint aux DB WAL: %w", err)
+	}
+
+	if err := app.ClearBootstrap(); err != nil {
+		return fmt.Errorf("clear template bootstrap: %w", err)
+	}
+	return nil
+}
+
+func newTestApp(t *testing.T) *tests.TestApp {
+	t.Helper()
+	app, err := tests.NewTestApp(getTemplateDir(t))
+	if err != nil {
+		t.Fatalf("new cloned test app: %v", err)
+	}
+	t.Cleanup(app.Cleanup)
+	return app
+}
+
+func setupTestServer(t *testing.T, cfg pbauth.Config) (*tests.TestApp, http.Handler) {
+	t.Helper()
+	app := newTestApp(t)
+
+	// Always re-bind Go runtime hooks and per-test settings/env overrides on every cloned app.
+	pbauth.Register(app, cfg)
+	if err := pbauth.ApplySettings(app, cfg); err != nil {
+		t.Fatalf("apply settings: %v", err)
+	}
+	app.Settings().RateLimits.Enabled = false
+
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatalf("new router: %v", err)
+	}
+	if err := app.OnServe().Trigger(&core.ServeEvent{App: app, Router: router}); err != nil {
+		t.Fatalf("trigger OnServe: %v", err)
+	}
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+	return app, mux
+}
+```
+
+### 5 critical pitfalls to avoid
+
+1. **Always checkpoint WAL on both `DB()` and `AuxDB()` and call `ClearBootstrap()` before cloning.** SQLite writes in WAL mode live in `-wal` until checkpointed or cleanly closed. Run `PRAGMA wal_checkpoint(TRUNCATE)` on both `app.DB()` and `app.AuxDB()`, then call `app.ClearBootstrap()`, otherwise uncheckpointed writes vanish when `TempDirClone` copies the template directory.
+2. **Clean up `templateDir` in `TestMain` after `m.Run()` and before `os.Exit(code)`.** `os.Exit` exits immediately without running deferred functions, so remove `templateDir` explicitly right after `m.Run()` returns.
+3. **Keep migration-from-scratch and schema-upgrade tests on empty `tests.NewTestApp(t.TempDir())`.** Pre-migrated templates already contain migrated tables and `_migrations` rows; any test verifying `RegisterMigrations()`, `Up`/`Down`, or first-run schema backfills must start from an empty `t.TempDir()`.
+4. **Re-bind Go runtime hooks and per-test env/settings overrides on every cloned app.** `pbauth.Register`, `oauth.Register`, `OnServe`, `OnRecordAuthWithOAuth2Request`, and `t.Setenv(...)`-driven settings only live in Go memory on each `core.App` instance. Calling `Register` on the template builder does not register hooks on cloned `*tests.TestApp` instances.
+5. **Never share one live `*tests.TestApp` across mutating tests.** Always clone `templateDir` into a fresh per-test app with `tests.NewTestApp(getTemplateDir(t))` + `t.Cleanup(app.Cleanup)` so parallel or sequential mutating tests stay 100% isolated.

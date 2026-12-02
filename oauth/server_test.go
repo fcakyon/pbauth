@@ -42,11 +42,7 @@ func decodeJSONMap(t *testing.T, raw []byte) map[string]any {
 
 func setupOAuthTestApp(t *testing.T, cfg oauth.Config) (*tests.TestApp, *oauth.Server, http.Handler) {
 	t.Helper()
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatalf("new test app: %v", err)
-	}
-	t.Cleanup(app.Cleanup)
+	app := newClonedOAuthTestApp(t)
 
 	srv := oauth.NewServer(app, cfg)
 	router, err := apis.NewRouter(app)
@@ -686,7 +682,7 @@ func TestRefreshRotationGraceWindowHistoryReplayAndCleanup(t *testing.T) {
 		t.Fatal("expected Cleanup to remove expired code")
 	}
 
-	// RegisterMigrations + Register binds cleanly onto an independent app
+	// RegisterMigrations + Register binds cleanly onto an independent unmigrated app.
 	oauth.RegisterMigrations()
 	oauth.RegisterMigrations()
 	regApp, err := tests.NewTestApp(t.TempDir())

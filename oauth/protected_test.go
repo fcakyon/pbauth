@@ -12,15 +12,10 @@ import (
 	"github.com/fcakyon/pbauth/oauth"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
 )
 
 func TestConsentPageHeadersAndProtectedHTTPMiddleware(t *testing.T) {
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
+	app := newClonedOAuthTestApp(t)
 
 	var observedAccept string
 	var observedUserID string
@@ -253,11 +248,7 @@ func TestConsentPageHeadersAndProtectedHTTPMiddleware(t *testing.T) {
 	}
 
 	// 9. Per-grant rate limit returns 429
-	rateApp, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rateApp.Cleanup()
+	rateApp := newClonedOAuthTestApp(t)
 	rateSrv := oauth.NewServer(rateApp, oauth.Config{
 		PublicURL: "http://127.0.0.1:8090",
 		ExtraTokenVerifier: func(ctx context.Context, token string, req *http.Request) (*oauth.TokenInfo, error) {

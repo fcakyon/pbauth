@@ -16,7 +16,7 @@ node skills/pbauth/scripts/audit-repo.mjs /path/to/repo
 node skills/pbauth/scripts/audit-repo.mjs /path/to/repo --url http://127.0.0.1:8090
 ```
 
-It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hint` 1-click remembered login, missing `prompt=select_account`, broad `Path: "/"` OAuth cookies, missing `Cache-Control` headers, missing Microsoft `xms_edov` (`any_verified`) checks, outdated PocketBase versions (`< v0.40.6`), and heavy auth stacks (`~130 MiB` to `3 GB`) alongside PocketBase + `pbauth` (`~37 MiB`).
+It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hint` 1-click remembered login, missing `prompt=select_account`, broad `Path: "/"` OAuth cookies, missing `Cache-Control` headers, missing Microsoft `xms_edov` (`any_verified`) checks, outdated PocketBase versions (`< v0.40.6`), heavy auth stacks (`~130 MiB` to `3 GB`) alongside PocketBase + `pbauth` (`~37 MiB`), and repeated `tests.NewTestApp(t.TempDir())` calls in `*_test.go` without a pre-migrated `templateDir` / `sync.Once` template pattern.
 
 ## 2. Go backend setup (PocketBase v0.40.6)
 
@@ -51,7 +51,19 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 1. Backend: import `github.com/fcakyon/pbauth/oauth`, call `oauth.RegisterMigrations()` before `app.Bootstrap()`, mount endpoints with `oauth.Register(app, oauthCfg)` or `srv.Mount(se)` inside `app.OnServe()`, and guard `/mcp` (or any HTTP endpoint) with `srv.MountProtectedHTTP` / `srv.ProtectedMiddleware`.
 2. Frontend: import `"pocketbase-auth/pbauth.css"` and `"pocketbase-auth/oauth"`, create `createPBOAuthClient(pb)`, render `<OAuthConsentCard client={oauthClient} />` on the authorize page, and render `<ConnectedApps client={oauthClient} />` and `<MCPSetupCard mcpUrl={...} />` in settings. See `docs/oauth.md` for CIMD, DCR, SEP-990 ID-JAG (`EnterpriseAuth`), SEP-2127 Server Card, and custom `CollectionNames`.
 
-## 6. Verification commands
+## 6. Fast Go tests with `tests.NewTestApp` template cloning
+
+- **Root problem:** Calling `tests.NewTestApp(t.TempDir())` inside per-test helpers replays all PocketBase and app migrations under pure-Go SQLite (`-race`) and hashes throwaway test passwords on every single test, dominating Go CI time across `pbauth` consumer apps.
+- **Canonical solution:** Build ONE pre-migrated (and optionally pre-seeded) `templateDir` once via `sync.Once` (`os.MkdirTemp`), run `app.Bootstrap()`, `app.RunAllMigrations()`, and optional seed/settings setup, flush SQLite WAL on both `app.DB()` and `app.AuxDB()` with `PRAGMA wal_checkpoint(TRUNCATE)`, call `app.ClearBootstrap()`, remove `templateDir` in `TestMain` after `m.Run()` (before `os.Exit(code)`), and pass `templateDir` into `tests.NewTestApp(templateDir)` per test (PocketBase `TempDirClone` clones it into an isolated dir cleaned by `app.Cleanup`).
+- **5 critical pitfalls:**
+  1. Checkpoint WAL (`PRAGMA wal_checkpoint(TRUNCATE)`) on both `DB()` and `AuxDB()` and call `ClearBootstrap()` before cloning, otherwise uncheckpointed writes vanish when data files are copied.
+  2. Clean up `templateDir` in `TestMain` after `m.Run()` and before `os.Exit(code)` (`defer` does not execute after `os.Exit`).
+  3. Keep migration-from-scratch and schema-upgrade tests on empty `tests.NewTestApp(t.TempDir())`.
+  4. Re-bind Go runtime hooks (`pbauth.Register`, `oauth.Register`, `OnServe`, etc.) and re-apply per-test env/settings overrides on every cloned app (`pbauth.Register` only registers runtime hooks on the `core.App` instance).
+  5. Never share one live `*tests.TestApp` across mutating tests — always clone `templateDir` per test so test DB state stays 100% isolated.
+- Read [Fast Go tests with `tests.NewTestApp` template cloning](references/integration.md#fast-go-tests-with-testsnewtestapp-template-cloning) for the full copy-pastable Go helper.
+
+## 7. Verification commands
 
 Run Go static checks and race tests with the in-process `mockidp` server:
 
