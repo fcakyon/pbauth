@@ -2,7 +2,9 @@ package pbauth
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -75,6 +77,16 @@ func canUnlinkLast(col *core.Collection, owner *core.Record, cfg Config) bool {
 	return true
 }
 
+var (
+	reservedProofClaims = map[string]struct{}{
+		"provider": {}, "identity": {}, "email": {}, "owner": {},
+		"exp": {}, "iat": {}, "nbf": {}, "sub": {},
+	}
+	reservedProofMeta = map[string]struct{}{
+		"proof": {}, "owner": {}, "email": {}, "provider": {},
+	}
+)
+
 func handleAccountProof(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) error {
 	if e.Auth == nil || e.Auth.Collection().Id != e.Collection.Id {
 		return e.UnauthorizedError("Sign in to your account before connecting another.", nil)
@@ -99,6 +111,7 @@ func handleAccountProof(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) er
 	}
 
 	owner := ""
+	var ownerRecord *core.Record
 	if identity != nil {
 		record, err := e.App.FindRecordById(e.Collection.Id, identity.RecordRef())
 		if err != nil {
@@ -109,24 +122,45 @@ func handleAccountProof(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) er
 			return e.BadRequestError("This account needs recovery before it can be connected.", nil)
 		}
 		owner = record.Id
+		ownerRecord = record
 	}
 
-	proof, err := security.NewJWT(jwt.MapClaims{
+	claims := jwt.MapClaims{
 		"provider": e.ProviderName,
 		"identity": e.OAuth2User.Id,
 		"email":    e.OAuth2User.Email,
 		"owner":    owner,
-	}, e.Auth.TokenKey()+cfg.proofSecretSuffix(), cfg.proofTTL())
-	if err != nil {
-		return err
 	}
-
-	return apis.RecordAuthResponse(e.RequestEvent, e.Auth, core.MFAMethodOAuth2, map[string]any{
-		"proof":    proof,
+	meta := map[string]any{
 		"owner":    owner,
 		"email":    e.OAuth2User.Email,
 		"provider": CanonicalProviderKey(e.ProviderName),
-	})
+	}
+
+	if cfg.OnAccountProof != nil {
+		extraClaims, extraMeta, err := cfg.OnAccountProof(e, ownerRecord)
+		if err != nil {
+			return err
+		}
+		for k, v := range extraClaims {
+			if _, reserved := reservedProofClaims[k]; !reserved {
+				claims[k] = v
+			}
+		}
+		for k, v := range extraMeta {
+			if _, reserved := reservedProofMeta[k]; !reserved {
+				meta[k] = v
+			}
+		}
+	}
+
+	proof, err := security.NewJWT(claims, e.Auth.TokenKey()+cfg.proofSecretSuffix(), cfg.proofTTL())
+	if err != nil {
+		return err
+	}
+	meta["proof"] = proof
+
+	return apis.RecordAuthResponse(e.RequestEvent, e.Auth, core.MFAMethodOAuth2, meta)
 }
 
 func registerAccountRoutes(r *router.Router[*core.RequestEvent], cfg Config) {
@@ -197,9 +231,10 @@ func connectAccountHandler(e *core.RequestEvent, cfg Config) error {
 	}
 
 	var in struct {
-		Proof        string `json:"proof"`
-		CurrentProof string `json:"currentProof"`
-		Merge        bool   `json:"merge"`
+		Proof        string          `json:"proof"`
+		CurrentProof string          `json:"currentProof"`
+		Merge        bool            `json:"merge"`
+		Extra        json.RawMessage `json:"extra"`
 	}
 	if err := e.BindBody(&in); err != nil || strings.TrimSpace(in.Proof) == "" {
 		return e.BadRequestError("Connect a sign-in account first.", nil)
@@ -347,6 +382,12 @@ func connectAccountHandler(e *core.RequestEvent, cfg Config) error {
 
 		if err := enforceMaxPerProviderForRecord(tx, canonical, cfg); err != nil {
 			return err
+		}
+
+		if cfg.OnAccountConnect != nil {
+			if err := cfg.OnAccountConnect(tx, canonical, maps.Clone(claims), in.Extra); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

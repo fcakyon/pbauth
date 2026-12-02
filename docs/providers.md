@@ -45,16 +45,21 @@ A fixed `APPLE_CLIENT_SECRET` also works, but you have to replace it yourself be
 
 Pass `pbauth.EmailAuthFromEnv()` as `Config.EmailAuth` to configure email login from these variables:
 
-| Variable                            | Default | Effect                            |
-| ----------------------------------- | ------- | --------------------------------- |
-| `PBAUTH_EMAIL_AUTH`                 | `false` | Turns on email and password login |
-| `PBAUTH_EMAIL_SIGNUP`               | `false` | Lets new users sign up with email |
-| `PBAUTH_MIN_PASSWORD_LENGTH`        | `8`     | Shortest accepted password        |
-| `PBAUTH_DISABLE_EMAIL_VERIFICATION` | `false` | Lets unverified users sign in     |
-| `PBAUTH_DISABLE_PASSWORD_RESET`     | `false` | Turns off password reset          |
-| `PBAUTH_ALLOW_EMAIL_CHANGE`         | `false` | Lets users change their email     |
+| Variable                            | Default | Effect                                                    |
+| ----------------------------------- | ------- | --------------------------------------------------------- |
+| `PBAUTH_EMAIL_AUTH`                 | `false` | Turns on email and password login                         |
+| `PBAUTH_EMAIL_SIGNUP`               | `false` | Lets new users sign up with email                         |
+| `PBAUTH_MIN_PASSWORD_LENGTH`        | `8`     | Shortest accepted password                                |
+| `PBAUTH_DISABLE_EMAIL_VERIFICATION` | `false` | Lets unverified users sign in                             |
+| `PBAUTH_DISABLE_PASSWORD_RESET`     | `false` | Turns off password reset                                  |
+| `PBAUTH_ALLOW_EMAIL_CHANGE`         | `false` | Lets users change their email                             |
+| `PBAUTH_VERIFICATION_MODE`          | `"otp"` | `"otp"` for 6-digit email codes, `"link"` for links       |
+| `PBAUTH_PASSWORD_RESET_MODE`        | `"otp"` | `"otp"` for 6-digit email codes, `"link"` for reset links |
+| `PBAUTH_OTP_LOGIN`                  | `false` | Enables PocketBase passwordless email OTP sign-in         |
+| `PBAUTH_OTP_LENGTH`                 | `6`     | Numeric OTP length (clamped `6..10`)                      |
+| `PBAUTH_OTP_DURATION_SECONDS`       | `300`   | OTP lifetime in seconds (default 5 minutes)               |
 
-Verification is on by default: an unverified user gets `403` on password login until they open the link in their email.
+Verification is on by default (`"otp"` mode): new email signups verify with a 6-digit code via `POST /api/auth/otp/verify/request` and `/otp/verify/confirm` (which checks the user's password to block pre-hijacking), and password resets use `POST /api/auth/otp/reset/request` and `/otp/reset/confirm`. Set `VerificationMode` / `PasswordResetMode` to `"link"` to use PocketBase's verification and reset links instead. Built-in email templates are localized across `en`, `tr`, `ar` (`dir="rtl"`), `es`, `fr`, and `de` via `Accept-Language` or `LocaleFromRequest`, and can be overridden with `RenderEmail`.
 
 Verification and reset emails need SMTP:
 
@@ -109,6 +114,9 @@ Every field is optional.
 | `AllowExistingUnlinkedEmailMatch` | `false`                                     | Lets a social login claim a user that has no linked accounts yet                                |
 | `AllowUnlinkLastWhenPasswordSet`  | `false`                                     | Lets a user with a verified password remove their last linked account                           |
 | `OnUserSync`                      | none                                        | Copies provider data onto the user after each social login                                      |
+| `OnBeforeOAuthCreate`             | none                                        | Supplies `e.CreateData` on brand-new OAuth signups after `AllowEmail` passes                    |
+| `OnAccountProof`                  | none                                        | Adds non-reserved claims to the proof JWT and extra metadata to the proof response              |
+| `OnAccountConnect`                | none                                        | Runs inside `/accounts/connect` SQL transaction with `claims` and optional `extra` payload      |
 | `OnOAuthSuccess`                  | none                                        | Runs after `OnUserSync` on each completed social login                                          |
 | `OnMerge`                         | none                                        | Merges two users when one links an account the other owns. Without it the link fails with `409` |
 | `ProofHeaders`                    | `X-Account-Proof`, `X-PBAuth-Account-Proof` | Headers that turn a login into an account-linking proof                                         |

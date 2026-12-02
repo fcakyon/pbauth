@@ -1,5 +1,12 @@
 import "../pbauth.css";
 
+export type {
+  PBOAuthMessages,
+  PBAuthLocaleInput,
+  PBAuthLocalePack,
+  ResolvedPBAuthLocale,
+  TextDirection,
+} from "../i18n";
 export { createPBOAuthClient, DEFAULT_OAUTH_ROUTE_PREFIX, PBOAuthError } from "./client";
 export { ConnectedApps, type ConnectedAppsProps } from "./ConnectedApps";
 export { MCPSetupCard, type MCPSetupCardProps } from "./MCPSetupCard";

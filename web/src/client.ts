@@ -7,6 +7,7 @@ import type {
   AccountProof,
   AccountsList,
   ConnectedAccount,
+  OTPRequestResult,
   PBAuthClient,
   ProveOptions,
   ProviderId,
@@ -29,6 +30,8 @@ export type PBAuthClientOptions = {
   /** storage keeps the remembered-login hint. It defaults to `localStorage`, and null turns remembering off. */
   storage?: Storage | null;
   rememberKey?: string;
+  /** providerScopes overrides the default OAuth scopes requested in popup mode per provider. */
+  providerScopes?: Partial<Record<ProviderId, string[]>>;
 };
 
 let popupSeq = 0;
@@ -93,6 +96,7 @@ export function createPBAuthClient(
     flow = "redirect",
     storage = defaultStorage(),
     rememberKey = DEFAULT_REMEMBER_KEY,
+    providerScopes,
   }: PBAuthClientOptions = {},
 ): PBAuthClient {
   const users = () => pb.collection(collection);
@@ -101,7 +105,11 @@ export function createPBAuthClient(
     saveRemembered(storage, rememberKey, typeof email === "string" && email ? { email, provider } : null);
 
   // The redirect flow leaves the page, so its promise never settles and callers keep their pending state until then.
-  const start = (provider: ProviderId, mode: "login" | "connect", { emailHint, returnTo, prompt }: ProviderSignInOptions) => {
+  const start = (
+    provider: ProviderId,
+    mode: "login" | "connect",
+    { emailHint, returnTo, prompt }: ProviderSignInOptions,
+  ) => {
     const params = new URLSearchParams({ return_to: sameSitePath(returnTo), mode });
     // The server forwards prompt only to providers that support it, and drops it whenever a login hint is set.
     if (emailHint) params.set("login_hint", emailHint);
@@ -123,10 +131,11 @@ export function createPBAuthClient(
       if (popup.closed) pb.cancelRequest(requestKey);
     }, 250);
     try {
+      const scopes = providerScopes?.[provider] ? [...providerScopes[provider]] : [...meta.scopes];
       return await users().authWithOAuth2({
         ...options,
         provider: meta.pb,
-        scopes: [...meta.scopes],
+        scopes,
         requestKey,
         // The code exchange is the first fetch after the popup returns, so a popup closing now is no cancel.
         fetch: (input, init) => {
@@ -154,28 +163,50 @@ export function createPBAuthClient(
   const proofOf = ({ meta }: RecordAuthResponse, provider: ProviderId): AccountProof => {
     if (typeof meta?.proof !== "string" || !meta.proof)
       throw new Error(`The server did not confirm the ${PROVIDER_META[provider].label} sign-in. Nothing changed.`);
-    return {
+    const extraMeta: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(meta)) {
+      if (key !== "proof" && key !== "owner" && key !== "provider" && key !== "email") {
+        extraMeta[key] = value;
+      }
+    }
+    const base: AccountProof = {
       proof: meta.proof,
       owner: typeof meta.owner === "string" ? meta.owner : "",
       provider: (typeof meta.provider === "string" && toProviderId(meta.provider)) || provider,
       email: typeof meta.email === "string" ? meta.email : "",
     };
+    if (Object.keys(extraMeta).length > 0) {
+      base.meta = extraMeta;
+    }
+    return base;
   };
 
   const connectSocialAccount: PBAuthClient["connectSocialAccount"] = async (
     proof,
-    { currentProof = "", merge = !!currentProof } = {},
+    { currentProof = "", merge = !!currentProof, extra } = {},
   ) => {
+    const body: Record<string, unknown> = { proof, currentProof, merge };
+    if (extra !== undefined) body.extra = extra;
     const result = await pb.send<RecordAuthResponse>(`${routePrefix}/accounts/connect`, {
       method: "POST",
-      body: { proof, currentProof, merge },
+      body,
       requestKey: null,
     });
     pb.authStore.save(result.token, result.record);
     return result;
   };
 
-  const exchange = async (ticket: string, mode: "login" | "connect", provider?: ProviderId): Promise<RedirectResult> => {
+  const completeEmailAuth = (auth: RecordAuthResponse, fallbackEmail?: string) => {
+    pb.authStore.save(auth.token, auth.record);
+    remember(auth.record?.email || fallbackEmail, "email");
+    return auth;
+  };
+
+  const exchange = async (
+    ticket: string,
+    mode: "login" | "connect",
+    provider?: ProviderId,
+  ): Promise<RedirectResult> => {
     const label = provider ? PROVIDER_META[provider].label : "Provider";
     try {
       const auth = await pb.send<RecordAuthResponse>(`${routePrefix}/oauth/exchange`, {
@@ -228,6 +259,7 @@ export function createPBAuthClient(
             if (!(error instanceof ClientResponseError) || error.status !== 404) throw error;
             const list = await users().listAuthMethods({ requestKey: null });
             const password = list.password.enabled && list.password.identityFields.includes("email");
+            const otpEnabled = Boolean((list as { otp?: { enabled?: boolean } }).otp?.enabled);
             return {
               providers: list.oauth2.enabled
                 ? Object.fromEntries(list.oauth2.providers.map((p) => [toPBProvider(p.name), true]))
@@ -236,6 +268,9 @@ export function createPBAuthClient(
               signup: password,
               email_verification: password,
               password_reset: password,
+              verification_mode: "link",
+              password_reset_mode: "link",
+              otp_login: otpEnabled,
             };
           } finally {
             inflightMethods = null;
@@ -274,9 +309,11 @@ export function createPBAuthClient(
       return auth;
     },
 
-    async signUpWithEmail(email, password, name) {
+    async signUpWithEmail(email, password, name, options) {
       const record = await users().create({ email, password, passwordConfirm: password, name }, { requestKey: null });
-      await users().requestVerification(email, { requestKey: null });
+      if (options?.sendVerificationLink !== false) {
+        await users().requestVerification(email, { requestKey: null });
+      }
       return record;
     },
 
@@ -285,6 +322,45 @@ export function createPBAuthClient(
     requestPasswordReset: (email) => users().requestPasswordReset(email, { requestKey: null }),
     confirmPasswordReset: (token, password) =>
       users().confirmPasswordReset(token, password, password, { requestKey: null }),
+
+    requestEmailVerificationOTP: (email) =>
+      pb.send<OTPRequestResult>(`${routePrefix}/otp/verify/request`, {
+        method: "POST",
+        body: { email },
+        requestKey: null,
+      }),
+
+    async confirmEmailVerificationOTP(otpId, code, password) {
+      const auth = await pb.send<RecordAuthResponse>(`${routePrefix}/otp/verify/confirm`, {
+        method: "POST",
+        body: { otpId, code, password },
+        requestKey: null,
+      });
+      return completeEmailAuth(auth);
+    },
+
+    requestPasswordResetOTP: (email) =>
+      pb.send<OTPRequestResult>(`${routePrefix}/otp/reset/request`, {
+        method: "POST",
+        body: { email },
+        requestKey: null,
+      }),
+
+    async confirmPasswordResetOTP(otpId, code, password) {
+      const auth = await pb.send<RecordAuthResponse>(`${routePrefix}/otp/reset/confirm`, {
+        method: "POST",
+        body: { otpId, code, password },
+        requestKey: null,
+      });
+      return completeEmailAuth(auth);
+    },
+
+    requestOTP: (email) => users().requestOTP(email, { requestKey: null }),
+
+    async signInWithOTP(otpId, code) {
+      const auth = await users().authWithOTP(otpId, code, { requestKey: null });
+      return completeEmailAuth(auth);
+    },
 
     async listConnectedAccounts(signal) {
       const raw = await pb.send<AccountsList>(`${routePrefix}/accounts`, { signal, requestKey: null });
@@ -324,7 +400,8 @@ export function createPBAuthClient(
       // The ticket leaves the address bar before anything is awaited, so a reload or a shared link can't replay it.
       const live = new URL(window.location.href);
       const clean = withoutRedirectKeys(live);
-      if (clean !== `${live.pathname}${live.search}${live.hash}`) window.history.replaceState(window.history.state, "", clean);
+      if (clean !== `${live.pathname}${live.search}${live.hash}`)
+        window.history.replaceState(window.history.state, "", clean);
 
       if (ticket) {
         let pending = exchanges.get(ticket);

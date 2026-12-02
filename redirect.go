@@ -524,29 +524,54 @@ func wantsJSON(r *http.Request) bool {
 
 func defaultScopesForProvider(pbProvider string, existing []string) []string {
 	var defaults []string
+	var pbStock [][]string
 	switch pbProvider {
 	case ProviderGoogle:
 		defaults = []string{"openid", "email", "profile"}
+		pbStock = [][]string{
+			{"https://www.googleapis.com/auth/userinfo.profile", "https://www.googleapis.com/auth/userinfo.email"},
+		}
 	case ProviderMicrosoft:
 		defaults = []string{"openid", "email", "profile", "User.Read"}
+		pbStock = [][]string{
+			{"User.Read"},
+			{"User.Read", "openid"},
+		}
 	case ProviderGitHub:
 		defaults = []string{"read:user", "user:email"}
 	case ProviderApple:
 		defaults = []string{"name", "email"}
 	case ProviderHuggingFace:
 		defaults = []string{"openid", "profile", "email"}
+		pbStock = [][]string{
+			{"openid", "email", "profile"},
+		}
 	case ProviderChatGPT:
 		defaults = []string{"openid", "email", "profile"}
 	default:
 		return slices.Clone(existing)
 	}
-	out := slices.Clone(defaults)
-	for _, s := range existing {
-		if !slices.Contains(out, s) {
-			out = append(out, s)
+	if len(existing) == 0 || matchesScopeSet(existing, defaults) {
+		return slices.Clone(defaults)
+	}
+	for _, stock := range pbStock {
+		if matchesScopeSet(existing, stock) {
+			return slices.Clone(defaults)
 		}
 	}
-	return out
+	return slices.Clone(existing)
+}
+
+func matchesScopeSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, item := range a {
+		if !slices.Contains(b, item) {
+			return false
+		}
+	}
+	return true
 }
 
 func supportsLoginHintAndPrompt(pbProvider string) bool {
@@ -615,6 +640,10 @@ func ensureOAuthRateLimitRules(app core.App, cfg Config) error {
 	desired := []core.RateLimitRule{
 		{Label: "GET " + prefix + "/oauth/", MaxRequests: 60, Duration: 60},
 		{Label: "POST " + prefix + "/oauth/exchange", MaxRequests: 40, Duration: 60},
+		{Label: "POST " + prefix + "/otp/verify/request", MaxRequests: 5, Duration: 60},
+		{Label: "POST " + prefix + "/otp/verify/confirm", MaxRequests: 5, Duration: 180},
+		{Label: "POST " + prefix + "/otp/reset/request", MaxRequests: 5, Duration: 60},
+		{Label: "POST " + prefix + "/otp/reset/confirm", MaxRequests: 5, Duration: 180},
 	}
 	settings := app.Settings()
 	changed := false

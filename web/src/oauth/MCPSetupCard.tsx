@@ -1,4 +1,11 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  formatMessage,
+  renderRichMessage,
+  usePBAuthLocale,
+  type PBAuthLocaleProps,
+  type PBOAuthMessages,
+} from "../i18n";
 import type { Theme } from "../types";
 import type { MCPClientId } from "./types";
 import { safeHttpUrl } from "./verifiedClient";
@@ -14,22 +21,17 @@ export type MCPSetupCardProps = {
   onCopy?: (key: string, client: MCPClientId) => void;
   docsHref?: string;
   docsLabel?: string;
-};
+} & PBAuthLocaleProps<PBOAuthMessages>;
 
-type ClientTab = {
-  id: MCPClientId;
-  label: string;
-};
-
-const CLIENT_TABS: readonly ClientTab[] = [
-  { id: "claude", label: "Claude" },
-  { id: "chatgpt", label: "ChatGPT" },
-  { id: "claude-code", label: "Claude Code" },
-  { id: "codex", label: "Codex CLI" },
-  { id: "vscode", label: "VS Code" },
-  { id: "cursor", label: "Cursor" },
-  { id: "gemini", label: "Gemini CLI" },
-  { id: "t3-code", label: "T3 Code" },
+const CLIENT_ORDER: readonly MCPClientId[] = [
+  "claude",
+  "chatgpt",
+  "claude-code",
+  "codex",
+  "vscode",
+  "cursor",
+  "gemini",
+  "t3-code",
 ];
 
 function slugifyServerName(name: string): string {
@@ -82,16 +84,31 @@ export function MCPSetupCard({
   serverName = "MCP Server",
   serverSlug,
   theme = "auto",
-  title = "Connect an AI client",
-  description = "Copy your MCP server URL or pick a client for setup instructions.",
+  title,
+  description,
   defaultClient = "claude",
   onCopy,
   docsHref,
-  docsLabel = "MCP guide",
+  docsLabel,
+  locale,
+  dir,
+  messages,
 }: MCPSetupCardProps): ReactNode {
   const id = useId();
+  const { dir: resolvedDir, oauth: o } = usePBAuthLocale({ locale, dir, oauth: messages });
   const [selected, setSelected] = useState<MCPClientId>(defaultClient);
   const [copiedKey, setCopiedKey] = useState<string>("");
+
+  const clientTabs: readonly { id: MCPClientId; label: string }[] = [
+    { id: "claude", label: o.clientClaude },
+    { id: "chatgpt", label: o.clientChatGPT },
+    { id: "claude-code", label: o.clientClaudeCode },
+    { id: "codex", label: o.clientCodex },
+    { id: "vscode", label: o.clientVSCode },
+    { id: "cursor", label: o.clientCursor },
+    { id: "gemini", label: o.clientGemini },
+    { id: "t3-code", label: o.clientT3Code },
+  ];
 
   const slug = serverSlug?.trim() || slugifyServerName(serverName);
   const localUrl = isLocalMcpUrl(mcpUrl);
@@ -107,14 +124,16 @@ export function MCPSetupCard({
   };
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const forward = resolvedDir === "rtl" ? "ArrowLeft" : "ArrowRight";
+    const backward = resolvedDir === "rtl" ? "ArrowRight" : "ArrowLeft";
     let next = -1;
-    if (event.key === "ArrowRight") next = (index + 1) % CLIENT_TABS.length;
-    else if (event.key === "ArrowLeft") next = (index - 1 + CLIENT_TABS.length) % CLIENT_TABS.length;
+    if (event.key === forward) next = (index + 1) % CLIENT_ORDER.length;
+    else if (event.key === backward) next = (index - 1 + CLIENT_ORDER.length) % CLIENT_ORDER.length;
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = CLIENT_TABS.length - 1;
+    else if (event.key === "End") next = CLIENT_ORDER.length - 1;
     if (next >= 0) {
       event.preventDefault();
-      const target = CLIENT_TABS[next].id;
+      const target = CLIENT_ORDER[next];
       setSelected(target);
       setCopiedKey("");
       document.getElementById(`${id}-tab-${target}`)?.focus();
@@ -125,39 +144,39 @@ export function MCPSetupCard({
     switch (selected) {
       case "claude-code":
         return {
-          hint: "Run these commands in your terminal, then sign in when your browser opens:",
+          hint: o.snippetHintClaudeCode,
           code: `claude mcp add --scope user --transport http ${slug} "${mcpUrl}"\nclaude mcp login ${slug}`,
-          copyLabel: "Copy Claude Code commands",
+          copyLabel: o.snippetCopyClaudeCode,
         };
       case "codex":
         return {
-          hint: "Run these commands in your terminal, then approve sign-in in your browser:",
+          hint: o.snippetHintCodex,
           code: `codex mcp add ${slug} --url "${mcpUrl}"\ncodex mcp login ${slug}`,
-          copyLabel: "Copy Codex CLI commands",
+          copyLabel: o.snippetCopyCodex,
         };
       case "vscode":
         return {
-          hint: "Add this entry to .vscode/mcp.json in your workspace:",
+          hint: o.snippetHintVSCode,
           code: JSON.stringify({ servers: { [slug]: { type: "http", url: mcpUrl } } }, null, 2),
-          copyLabel: "Copy VS Code config",
+          copyLabel: o.snippetCopyVSCode,
         };
       case "cursor":
         return {
-          hint: "Add this entry to .cursor/mcp.json in your project or home directory:",
+          hint: o.snippetHintCursor,
           code: JSON.stringify({ mcpServers: { [slug]: { url: mcpUrl } } }, null, 2),
-          copyLabel: "Copy Cursor config",
+          copyLabel: o.snippetCopyCursor,
         };
       case "gemini":
         return {
-          hint: "Run this command in your terminal to add the MCP server to Gemini CLI:",
+          hint: o.snippetHintGemini,
           code: `gemini mcp add --transport http ${slug} "${mcpUrl}"`,
-          copyLabel: "Copy Gemini CLI command",
+          copyLabel: o.snippetCopyGemini,
         };
       case "t3-code":
         return {
-          hint: "Ask your T3 Code agent to call t3_mcp_server_update with this payload:",
+          hint: o.snippetHintT3Code,
           code: JSON.stringify({ name: slug, server: { url: mcpUrl } }, null, 2),
-          copyLabel: "Copy T3 Code payload",
+          copyLabel: o.snippetCopyT3Code,
         };
       default:
         return null;
@@ -165,24 +184,26 @@ export function MCPSetupCard({
   };
 
   const snippet = snippetForClient();
+  const effectiveDescription = description !== undefined ? description : o.mcpSetupDescription;
 
   return (
     <section
       className="pbauth pbauth-card pbauth-linked pbauth-oauth-setup"
       data-pbauth-theme={theme}
+      dir={resolvedDir}
       aria-labelledby={`${id}-title`}
     >
       <header className="pbauth-card__header pbauth-linked__header">
         <h2 className="pbauth-card__title" id={`${id}-title`}>
-          {title}
+          {title ?? o.mcpSetupTitle}
         </h2>
-        {description || docsUrl ? (
+        {effectiveDescription || docsUrl ? (
           <p className="pbauth-card__subtitle">
-            {description}
-            {description && docsUrl ? " " : null}
+            {effectiveDescription}
+            {effectiveDescription && docsUrl ? " " : null}
             {docsUrl ? (
               <a className="pbauth-link pbauth-link--small" href={docsUrl} target="_blank" rel="noopener noreferrer">
-                {docsLabel}
+                {docsLabel ?? o.mcpDocsLinkLabel}
               </a>
             ) : null}
           </p>
@@ -192,8 +213,8 @@ export function MCPSetupCard({
       <div className="pbauth-card__body">
         <div className="pbauth-oauth-urlrow">
           <div className="pbauth-oauth-urlrow__text">
-            <span className="pbauth-linked__heading">MCP server URL</span>
-            <code className="pbauth-oauth-urlrow__code" translate="no">
+            <span className="pbauth-linked__heading">{o.mcpServerUrlHeading}</span>
+            <code className="pbauth-oauth-urlrow__code" translate="no" dir="ltr">
               {mcpUrl}
             </code>
           </div>
@@ -202,12 +223,12 @@ export function MCPSetupCard({
             className="pbauth-button pbauth-button--secondary pbauth-oauth-copy"
             onClick={() => void copy("url", mcpUrl)}
           >
-            {copiedKey === "url" ? "Copied" : "Copy URL"}
+            {copiedKey === "url" ? o.copiedButton : o.copyUrlButton}
           </button>
         </div>
 
-        <div className="pbauth-oauth-tabs" role="tablist" aria-label="MCP client">
-          {CLIENT_TABS.map((tab, index) => {
+        <div className="pbauth-oauth-tabs" role="tablist" aria-label={o.mcpClientTabsLabel}>
+          {clientTabs.map((tab, index) => {
             const active = selected === tab.id;
             return (
               <button
@@ -245,13 +266,10 @@ export function MCPSetupCard({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Add {serverName} to Claude
+                {formatMessage(o.addToClaudeButton, { serverName })}
               </a>
-              <p className="pbauth-note">
-                Or open <strong>Customize → Connectors → + Add → Add custom connector</strong> in Claude and paste the
-                MCP URL above.
-              </p>
-              {localUrl ? <p className="pbauth-note">Web connectors require a publicly reachable HTTPS URL.</p> : null}
+              <p className="pbauth-note">{o.claudeHint}</p>
+              {localUrl ? <p className="pbauth-note">{o.publicHttpsRequiredNote}</p> : null}
             </>
           ) : selected === "chatgpt" ? (
             <>
@@ -261,19 +279,18 @@ export function MCPSetupCard({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Open ChatGPT Plugins
+                {o.openChatGPTPluginsButton}
               </a>
               <p className="pbauth-note">
-                Open <strong>Plugins → + → Add custom MCP server</strong>, name it <strong>{serverName}</strong>, paste
-                the MCP URL above, choose OAuth, and select <strong>Create as a plugin</strong>.
+                {renderRichMessage(o.chatgptHint, { serverName: <strong>{serverName}</strong> })}
               </p>
-              {localUrl ? <p className="pbauth-note">Web connectors require a publicly reachable HTTPS URL.</p> : null}
+              {localUrl ? <p className="pbauth-note">{o.publicHttpsRequiredNote}</p> : null}
             </>
           ) : snippet ? (
             <>
               <p className="pbauth-note">{snippet.hint}</p>
               <div className="pbauth-oauth-snippet">
-                <pre translate="no">
+                <pre translate="no" dir="ltr">
                   <code>{snippet.code}</code>
                 </pre>
                 <button
@@ -282,7 +299,7 @@ export function MCPSetupCard({
                   aria-label={snippet.copyLabel}
                   onClick={() => void copy(selected, snippet.code)}
                 >
-                  {copiedKey === selected ? "Copied" : "Copy"}
+                  {copiedKey === selected ? o.copiedButton : o.copyButton}
                 </button>
               </div>
             </>
@@ -290,7 +307,7 @@ export function MCPSetupCard({
         </div>
 
         <span className="pbauth-sr-only" role="status" aria-live="polite">
-          {copiedKey === "url" ? "MCP server URL copied." : copiedKey ? "Setup instructions copied." : ""}
+          {copiedKey === "url" ? o.mcpUrlCopiedStatus : copiedKey ? o.mcpSetupCopiedStatus : ""}
         </span>
       </div>
     </section>

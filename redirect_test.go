@@ -11,6 +11,7 @@ import (
 	"github.com/fcakyon/pbauth"
 	"github.com/fcakyon/pbauth/mockidp"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/auth"
 	"github.com/pocketbase/pocketbase/tools/subscriptions"
 )
 
@@ -485,5 +486,44 @@ func TestResolveBaseURLTrustedProxyHeaders(t *testing.T) {
 	}
 	if cookie == nil || !cookie.Secure {
 		t.Fatalf("PUBLIC_URL expected Secure=true cookie, got %+v", cookie)
+	}
+}
+
+func TestCustomProviderScopesPreserved(t *testing.T) {
+	idp := mockidp.New(t)
+	_, hDefault := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+	})
+
+	// Stock provider scopes resolve to pbauth's defaults (openid email profile).
+	defReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/google/start?return_to=%2F", nil)
+	defRec := httptest.NewRecorder()
+	hDefault.ServeHTTP(defRec, defReq)
+	defLoc, _ := url.Parse(defRec.Header().Get("Location"))
+	defScopes := strings.Fields(defLoc.Query().Get("scope"))
+	if !slices.Equal(defScopes, []string{"openid", "email", "profile"}) {
+		t.Fatalf("default google scopes = %v, want [openid email profile]", defScopes)
+	}
+
+	// Custom scopes set on auth.Providers[...] must be preserved without injecting profile.
+	origFactory := auth.Providers[pbauth.ProviderGoogle]
+	t.Cleanup(func() { auth.Providers[pbauth.ProviderGoogle] = origFactory })
+	customScopes := []string{"openid", "email", "https://www.googleapis.com/auth/drive.readonly"}
+	auth.Providers[pbauth.ProviderGoogle] = func() auth.Provider {
+		p := origFactory()
+		p.SetScopes(customScopes)
+		return p
+	}
+
+	_, hCustom := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+	})
+	custReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/google/start?return_to=%2F", nil)
+	custRec := httptest.NewRecorder()
+	hCustom.ServeHTTP(custRec, custReq)
+	custLoc, _ := url.Parse(custRec.Header().Get("Location"))
+	gotScopes := strings.Fields(custLoc.Query().Get("scope"))
+	if !slices.Equal(gotScopes, customScopes) {
+		t.Fatalf("custom google scopes = %v, want %v", gotScopes, customScopes)
 	}
 }

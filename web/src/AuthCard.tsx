@@ -1,15 +1,29 @@
 import { ClientResponseError, getTokenPayload, type RecordModel } from "pocketbase";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { errorMessage, fieldCode } from "./errors";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
+import { errorMessage, fieldCode, localizedRedirectError } from "./errors";
+import { formatMessage, renderRichMessage, usePBAuthLocale, type PBAuthLocaleProps } from "./i18n";
 import { ProviderLogo } from "./ProviderLogo";
 import { PROVIDER_IDS, PROVIDER_META, pbKeyed } from "./providers";
 import { SocialSignIn } from "./SocialSignIn";
 import type { PBAuthClient, ProviderId, PublicMethods, RedirectResult, Theme } from "./types";
 
-export type AuthPhase = "sign-in" | "sign-up" | "check-email" | "verify" | "forgot" | "reset-sent" | "reset";
+export type AuthPhase =
+  | "sign-in"
+  | "sign-up"
+  | "check-email"
+  | "verify"
+  | "verify-otp"
+  | "forgot"
+  | "reset-sent"
+  | "reset"
+  | "reset-otp"
+  | "otp-request"
+  | "otp-verify";
 
 type Message = { kind: "error" | "success"; text: string } | null;
-type Load = { kind: "loading" } | { kind: "ready"; value: PublicMethods } | { kind: "failed"; message: string };
+type Load = { kind: "loading" } | { kind: "ready"; value: PublicMethods } | { kind: "failed"; error: unknown };
+
+const RESEND_COOLDOWN_SECONDS = 30;
 
 export type AuthCardProps = {
   client: PBAuthClient;
@@ -25,7 +39,7 @@ export type AuthCardProps = {
   /** resetToken opens the card on choosing a new password, as from a `?reset=` link. */
   resetToken?: string;
   layout?: "icons" | "labels";
-  initialPhase?: "sign-in" | "sign-up" | "forgot";
+  initialPhase?: "sign-in" | "sign-up" | "forgot" | "otp-request";
   initialEmail?: string;
   minPasswordLength?: number;
   onAuthenticated: (record: RecordModel) => void;
@@ -37,7 +51,7 @@ export type AuthCardProps = {
   rememberedStyle?: "inline" | "collapsed" | "off";
   /** returnTo is the same-site path a redirect sign-in comes back to. It defaults to the current path and query. */
   returnTo?: string;
-};
+} & PBAuthLocaleProps;
 
 // tokenEmail reads the address PocketBase puts in verification and reset tokens, without checking the token.
 const tokenEmail = (token?: string): string => {
@@ -45,35 +59,51 @@ const tokenEmail = (token?: string): string => {
   return typeof email === "string" ? email : "";
 };
 
-/** AuthCard is a compact drop-in card for social sign-in and every PocketBase email flow. */
+function sanitizeDigits(raw: string, length: number): string {
+  return raw.replace(/\D+/g, "").slice(0, length);
+}
+
+/** AuthCard is a compact drop-in card for social sign-in, 6-digit OTP verification/reset, and PocketBase email flows. */
 export function AuthCard({
   client,
   methods,
   theme = "auto",
   brand,
-  title = "Sign in",
+  title,
   description,
   verifyToken,
   resetToken,
   layout,
   initialPhase = "sign-in",
   initialEmail,
-  minPasswordLength = 8,
+  minPasswordLength,
   onAuthenticated,
   legal,
   rememberedStyle = "inline",
   returnTo,
+  locale,
+  dir,
+  messages,
 }: AuthCardProps): ReactNode {
   const id = useId();
+  const { dir: resolvedDir, messages: m } = usePBAuthLocale({ locale, dir, messages });
+  const mRef = useRef(m);
+  mRef.current = m;
+
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [phase, setPhase] = useState<AuthPhase>(verifyToken ? "verify" : resetToken ? "reset" : initialPhase);
   const [remembered] = useState(() => (rememberedStyle === "off" ? null : client.readRememberedLogin()));
   const [email, setEmail] = useState(
-    initialEmail ?? (tokenEmail(verifyToken || resetToken) || (remembered?.provider === "email" ? remembered.email : "")),
+    initialEmail ??
+      (tokenEmail(verifyToken || resetToken) || (remembered?.provider === "email" ? remembered.email : "")),
   );
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [signupPassword, setSignupPassword] = useState("");
+  const [otpId, setOtpId] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   // "remembered" marks the 1-click button busy, apart from the provider tiles.
   const [provider, setProvider] = useState<ProviderId | "remembered" | null>(null);
@@ -96,7 +126,7 @@ export function AuthCard({
     client.getMethods(controller.signal).then(
       (value) => setLoad({ kind: "ready", value }),
       (error) => {
-        if (!controller.signal.aborted) setLoad({ kind: "failed", message: errorMessage(error) });
+        if (!controller.signal.aborted) setLoad({ kind: "failed", error });
       },
     );
     return () => controller.abort();
@@ -121,13 +151,22 @@ export function AuthCard({
       if (!live) return;
       setFinishing(false);
       if (result.kind === "login") onAuthenticated(result.auth.record);
-      else if (result.kind === "error") setMessage({ kind: "error", text: result.message });
+      else if (result.kind === "error")
+        setMessage({ kind: "error", text: localizedRedirectError(result, mRef.current) });
     });
     return () => {
       live = false;
     };
     // A redirect result belongs to this mount, so a new client or onAuthenticated identity never replays it.
   }, []);
+
+  // Resend cooldown timer counts down once per second while > 0.
+  const cooling = cooldown > 0;
+  useEffect(() => {
+    if (!cooling) return;
+    const timer = setInterval(() => setCooldown((c) => (c <= 1 ? 0 : c - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [cooling]);
 
   // A phase change the user caused moves focus to the new heading, so screen readers announce the step.
   useEffect(() => {
@@ -136,14 +175,41 @@ export function AuthCard({
     heading.current?.focus();
   }, [phase]);
 
+  const resolved = methods ?? (load.kind === "ready" ? load.value : null);
+  const verifyMode = resolved?.verification_mode ?? "otp";
+  const resetMode = resolved?.password_reset_mode ?? "otp";
+  const otpLength = resolved?.otp_length ?? 6;
+  const effectiveMinPasswordLength = minPasswordLength ?? resolved?.min_password_length ?? 8;
+  const enabled = pbKeyed(resolved?.providers);
+  const social = PROVIDER_IDS.filter((p) => enabled[PROVIDER_META[p].pb]);
+  const emailOn = !!resolved?.email_password;
+  const otpLoginOn = !!resolved?.otp_login;
+
+  let view: AuthPhase = phase;
+  if (phase === "sign-up" && !resolved?.signup) view = "sign-in";
+  else if (phase === "forgot" && !resolved?.password_reset) view = "sign-in";
+  else if ((phase === "otp-request" || phase === "otp-verify") && !otpLoginOn) view = "sign-in";
+  else if (phase === "sign-in" && !emailOn && otpLoginOn) view = "otp-request";
+
   const move = (next: AuthPhase, note: Message = null) => {
     focusHeading.current = true;
     setPhase(next);
     setPassword("");
+    setOtpCode("");
+    if (next !== "verify-otp") {
+      setSignupPassword("");
+    }
+    if (next !== "verify-otp" && next !== "reset-otp" && next !== "otp-verify") {
+      setOtpId("");
+      setCooldown(0);
+    }
     setMessage(note);
   };
 
-  const run = async (work: () => Promise<void>, describe: (error: unknown) => string = errorMessage) => {
+  const run = async (
+    work: () => Promise<void>,
+    describe: (error: unknown) => string = (err) => errorMessage(err, m, effectiveMinPasswordLength),
+  ) => {
     setBusy(true);
     setMessage(null);
     try {
@@ -155,16 +221,10 @@ export function AuthCard({
     }
   };
 
-  const resolved = methods ?? (load.kind === "ready" ? load.value : null);
-  const enabled = pbKeyed(resolved?.providers);
-  const social = PROVIDER_IDS.filter((p) => enabled[PROVIDER_META[p].pb]);
-  const view: AuthPhase =
-    (phase === "sign-up" && !resolved?.signup) || (phase === "forgot" && !resolved?.password_reset) ? "sign-in" : phase;
-
   const saved =
     remembered &&
     view === "sign-in" &&
-    (remembered.provider === "email" ? !!resolved?.email_password : social.includes(remembered.provider))
+    (remembered.provider === "email" ? emailOn : social.includes(remembered.provider))
       ? remembered
       : null;
   const savedProvider = saved && saved.provider !== "email" ? saved.provider : null;
@@ -182,7 +242,10 @@ export function AuthCard({
         (error) =>
           setMessage({
             kind: "error",
-            text: `Sign in with ${PROVIDER_META[next].label} didn’t finish. ${errorMessage(error)}`,
+            text: formatMessage(m.providerNotFinished, {
+              provider: PROVIDER_META[next].label,
+              error: errorMessage(error, m, effectiveMinPasswordLength),
+            }),
           }),
       )
       .finally(() => setProvider(null));
@@ -190,69 +253,161 @@ export function AuthCard({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (view === "sign-in")
-      void run(
-        async () => onAuthenticated((await client.signInWithEmail(email, password)).record),
-        (error) =>
-          error instanceof ClientResponseError && error.status === 400
-            ? "That email and password don’t match. Try again or reset your password."
-            : errorMessage(error),
-      );
-    else if (view === "sign-up")
+    if (view === "sign-in") {
       void run(
         async () => {
-          await client.signUpWithEmail(email, password, name.trim() || undefined);
-          if (resolved?.email_verification) move("check-email");
-          else onAuthenticated((await client.signInWithEmail(email, password)).record);
+          try {
+            onAuthenticated((await client.signInWithEmail(email, password)).record);
+          } catch (error) {
+            if (
+              error instanceof ClientResponseError &&
+              error.status === 403 &&
+              resolved?.email_verification &&
+              verifyMode === "otp" &&
+              String(error.response?.message ?? "")
+                .toLowerCase()
+                .includes("collection requirements to authenticate")
+            ) {
+              const res = await client.requestEmailVerificationOTP(email);
+              setOtpId(res.otpId);
+              setSignupPassword(password);
+              setCooldown(RESEND_COOLDOWN_SECONDS);
+              move("verify-otp");
+              return;
+            }
+            throw error;
+          }
+        },
+        (error) =>
+          error instanceof ClientResponseError &&
+          error.status === 400 &&
+          !error.response?.message &&
+          !Object.keys((error.response?.data as Record<string, unknown>) ?? {}).length
+            ? m.wrongEmailOrPassword
+            : errorMessage(error, m, effectiveMinPasswordLength),
+      );
+    } else if (view === "sign-up") {
+      void run(
+        async () => {
+          const verificationOn = !!resolved?.email_verification;
+          await client.signUpWithEmail(email, password, name.trim() || undefined, {
+            sendVerificationLink: verificationOn && verifyMode === "link",
+          });
+          if (!verificationOn) {
+            onAuthenticated((await client.signInWithEmail(email, password)).record);
+          } else if (verifyMode === "link") {
+            move("check-email");
+          } else {
+            const res = await client.requestEmailVerificationOTP(email);
+            setOtpId(res.otpId);
+            setSignupPassword(password);
+            setCooldown(RESEND_COOLDOWN_SECONDS);
+            move("verify-otp");
+          }
         },
         (error) =>
           fieldCode(error, "email") === "validation_not_unique"
-            ? "An account with this email already exists. Sign in instead."
-            : errorMessage(error),
+            ? m.emailAlreadyExists
+            : errorMessage(error, m, effectiveMinPasswordLength),
       );
-    else if (view === "forgot")
+    } else if (view === "verify-otp") {
       void run(async () => {
-        await client.requestPasswordReset(email);
-        move("reset-sent");
+        const pw = signupPassword || password;
+        const auth = await client.confirmEmailVerificationOTP(otpId, otpCode, pw);
+        setSignupPassword("");
+        onAuthenticated(auth.record);
       });
-    else if (view === "reset" && resetToken)
+    } else if (view === "forgot") {
+      void run(async () => {
+        if (resetMode === "link") {
+          await client.requestPasswordReset(email);
+          move("reset-sent");
+        } else {
+          const res = await client.requestPasswordResetOTP(email);
+          setOtpId(res.otpId);
+          setCooldown(RESEND_COOLDOWN_SECONDS);
+          move("reset-otp");
+        }
+      });
+    } else if (view === "reset-otp") {
+      void run(async () => {
+        const auth = await client.confirmPasswordResetOTP(otpId, otpCode, password);
+        onAuthenticated(auth.record);
+      });
+    } else if (view === "reset" && resetToken) {
       void run(async () => {
         await client.confirmPasswordReset(resetToken, password);
         const address = tokenEmail(resetToken);
-        const saved: Message = { kind: "success", text: "Password saved. Sign in with your new password." };
-        if (!address) return move("sign-in", saved);
+        const savedMsg: Message = { kind: "success", text: m.passwordSavedStatus };
+        if (!address) return move("sign-in", savedMsg);
         setEmail(address);
         const signedIn = await client.signInWithEmail(address, password).catch(() => null);
         if (signedIn) onAuthenticated(signedIn.record);
-        else move("sign-in", saved);
+        else move("sign-in", savedMsg);
       });
+    } else if (view === "otp-request") {
+      void run(async () => {
+        const res = await client.requestOTP(email);
+        setOtpId(res.otpId);
+        setCooldown(RESEND_COOLDOWN_SECONDS);
+        move("otp-verify");
+      });
+    } else if (view === "otp-verify") {
+      void run(async () => {
+        const auth = await client.signInWithOTP(otpId, otpCode);
+        onAuthenticated(auth.record);
+      });
+    }
   };
 
-  const resend = (work: () => Promise<unknown>, text: string) =>
+  const resendLink = (work: () => Promise<unknown>, text: string) =>
     run(async () => {
       await work();
       setMessage({ kind: "success", text });
     });
 
+  const resendOTP = (work: () => Promise<{ otpId: string }>) =>
+    run(async () => {
+      const res = await work();
+      setOtpId(res.otpId);
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+      setMessage({ kind: "success", text: m.resentCodeStatus });
+    });
+
+  const resendOTPButton = (work: () => Promise<{ otpId: string }>) => (
+    <button
+      type="button"
+      className="pbauth-button pbauth-button--secondary"
+      disabled={busy || cooldown > 0}
+      onClick={() => void resendOTP(work)}
+    >
+      {cooldown > 0 ? formatMessage(m.resendCodeWaitButton, { seconds: cooldown }) : m.resendCodeButton}
+    </button>
+  );
+
   const socialBlock =
-    (view === "sign-in" || view === "sign-up") && social.length ? (
+    (view === "sign-in" || view === "sign-up" || (view === "otp-request" && !emailOn)) && social.length ? (
       <SocialSignIn
         providers={social}
         layout={layout}
         pending={provider === "remembered" ? null : provider}
         disabled={busy || provider === "remembered"}
+        locale={locale}
+        dir={dir}
+        messages={messages}
         onSelect={(next) => signInWith(next)}
       />
     ) : null;
-  const emailOn = !!resolved?.email_password;
 
   const emailField = (
     <div className="pbauth-field">
       <div className="pbauth-field__row">
         <label className="pbauth-label" htmlFor={`${id}-email`}>
-          Email
+          {m.email}
         </label>
-        {saved?.provider === "email" && email === saved.email ? <span className="pbauth-badge">Last used</span> : null}
+        {saved?.provider === "email" && email === saved.email ? (
+          <span className="pbauth-badge">{m.lastUsed}</span>
+        ) : null}
       </div>
       <input
         id={`${id}-email`}
@@ -261,7 +416,8 @@ export function AuthCard({
         type="email"
         autoComplete={view === "sign-up" ? "email" : "username"}
         inputMode="email"
-        placeholder="you@example.com"
+        dir="ltr"
+        placeholder={m.emailPlaceholder}
         required
         value={email}
         onChange={(event) => setEmail(event.target.value)}
@@ -269,24 +425,37 @@ export function AuthCard({
     </div>
   );
 
-  const passwordField = (labelText: string, trailing?: ReactNode) => (
+  const passwordField = (labelText: string, trailing?: ReactNode, fieldId = `${id}-password`, autoComp?: string) => (
     <PasswordField
-      id={`${id}-password`}
+      id={fieldId}
       label={labelText}
       value={password}
       onChange={setPassword}
-      autoComplete={view === "sign-in" ? "current-password" : "new-password"}
-      minLength={view === "sign-in" ? undefined : minPasswordLength}
-      help={view === "sign-in" ? undefined : `At least ${minPasswordLength} characters.`}
+      autoComplete={autoComp ?? (view === "sign-in" ? "current-password" : "new-password")}
+      minLength={view === "sign-in" ? undefined : effectiveMinPasswordLength}
+      help={
+        view === "sign-in" ? undefined : formatMessage(m.passwordMinLengthHelp, { min: effectiveMinPasswordLength })
+      }
       trailing={trailing}
+      showLabel={m.showPassword}
+      hideLabel={m.hidePassword}
+    />
+  );
+
+  const otpField = (
+    <OTPCodeField
+      id={`${id}-otp`}
+      label={m.otpCodeLabel}
+      placeholder={m.otpCodePlaceholder}
+      help={formatMessage(m.otpCodeHelp, { length: otpLength })}
+      length={otpLength}
+      value={otpCode}
+      onChange={setOtpCode}
     />
   );
 
   const alert = message ? (
-    <p
-      className={`pbauth-alert pbauth-alert--${message.kind}`}
-      role={message.kind === "error" ? "alert" : "status"}
-    >
+    <p className={`pbauth-alert pbauth-alert--${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>
       {message.text}
     </p>
   ) : null;
@@ -296,7 +465,10 @@ export function AuthCard({
       <button
         type="button"
         className="pbauth-remembered"
-        aria-label={`Continue with ${PROVIDER_META[savedProvider].label} as ${saved.email}`}
+        aria-label={formatMessage(m.continueWithProviderAs, {
+          provider: PROVIDER_META[savedProvider].label,
+          email: saved.email,
+        })}
         aria-busy={provider === "remembered" || undefined}
         disabled={busy || !!provider}
         onClick={() => signInWith(savedProvider, saved.email)}
@@ -306,17 +478,23 @@ export function AuthCard({
         ) : (
           <ProviderLogo provider={savedProvider} />
         )}
-        <span className="pbauth-remembered__email" title={saved.email} translate="no">
+        <span className="pbauth-remembered__email" title={saved.email} translate="no" dir="ltr">
           {saved.email}
         </span>
-        <span className="pbauth-badge">Last used</span>
+        <span className="pbauth-badge">{m.lastUsed}</span>
       </button>
     ) : null;
 
   const back = (
     <button type="button" className="pbauth-button pbauth-button--secondary" onClick={() => move("sign-in")}>
-      Back to sign in
+      {m.backToSignIn}
     </button>
+  );
+
+  const emailStrong = (
+    <strong translate="no" dir="ltr">
+      {email}
+    </strong>
   );
 
   let header: { title: string; subtitle?: ReactNode; icon?: ReactNode };
@@ -325,18 +503,22 @@ export function AuthCard({
   if (view === "verify") {
     header =
       verified === "pending"
-        ? { title: "Confirming your email", subtitle: "One moment…", icon: <Badge icon="mail" /> }
+        ? { title: m.confirmingEmailTitle, subtitle: m.confirmingEmailSubtitle, icon: <Badge icon="mail" /> }
         : verified === "done"
-          ? { title: "Email confirmed", subtitle: "You can sign in now.", icon: <Badge icon="check" tone="success" /> }
+          ? {
+              title: m.emailConfirmedTitle,
+              subtitle: m.emailConfirmedSubtitle,
+              icon: <Badge icon="check" tone="success" />,
+            }
           : {
-              title: "This link didn’t work",
-              subtitle: "It may have expired or been used already. Sign in to get a new one.",
+              title: m.invalidVerifyLinkTitle,
+              subtitle: m.invalidVerifyLinkSubtitle,
               icon: <Badge icon="alert" tone="error" />,
             };
     body =
       verified === "pending" ? (
         <p className="pbauth-note pbauth-note--center" role="status">
-          <span className="pbauth-spinner" aria-hidden="true" /> Confirming…
+          <span className="pbauth-spinner" aria-hidden="true" /> {m.confirmingStatus}
         </p>
       ) : (
         <button
@@ -344,24 +526,16 @@ export function AuthCard({
           className={`pbauth-button pbauth-button--${verified === "done" ? "primary" : "secondary"}`}
           onClick={() => move("sign-in")}
         >
-          {verified === "done" ? "Continue to sign in" : "Back to sign in"}
+          {verified === "done" ? m.continueToSignIn : m.backToSignIn}
         </button>
       );
   } else if (view === "check-email" || view === "reset-sent") {
     const signup = view === "check-email";
     header = {
-      title: "Check your email",
-      subtitle: signup ? (
-        <>
-          We sent a confirmation link to <strong translate="no">{email}</strong>. Open it to finish creating your
-          account.
-        </>
-      ) : (
-        <>
-          If an account exists for <strong translate="no">{email}</strong>, a link to reset your password is on its
-          way.
-        </>
-      ),
+      title: m.checkEmailTitle,
+      subtitle: renderRichMessage(signup ? m.checkEmailVerifySubtitle : m.checkEmailResetSubtitle, {
+        email: emailStrong,
+      }),
       icon: <Badge icon="mail" />,
     };
     body = (
@@ -374,70 +548,146 @@ export function AuthCard({
           aria-busy={busy || undefined}
           onClick={() =>
             void (signup
-              ? resend(() => client.requestEmailVerification(email), "We sent another confirmation email.")
-              : resend(() => client.requestPasswordReset(email), "We sent another reset link."))
+              ? resendLink(() => client.requestEmailVerification(email), m.resentConfirmationStatus)
+              : resendLink(() => client.requestPasswordReset(email), m.resentResetLinkStatus))
           }
         >
           {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-          {signup ? "Resend confirmation email" : "Resend reset link"}
+          {signup ? m.resendConfirmationButton : m.resendResetLinkButton}
         </button>
         {back}
       </>
     );
-  } else if (view === "forgot" || view === "reset") {
-    const forgot = view === "forgot";
-    header = forgot
-      ? { title: "Reset your password", subtitle: "Enter your email and we’ll send you a link to choose a new one." }
-      : { title: "Choose a new password", subtitle: "Use it the next time you sign in." };
+  } else if (view === "verify-otp" || view === "otp-verify") {
+    const isVerify = view === "verify-otp";
+    header = {
+      title: isVerify ? m.otpVerifyTitle : m.otpLoginVerifyTitle,
+      subtitle: renderRichMessage(isVerify ? m.otpVerifySubtitle : m.otpLoginVerifySubtitle, {
+        length: otpLength,
+        email: emailStrong,
+      }),
+      icon: <Badge icon="mail" />,
+    };
     body = (
       <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy}>
-          {forgot ? emailField : passwordField("New password")}
+          {otpField}
+          {isVerify && !signupPassword
+            ? passwordField(m.password, undefined, `${id}-verify-pw`, "current-password")
+            : null}
           {alert}
           <button type="submit" className="pbauth-button pbauth-button--primary">
             {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-            {forgot ? "Send reset link" : "Save password"}
+            {isVerify ? m.verifyCodeButton : m.signInWithCodeButton}
+          </button>
+          {resendOTPButton(() => (isVerify ? client.requestEmailVerificationOTP(email) : client.requestOTP(email)))}
+          {back}
+        </fieldset>
+      </form>
+    );
+  } else if (view === "reset-otp") {
+    header = {
+      title: m.otpResetTitle,
+      subtitle: renderRichMessage(m.otpResetSubtitle, { length: otpLength, email: emailStrong }),
+      icon: <Badge icon="mail" />,
+    };
+    body = (
+      <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
+        <fieldset disabled={busy}>
+          {otpField}
+          {passwordField(m.newPassword)}
+          {alert}
+          <button type="submit" className="pbauth-button pbauth-button--primary">
+            {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
+            {m.savePasswordButton}
+          </button>
+          {resendOTPButton(() => client.requestPasswordResetOTP(email))}
+          {back}
+        </fieldset>
+      </form>
+    );
+  } else if (view === "forgot" || view === "reset") {
+    const forgot = view === "forgot";
+    header = forgot
+      ? {
+          title: m.forgotPasswordTitle,
+          subtitle: resetMode === "link" ? m.forgotPasswordLinkSubtitle : m.forgotPasswordSubtitle,
+        }
+      : { title: m.resetPasswordTitle, subtitle: m.resetPasswordSubtitle };
+    body = (
+      <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
+        <fieldset disabled={busy}>
+          {forgot ? emailField : passwordField(m.newPassword)}
+          {alert}
+          <button type="submit" className="pbauth-button pbauth-button--primary">
+            {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
+            {forgot ? (resetMode === "link" ? m.sendResetLinkButton : m.sendResetCodeButton) : m.savePasswordButton}
           </button>
           {forgot ? back : null}
         </fieldset>
       </form>
     );
+  } else if (view === "otp-request") {
+    header = { title: m.otpSignInTitle, subtitle: m.otpSignInSubtitle };
+    body = (
+      <>
+        {!emailOn ? socialBlock : null}
+        {!emailOn && socialBlock ? (
+          <div className="pbauth-divider" role="separator">
+            {m.or}
+          </div>
+        ) : null}
+        <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
+          <fieldset disabled={busy}>
+            {emailField}
+            {alert}
+            <button type="submit" className="pbauth-button pbauth-button--primary">
+              {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
+              {m.sendSignInCodeButton}
+            </button>
+            {emailOn ? (
+              <button type="button" className="pbauth-button pbauth-button--secondary" onClick={() => move("sign-in")}>
+                {m.signInWithPasswordLink}
+              </button>
+            ) : null}
+          </fieldset>
+        </form>
+      </>
+    );
   } else {
     const signup = view === "sign-up";
-    header = { title: signup ? "Create your account" : title, subtitle: signup ? undefined : description };
+    header = { title: signup ? m.signUpTitle : (title ?? m.signInTitle), subtitle: signup ? undefined : description };
     body =
       load.kind === "failed" && !methods ? (
         <>
           <p className="pbauth-alert pbauth-alert--error" role="alert">
-            Sign-in options didn’t load. {load.message}
+            {formatMessage(m.failedLoadMethods, { error: errorMessage(load.error, m, effectiveMinPasswordLength) })}
           </p>
           <button
             type="button"
             className="pbauth-button pbauth-button--secondary"
             onClick={() => setAttempt((n) => n + 1)}
           >
-            Try again
+            {m.tryAgain}
           </button>
         </>
       ) : finishing ? (
         <p className="pbauth-note pbauth-note--center" role="status">
-          <span className="pbauth-spinner" aria-hidden="true" /> Signing you in…
+          <span className="pbauth-spinner" aria-hidden="true" /> {m.signingInStatus}
         </p>
       ) : !resolved ? (
         <p className="pbauth-note pbauth-note--center" role="status">
-          Loading sign-in options…
+          {m.loadingOptionsStatus}
         </p>
-      ) : !social.length && !emailOn ? (
-        <p className="pbauth-note pbauth-note--center">
-          No sign-in methods are set up yet.
-        </p>
+      ) : !social.length && !emailOn && !otpLoginOn ? (
+        <p className="pbauth-note pbauth-note--center">{m.noMethodsConfigured}</p>
       ) : collapsed && !others ? (
         <>
           {rememberedButton}
           {alert}
           <p className="pbauth-remembered-switch">
             <button type="button" className="pbauth-link" onClick={() => setOthers(true)}>
-              Sign in with another account
+              {m.signInWithAnotherAccount}
             </button>
           </p>
         </>
@@ -446,13 +696,13 @@ export function AuthCard({
           {collapsed ? null : rememberedButton}
           {rememberedButton && !collapsed ? (
             <div className="pbauth-divider" role="separator">
-              or
+              {m.or}
             </div>
           ) : null}
           {socialBlock}
           {socialBlock && emailOn ? (
             <div className="pbauth-divider" role="separator">
-              or
+              {m.or}
             </div>
           ) : null}
           {emailOn ? (
@@ -462,7 +712,7 @@ export function AuthCard({
                 {signup ? (
                   <div className="pbauth-field">
                     <label className="pbauth-label" htmlFor={`${id}-name`}>
-                      Name <span className="pbauth-label__hint">(optional)</span>
+                      {m.name} <span className="pbauth-label__hint">{m.optional}</span>
                     </label>
                     <input
                       id={`${id}-name`}
@@ -475,35 +725,42 @@ export function AuthCard({
                   </div>
                 ) : null}
                 {passwordField(
-                  "Password",
+                  m.password,
                   !signup && resolved.password_reset ? (
                     <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("forgot")}>
-                      Forgot password?
+                      {m.forgotPasswordLink}
                     </button>
                   ) : undefined,
                 )}
                 {alert}
                 <button type="submit" className="pbauth-button pbauth-button--primary">
                   {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-                  {signup ? "Create account" : "Sign in"}
+                  {signup ? m.createAccountButton : m.signInButton}
                 </button>
               </fieldset>
             </form>
           ) : (
             alert
           )}
+          {!signup && emailOn && otpLoginOn ? (
+            <p className="pbauth-switch">
+              <button type="button" className="pbauth-link" onClick={() => move("otp-request")}>
+                {m.useOneTimeCodeLink}
+              </button>
+            </p>
+          ) : null}
           {collapsed ? (
             <p className="pbauth-remembered-switch">
               <button type="button" className="pbauth-link" onClick={() => setOthers(false)}>
-                Use saved account
+                {m.useSavedAccount}
               </button>
             </p>
           ) : null}
           {emailOn && resolved.signup ? (
             <p className="pbauth-switch">
-              {signup ? "Already have an account? " : "Don’t have an account? "}
+              {signup ? `${m.alreadyHaveAccount} ` : `${m.dontHaveAccount} `}
               <button type="button" className="pbauth-link" onClick={() => move(signup ? "sign-in" : "sign-up")}>
-                {signup ? "Sign in" : "Create account"}
+                {signup ? m.signInButton : m.createAccountButton}
               </button>
             </p>
           ) : null}
@@ -516,6 +773,7 @@ export function AuthCard({
       className="pbauth pbauth-card"
       data-pbauth-theme={theme}
       data-phase={view}
+      dir={resolvedDir}
       aria-labelledby={`${id}-title`}
     >
       <header className="pbauth-card__header">
@@ -532,6 +790,63 @@ export function AuthCard({
   );
 }
 
+function OTPCodeField({
+  id,
+  label,
+  placeholder,
+  help,
+  length,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  placeholder: string;
+  help: string;
+  length: number;
+  value: string;
+  onChange: (value: string) => void;
+}): ReactNode {
+  const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = event.clipboardData.getData("text");
+    const cleaned = sanitizeDigits(pasted, length);
+    if (cleaned) {
+      event.preventDefault();
+      onChange(cleaned);
+    }
+  };
+  return (
+    <div className="pbauth-field">
+      <div className="pbauth-field__row">
+        <label className="pbauth-label" htmlFor={id}>
+          {label}
+        </label>
+      </div>
+      <input
+        id={id}
+        className="pbauth-input pbauth-input--otp"
+        name="one-time-code"
+        type="text"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]*"
+        dir="ltr"
+        minLength={length}
+        maxLength={length}
+        placeholder={placeholder.slice(0, length)}
+        required
+        value={value}
+        aria-describedby={`${id}-help`}
+        onChange={(event) => onChange(sanitizeDigits(event.target.value, length))}
+        onPaste={handlePaste}
+      />
+      <p className="pbauth-field__help" id={`${id}-help`}>
+        {help}
+      </p>
+    </div>
+  );
+}
+
 function PasswordField({
   id,
   label,
@@ -541,6 +856,8 @@ function PasswordField({
   minLength,
   help,
   trailing,
+  showLabel,
+  hideLabel,
 }: {
   id: string;
   label: string;
@@ -550,6 +867,8 @@ function PasswordField({
   minLength?: number;
   help?: string;
   trailing?: ReactNode;
+  showLabel: string;
+  hideLabel: string;
 }): ReactNode {
   const [visible, setVisible] = useState(false);
   return (
@@ -576,7 +895,7 @@ function PasswordField({
         <button
           type="button"
           className="pbauth-password__toggle"
-          aria-label={visible ? "Hide password" : "Show password"}
+          aria-label={visible ? hideLabel : showLabel}
           aria-pressed={visible}
           onClick={() => setVisible(!visible)}
         >

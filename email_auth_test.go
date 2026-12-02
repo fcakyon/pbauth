@@ -207,9 +207,16 @@ func TestEmailAuthEnvAndSMTPFromEnv(t *testing.T) {
 	t.Setenv("PBAUTH_DISABLE_PASSWORD_RESET", "false")
 	t.Setenv("PBAUTH_ALLOW_EMAIL_CHANGE", "true")
 	t.Setenv("PBAUTH_MIN_PASSWORD_LENGTH", "12")
+	t.Setenv("PBAUTH_VERIFICATION_MODE", "link")
+	t.Setenv("PBAUTH_PASSWORD_RESET_MODE", "otp")
+	t.Setenv("PBAUTH_OTP_LOGIN", "true")
+	t.Setenv("PBAUTH_OTP_LENGTH", "8")
+	t.Setenv("PBAUTH_OTP_DURATION_SECONDS", "420")
 
 	ea := pbauth.EmailAuthFromEnv()
-	if !ea.Enabled || !ea.AllowSignup || ea.DisableEmailVerification || ea.DisablePasswordReset || !ea.AllowEmailChange || ea.MinPasswordLength != 12 {
+	if !ea.Enabled || !ea.AllowSignup || ea.DisableEmailVerification || ea.DisablePasswordReset || !ea.AllowEmailChange ||
+		ea.MinPasswordLength != 12 || ea.VerificationMode != "link" || ea.PasswordResetMode != "otp" ||
+		!ea.EnablePasswordlessOTP || ea.OTPLength != 8 || ea.OTPDuration != 420*time.Second {
 		t.Fatalf("unexpected EmailAuthFromEnv: %+v", ea)
 	}
 
@@ -244,6 +251,7 @@ func TestEmailAuthEnvAndSMTPFromEnv(t *testing.T) {
 		"*:authWithPassword":     {10, 60},
 		"*:requestVerification":  {5, 60},
 		"*:requestPasswordReset": {5, 60},
+		"*:requestOTP":           {5, 60},
 	}
 	for label, want := range expected {
 		rule, ok := s.RateLimits.FindRateLimitRule([]string{label})

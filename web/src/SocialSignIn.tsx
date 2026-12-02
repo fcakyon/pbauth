@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatMessage, usePBAuthLocale, type PBAuthLocaleProps } from "./i18n";
 import { ProviderLogo } from "./ProviderLogo";
 import { PROVIDER_META } from "./providers";
 import type { ProviderId, Theme } from "./types";
@@ -16,7 +17,10 @@ export function SocialSignIn({
   theme,
   pending = null,
   disabled = false,
-  label = "Sign in with",
+  label,
+  locale,
+  dir,
+  messages,
 }: {
   providers: readonly ProviderId[];
   onSelect: (provider: ProviderId) => void;
@@ -27,15 +31,17 @@ export function SocialSignIn({
   /** disabled turns off every button, or only the listed providers. */
   disabled?: boolean | readonly ProviderId[];
   label?: string;
-}): ReactNode {
+} & PBAuthLocaleProps): ReactNode {
+  const { dir: resolvedDir, messages: m } = usePBAuthLocale({ locale, dir, messages });
   if (!providers.length) return null;
   // A lone provider always gets its full name, since a single icon tile would read as decoration.
   const mode = providers.length === 1 ? "labels" : layout;
+  const groupLabel = label ?? m.signInWithGroupLabel;
   return (
-    <div className={`pbauth pbauth-social pbauth-social--${mode}`} data-pbauth-theme={theme}>
-      <div className="pbauth-social__grid" role="group" aria-label={label} data-count={providers.length}>
+    <div className={`pbauth pbauth-social pbauth-social--${mode}`} data-pbauth-theme={theme} dir={resolvedDir}>
+      <div className="pbauth-social__grid" role="group" aria-label={groupLabel} data-count={providers.length}>
         {providers.map((id) => {
-          const name = `Continue with ${PROVIDER_META[id].label}`;
+          const name = formatMessage(m.continueWithProvider, { provider: PROVIDER_META[id].label });
           const off = !!pending || disabled === true || (Array.isArray(disabled) && disabled.includes(id));
           return (
             <button

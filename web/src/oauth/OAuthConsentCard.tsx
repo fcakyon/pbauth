@@ -1,6 +1,15 @@
 import type { RecordModel } from "pocketbase";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { AuthCard, type AuthCardProps } from "../AuthCard";
+import {
+  formatMessage,
+  renderRichMessage,
+  usePBAuthLocale,
+  type PBAuthLocaleInput,
+  type PBAuthMessages,
+  type PBOAuthMessages,
+  type TextDirection,
+} from "../i18n";
 import type { Theme } from "../types";
 import { PBOAuthError } from "./client";
 import type { AuthorizeRequestInfo, ConsentDecision, PBOAuthClient } from "./types";
@@ -27,6 +36,9 @@ export type OAuthConsentCardProps = {
   renderSignIn?: (context: OAuthConsentSignInContext) => ReactNode;
   /** onRedirect overrides `window.location.assign` after Allow or Cancel succeeds. */
   onRedirect?: (url: string) => void;
+  locale?: PBAuthLocaleInput;
+  dir?: TextDirection;
+  messages?: Partial<PBOAuthMessages & PBAuthMessages>;
 };
 
 type RequestLoad =
@@ -58,8 +70,17 @@ export function OAuthConsentCard({
   authCardProps,
   renderSignIn,
   onRedirect,
+  locale,
+  dir,
+  messages,
 }: OAuthConsentCardProps): ReactNode {
   const id = useId();
+  const { dir: resolvedDir, oauth: o } = usePBAuthLocale({
+    locale,
+    dir,
+    messages: messages as Partial<PBAuthMessages> | undefined,
+    oauth: messages as Partial<PBOAuthMessages> | undefined,
+  });
   const effectiveQuery = query ?? currentQuery();
   const [load, setLoad] = useState<RequestLoad>({ kind: "loading" });
   const [user, setUser] = useState<RecordModel | null>(() => client.currentUser());
@@ -81,30 +102,31 @@ export function OAuthConsentCard({
       },
       (error) => {
         if (controller.signal.aborted) return;
-        const message = error instanceof Error ? error.message : "Could not verify this connection request.";
+        const message = error instanceof Error && error.message ? error.message : o.couldNotVerifyError;
         const backRaw = error instanceof PBOAuthError ? error.back : undefined;
         setLoad({ kind: "error", message, backUrl: safeHttpUrl(backRaw) });
       },
     );
     return () => controller.abort();
-  }, [client, effectiveQuery]);
+  }, [client, effectiveQuery, o.couldNotVerifyError]);
 
   if (load.kind === "loading") {
     return (
       <section
         className="pbauth pbauth-card pbauth-oauth-consent"
         data-pbauth-theme={theme}
+        dir={resolvedDir}
         aria-labelledby={`${id}-title`}
       >
         <header className="pbauth-card__header">
           {brand ? <div className="pbauth-card__brand">{brand}</div> : null}
           <h2 id={`${id}-title`} className="pbauth-card__title">
-            Connect an app
+            {o.connectAnAppTitle}
           </h2>
         </header>
         <div className="pbauth-card__body">
           <p className="pbauth-note pbauth-note--center" role="status">
-            <span className="pbauth-spinner" aria-hidden="true" /> Checking connection request…
+            <span className="pbauth-spinner" aria-hidden="true" /> {o.checkingConnectionStatus}
           </p>
         </div>
       </section>
@@ -116,12 +138,13 @@ export function OAuthConsentCard({
       <section
         className="pbauth pbauth-card pbauth-oauth-consent"
         data-pbauth-theme={theme}
+        dir={resolvedDir}
         aria-labelledby={`${id}-title`}
       >
         <header className="pbauth-card__header">
           {brand ? <div className="pbauth-card__brand">{brand}</div> : null}
           <h2 id={`${id}-title`} className="pbauth-card__title">
-            Connect an app
+            {o.connectAnAppTitle}
           </h2>
         </header>
         <div className="pbauth-card__body">
@@ -130,7 +153,7 @@ export function OAuthConsentCard({
           </p>
           {load.backUrl ? (
             <a className="pbauth-button pbauth-button--primary" href={load.backUrl.href}>
-              Back to {load.backUrl.hostname}
+              {formatMessage(o.backToHost, { host: load.backUrl.hostname })}
             </a>
           ) : null}
         </div>
@@ -151,16 +174,23 @@ export function OAuthConsentCard({
         },
       });
     }
+    const mergedAuthMessages =
+      messages || authCardProps?.messages
+        ? { ...(messages as Partial<PBAuthMessages> | undefined), ...authCardProps?.messages }
+        : undefined;
     return (
       <AuthCard
         {...authCardProps}
         client={client.pbAuth}
         theme={theme}
+        locale={authCardProps?.locale ?? locale}
+        dir={authCardProps?.dir ?? dir}
+        messages={mergedAuthMessages}
         brand={brand ?? authCardProps?.brand}
-        title={authCardProps?.title ?? `Sign in to connect ${resolved.label}`}
+        title={authCardProps?.title ?? formatMessage(o.signInToConnectClient, { client: resolved.label })}
         description={
           authCardProps?.description ??
-          (appName ? `Sign in to ${appName} to review permissions.` : "Sign in to review and approve this connection.")
+          (appName ? formatMessage(o.signInToAppDescription, { appName }) : o.signInDefaultDescription)
         }
         returnTo={authCardProps?.returnTo ?? defaultReturnTo()}
         onAuthenticated={(record) => {
@@ -177,7 +207,7 @@ export function OAuthConsentCard({
   const navigateTo = (target: string) => {
     const safe = safeHttpUrl(target);
     if (!safe) {
-      setSubmitError("This application returned an unsafe redirect address. Start again from the app.");
+      setSubmitError(o.unsafeRedirectError);
       return;
     }
     if (onRedirect) onRedirect(safe.href);
@@ -209,27 +239,32 @@ export function OAuthConsentCard({
           setUser(client.currentUser());
         }
       }
-      setSubmitError(error instanceof Error ? error.message : "Could not complete connection.");
+      setSubmitError(error instanceof Error && error.message ? error.message : o.couldNotCompleteError);
     } finally {
       setBusyDecision(null);
     }
   };
 
+  const targetHost = info.redirect_host || info.redirect_uri;
+
   return (
     <section
       className="pbauth pbauth-card pbauth-oauth-consent"
       data-pbauth-theme={theme}
+      dir={resolvedDir}
       aria-labelledby={`${id}-title`}
     >
       <header className="pbauth-card__header pbauth-oauth-consent__header">
         {brand ? <div className="pbauth-card__brand">{brand}</div> : null}
         <h2 id={`${id}-title`} className="pbauth-card__title">
-          Connect <span translate="no">{resolved.label}</span>
+          {renderRichMessage(o.connectClientTitle, {
+            client: <span translate="no">{resolved.label}</span>,
+          })}
         </h2>
         <div className="pbauth-oauth-client-meta">
           {resolved.verified ? (
             <span className="pbauth-badge pbauth-badge--verified" translate="no">
-              Verified · {resolved.host}
+              {formatMessage(o.verifiedHostBadge, { host: resolved.host })}
             </span>
           ) : resolved.host ? (
             <span className="pbauth-badge" translate="no">
@@ -238,10 +273,9 @@ export function OAuthConsentCard({
           ) : null}
         </div>
         <p className="pbauth-card__subtitle">
-          Returns to{" "}
-          <strong translate="no">
-            {info.redirect_host || info.redirect_uri}
-            {info.local_redirect ? " on this device" : ""}
+          {o.returnsToPrefix}{" "}
+          <strong translate="no" dir="ltr">
+            {info.local_redirect ? formatMessage(o.onThisDeviceSuffix, { host: targetHost }) : targetHost}
           </strong>
         </p>
       </header>
@@ -249,7 +283,7 @@ export function OAuthConsentCard({
       <div className="pbauth-card__body">
         <div className="pbauth-oauth-section">
           <h3 className="pbauth-linked__heading" id={`${id}-scopes`}>
-            Requested permissions
+            {o.requestedPermissionsHeading}
           </h3>
           <ul className="pbauth-list pbauth-oauth-scopes" aria-labelledby={`${id}-scopes`}>
             {info.scopes.map((scopeName) => {
@@ -268,7 +302,7 @@ export function OAuthConsentCard({
                     <span className="pbauth-list__name">{title}</span>
                     {desc ? <span className="pbauth-list__detail pbauth-oauth-scope__desc">{desc}</span> : null}
                   </span>
-                  <code className="pbauth-badge pbauth-oauth-scope__code" translate="no">
+                  <code className="pbauth-badge pbauth-oauth-scope__code" translate="no" dir="ltr">
                     {scopeName}
                   </code>
                 </li>
@@ -279,8 +313,8 @@ export function OAuthConsentCard({
 
         <div className="pbauth-oauth-account">
           <div className="pbauth-oauth-account__info">
-            <span className="pbauth-note">Signed in as</span>
-            <strong className="pbauth-oauth-account__email" translate="no">
+            <span className="pbauth-note">{o.signedInAs}</span>
+            <strong className="pbauth-oauth-account__email" translate="no" dir="ltr">
               {accountLabel}
             </strong>
           </div>
@@ -293,7 +327,7 @@ export function OAuthConsentCard({
               setUser(null);
             }}
           >
-            Switch account
+            {o.switchAccount}
           </button>
         </div>
 
@@ -312,7 +346,7 @@ export function OAuthConsentCard({
             onClick={() => void handleDecision("deny")}
           >
             {busyDecision === "deny" ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-            Cancel
+            {o.cancelButton}
           </button>
           <button
             type="button"
@@ -322,27 +356,27 @@ export function OAuthConsentCard({
             onClick={() => void handleDecision("approve")}
           >
             {busyDecision === "approve" ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-            Allow
+            {o.allowButton}
           </button>
         </div>
 
         <details className="pbauth-oauth-details">
-          <summary>Technical details</summary>
-          <dl className="pbauth-oauth-tech" translate="no">
+          <summary>{o.technicalDetailsSummary}</summary>
+          <dl className="pbauth-oauth-tech" translate="no" dir="ltr">
             <div>
-              <dt>Client ID</dt>
+              <dt>{o.clientIdLabel}</dt>
               <dd>{info.client_id}</dd>
             </div>
             <div>
-              <dt>Redirect URI</dt>
+              <dt>{o.redirectUriLabel}</dt>
               <dd>{info.redirect_uri}</dd>
             </div>
             <div>
-              <dt>Resource</dt>
+              <dt>{o.resourceLabel}</dt>
               <dd>{info.resource}</dd>
             </div>
             <div>
-              <dt>Scopes</dt>
+              <dt>{o.scopesLabel}</dt>
               <dd>{info.scopes.join(" ")}</dd>
             </div>
           </dl>

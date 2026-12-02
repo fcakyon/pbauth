@@ -20,8 +20,8 @@ Stock PocketBase links a social login to any user with the same email. That open
 The signed-in user starts a normal provider sign-in in connect mode. Instead of switching sessions, pbauth returns a short-lived proof that the user owns the new account:
 
 1. `<LinkedAccounts />` sends the user to `/api/auth/oauth/{provider}/start?mode=connect`.
-2. After the provider, the exchange returns `{ proof, owner, email, provider }` and keeps the current session. The proof is a 5-minute JWT signed with the user's token key.
-3. The client posts `{ proof }` to `/api/auth/accounts/connect`. pbauth checks the proof and `MaxPerProvider`, saves the link with its email and returns the updated account list.
+2. After the provider, the exchange returns `{ proof, owner, email, provider }` (plus any non-reserved fields returned by `Config.OnAccountProof`) and keeps the current session. The proof is a 5-minute JWT signed with the user's token key.
+3. The client posts `{ proof }` (and optional `extra` JSON) to `/api/auth/accounts/connect`. pbauth checks the proof and `MaxPerProvider`, saves the link with its email, runs `Config.OnAccountConnect` inside the same transaction, and returns the updated account list.
 
 ## When the account belongs to someone else
 

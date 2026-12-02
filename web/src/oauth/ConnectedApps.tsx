@@ -1,4 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  formatMessage,
+  usePBAuthLocale,
+  type PBAuthLocaleInput,
+  type PBAuthMessages,
+  type PBOAuthMessages,
+  type TextDirection,
+} from "../i18n";
 import type { Theme } from "../types";
 import { PBOAuthError } from "./client";
 import type { OAuthGrant, PBOAuthClient } from "./types";
@@ -13,15 +21,18 @@ export type ConnectedAppsProps = {
   hideWhenEmpty?: boolean;
   onGrantsLoaded?: (grants: OAuthGrant[]) => void;
   onRevoke?: (id: string) => void;
+  locale?: PBAuthLocaleInput;
+  dir?: TextDirection;
+  messages?: Partial<PBOAuthMessages & PBAuthMessages>;
 };
 
 type LoadState = { kind: "loading" } | { kind: "ready"; grants: OAuthGrant[] } | { kind: "failed"; message: string };
 type StatusMessage = { kind: "error" | "success"; text: string } | null;
 
-function formatDate(raw?: string): string {
+function formatDate(raw: string | undefined, localeCode: string): string {
   if (!raw) return "";
   const d = new Date(raw);
-  return Number.isNaN(d.getTime()) ? raw : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? raw : d.toLocaleDateString(localeCode || undefined);
 }
 
 /**
@@ -31,14 +42,28 @@ function formatDate(raw?: string): string {
 export function ConnectedApps({
   client,
   theme = "auto",
-  title = "Connected apps",
-  description = "Apps and AI assistants authorized to access your account.",
+  title,
+  description,
   scopeLabels,
   hideWhenEmpty = false,
   onGrantsLoaded,
   onRevoke,
+  locale,
+  dir,
+  messages,
 }: ConnectedAppsProps): ReactNode {
   const id = useId();
+  const {
+    code,
+    dir: resolvedDir,
+    messages: m,
+    oauth: o,
+  } = usePBAuthLocale({
+    locale,
+    dir,
+    messages: messages as Partial<PBAuthMessages> | undefined,
+    oauth: messages as Partial<PBOAuthMessages> | undefined,
+  });
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<LoadState>({ kind: "loading" });
   const [revokingId, setRevokingId] = useState("");
@@ -61,12 +86,12 @@ export function ConnectedApps({
         if (controller.signal.aborted) return;
         setLoad({
           kind: "failed",
-          message: error instanceof Error ? error.message : "Could not load connected apps.",
+          message: error instanceof Error && error.message ? error.message : o.failedLoadConnectedApps,
         });
       },
     );
     return () => controller.abort();
-  }, [client, attempt]);
+  }, [client, attempt, o.failedLoadConnectedApps]);
 
   const handleRevoke = async (grant: OAuthGrant, label: string) => {
     setRevokingId(grant.id);
@@ -77,7 +102,10 @@ export function ConnectedApps({
       if (!(error instanceof PBOAuthError && error.status === 404)) {
         setMessage({
           kind: "error",
-          text: error instanceof Error ? error.message : `Could not revoke ${label}.`,
+          text:
+            error instanceof Error && error.message
+              ? error.message
+              : formatMessage(o.revokeFailedError, { client: label }),
         });
         setRevokingId("");
         return;
@@ -86,7 +114,7 @@ export function ConnectedApps({
     setLoad((current) =>
       current.kind === "ready" ? { kind: "ready", grants: current.grants.filter((g) => g.id !== grant.id) } : current,
     );
-    setMessage({ kind: "success", text: `Revoked access for ${label}.` });
+    setMessage({ kind: "success", text: formatMessage(o.revokedAccessStatus, { client: label }) });
     setRevokingId("");
     onRevoke?.(grant.id);
     listHeadingRef.current?.focus();
@@ -96,7 +124,7 @@ export function ConnectedApps({
   if (load.kind === "loading") {
     body = (
       <p className="pbauth-note pbauth-note--center" role="status">
-        Loading connected apps…
+        {o.loadingConnectedAppsStatus}
       </p>
     );
   } else if (load.kind === "failed") {
@@ -110,7 +138,7 @@ export function ConnectedApps({
           className="pbauth-button pbauth-button--secondary"
           onClick={() => setAttempt((n) => n + 1)}
         >
-          Try again
+          {m.tryAgain}
         </button>
       </>
     );
@@ -118,7 +146,7 @@ export function ConnectedApps({
     if (hideWhenEmpty && !message) {
       return null;
     }
-    body = <p className="pbauth-note">No apps connected yet.</p>;
+    body = <p className="pbauth-note">{o.noAppsConnectedYet}</p>;
   } else {
     body = (
       <ul className="pbauth-list" aria-labelledby={`${id}-title`}>
@@ -126,8 +154,8 @@ export function ConnectedApps({
           const resolved = resolveVerifiedClient(grant);
           const busy = revokingId === grant.id;
           const dateText = grant.last_used_at
-            ? `Last used ${formatDate(grant.last_used_at)}`
-            : `Connected ${formatDate(grant.created)}`;
+            ? formatMessage(o.lastUsedDate, { date: formatDate(grant.last_used_at, code) })
+            : formatMessage(o.connectedDate, { date: formatDate(grant.created, code) });
           return (
             <li key={grant.id} className="pbauth-list__item pbauth-oauth-grant" data-grant={grant.id}>
               <span className="pbauth-list__text">
@@ -137,7 +165,7 @@ export function ConnectedApps({
                   </span>
                   {resolved.verified ? (
                     <span className="pbauth-badge pbauth-badge--verified" translate="no">
-                      Verified · {resolved.host}
+                      {formatMessage(o.verifiedHostBadge, { host: resolved.host })}
                     </span>
                   ) : resolved.host ? (
                     <span className="pbauth-badge" translate="no">
@@ -162,11 +190,11 @@ export function ConnectedApps({
                   className="pbauth-button pbauth-button--secondary pbauth-oauth-revoke"
                   disabled={!!revokingId}
                   aria-busy={busy || undefined}
-                  aria-label={`Revoke ${resolved.label}`}
+                  aria-label={formatMessage(o.revokeAria, { client: resolved.label })}
                   onClick={() => void handleRevoke(grant, resolved.label)}
                 >
                   {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-                  Revoke
+                  {o.revokeButton}
                 </button>
               </span>
             </li>
@@ -180,13 +208,20 @@ export function ConnectedApps({
     <section
       className="pbauth pbauth-card pbauth-linked pbauth-oauth-apps"
       data-pbauth-theme={theme}
+      dir={resolvedDir}
       aria-labelledby={`${id}-title`}
     >
       <header className="pbauth-card__header pbauth-linked__header">
         <h2 className="pbauth-card__title" id={`${id}-title`} ref={listHeadingRef} tabIndex={-1}>
-          {title}
+          {title ?? o.connectedAppsTitle}
         </h2>
-        {description ? <p className="pbauth-card__subtitle">{description}</p> : null}
+        {description !== undefined ? (
+          description ? (
+            <p className="pbauth-card__subtitle">{description}</p>
+          ) : null
+        ) : (
+          <p className="pbauth-card__subtitle">{o.connectedAppsDescription}</p>
+        )}
       </header>
       <div className="pbauth-card__body">
         {body}

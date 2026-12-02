@@ -16,6 +16,8 @@
 
 ![pbauth compared with PocketBase alone: same-tab sign-in instead of a popup, several accounts per provider instead of one, Hugging Face and ChatGPT sign-in, automatic Apple secret renewal, React sign-in and account screens, and 1-click sign-in with the last account](docs/assets/feature-matrix.svg)
 
+`v0.3.0` adds 6-digit email OTP verification and password reset by default (with optional passwordless OTP sign-in and `"link"` fallback mode), built-in UI and email localization (`en`, `tr`, `ar` RTL, `es`, `fr`, `de` plus custom overrides), and account lifecycle hooks (`OnBeforeOAuthCreate`, `OnAccountProof`, `OnAccountConnect`).
+
 ## PocketBase plugin
 
 ```bash

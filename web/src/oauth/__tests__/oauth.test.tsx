@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type PocketBase from "pocketbase";
 import { ClientResponseError, type RecordAuthResponse, type RecordModel } from "pocketbase";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PBAuthProvider } from "../../index";
+import { ar, tr } from "../../i18n/locales";
 import {
   ConnectedApps,
   createPBOAuthClient,
@@ -664,5 +666,52 @@ describe("MCPSetupCard", () => {
       />,
     );
     expect(screen.queryByRole("link", { name: "Backslash link" })).toBeNull();
+  });
+
+  it("localizes OAuthConsentCard, ConnectedApps, and MCPSetupCard with RTL support", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    const grants: OAuthGrant[] = [
+      {
+        id: "g1",
+        client_id: "https://claude.ai/oauth/client.json",
+        client_name: "Claude",
+        resource: "https://api.example.com/mcp",
+        scopes: ["notes:read"],
+        access_expires: "2026-12-31T00:00:00Z",
+        created: "2026-12-01T10:00:00Z",
+      },
+    ];
+    fake.send.mockImplementation(async (path: string) => {
+      if (path.startsWith("/oauth/request")) return SAMPLE_REQUEST;
+      if (path === "/oauth/grants") return { grants };
+      return {};
+    });
+    const oauthClient = createPBOAuthClient(fake.pb);
+
+    const { container, rerender } = render(
+      <PBAuthProvider locale={ar}>
+        <OAuthConsentCard client={oauthClient} query="?client_id=x" />
+        <ConnectedApps client={oauthClient} />
+        <MCPSetupCard mcpUrl="https://notes.example.com/mcp" serverName="Notes" />
+      </PBAuthProvider>,
+    );
+
+    expect(await screen.findByRole("button", { name: ar.oauth!.allowButton })).toBeTruthy();
+    const sections = container.querySelectorAll("section[dir='rtl']");
+    expect(sections).toHaveLength(3);
+    expect(screen.getByRole("heading", { name: ar.oauth!.connectedAppsTitle })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: ar.oauth!.mcpSetupTitle })).toBeTruthy();
+
+    // RTL tab navigation flips ArrowLeft / ArrowRight
+    const tabs = screen.getAllByRole("tab");
+    fireEvent.keyDown(tabs[0], { key: "ArrowLeft" });
+    expect(screen.getByRole("link", { name: ar.oauth!.openChatGPTPluginsButton })).toBeTruthy();
+
+    rerender(
+      <PBAuthProvider locale={tr}>
+        <OAuthConsentCard client={oauthClient} query="?client_id=x" messages={{ allowButton: "Onayla" }} />
+      </PBAuthProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Onayla" })).toBeTruthy();
   });
 });

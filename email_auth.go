@@ -3,20 +3,35 @@ package pbauth
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"net/mail"
 	"net/url"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 )
 
-const defaultMinPasswordLength = 8
+const (
+	defaultMinPasswordLength = 8
+
+	// EmailModeOTP verifies emails and resets passwords with short numeric codes.
+	EmailModeOTP = "otp"
+	// EmailModeLink uses PocketBase's built-in email confirmation and reset links.
+	EmailModeLink = "link"
+
+	defaultOTPLength      = 6
+	minOTPLength          = 6
+	maxOTPLength          = 10
+	defaultOTPDuration    = 5 * time.Minute
+	defaultOTPMaxAttempts = 5
+)
 
 // EmailAuthConfig controls PocketBase email/password authentication, signup,
-// email verification, password reset, and email-change routes.
+// email verification, password reset, email OTP flows, and email-change rules.
 type EmailAuthConfig struct {
 	Enabled                  bool
 	AllowSignup              bool
@@ -24,6 +39,25 @@ type EmailAuthConfig struct {
 	DisablePasswordReset     bool
 	AllowEmailChange         bool
 	MinPasswordLength        int
+
+	// VerificationMode selects "otp" (default) or "link" for email verification.
+	VerificationMode string
+	// PasswordResetMode selects "otp" (default) or "link" for password resets.
+	PasswordResetMode string
+	// EnablePasswordlessOTP turns on PocketBase's passwordless email OTP sign-in.
+	EnablePasswordlessOTP bool
+	// OTPLength sets the numeric code length (default 6, clamped to 6..10).
+	OTPLength int
+	// OTPDuration sets how long verification/reset/login OTPs remain valid (default 5m).
+	OTPDuration time.Duration
+	// OTPMaxAttempts limits failed verification/reset code attempts per OTP before invalidating it (default 5).
+	OTPMaxAttempts int
+	// LocaleFromRequest optionally resolves a BCP-47 locale tag from the HTTP request;
+	// defaults to the primary subtag of Accept-Language, then "en".
+	LocaleFromRequest func(*http.Request) string
+	// RenderEmail optionally overrides default localized OTP email templates.
+	// Return ok=false to fall back to pbauth's built-in localized template.
+	RenderEmail func(EmailTemplateContext) (subject, html, text string, ok bool)
 }
 
 // MethodsInfo is the public authentication capability payload returned by
@@ -34,6 +68,11 @@ type MethodsInfo struct {
 	Signup            bool            `json:"signup"`
 	EmailVerification bool            `json:"email_verification"`
 	PasswordReset     bool            `json:"password_reset"`
+	VerificationMode  string          `json:"verification_mode"`
+	PasswordResetMode string          `json:"password_reset_mode"`
+	OTPLogin          bool            `json:"otp_login"`
+	OTPLength         int             `json:"otp_length"`
+	MinPasswordLength int             `json:"min_password_length"`
 	MaxPerProvider    map[string]int  `json:"max_per_provider,omitempty"`
 }
 
@@ -45,6 +84,18 @@ func EmailAuthFromEnv() EmailAuthConfig {
 			minLen = parsed
 		}
 	}
+	otpLen := 0
+	if raw := strings.TrimSpace(os.Getenv("PBAUTH_OTP_LENGTH")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			otpLen = parsed
+		}
+	}
+	var otpDur time.Duration
+	if raw := strings.TrimSpace(os.Getenv("PBAUTH_OTP_DURATION_SECONDS")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			otpDur = time.Duration(parsed) * time.Second
+		}
+	}
 	return EmailAuthConfig{
 		Enabled:                  parseEnvBool("PBAUTH_EMAIL_AUTH"),
 		AllowSignup:              parseEnvBool("PBAUTH_EMAIL_SIGNUP"),
@@ -52,7 +103,65 @@ func EmailAuthFromEnv() EmailAuthConfig {
 		DisablePasswordReset:     parseEnvBool("PBAUTH_DISABLE_PASSWORD_RESET"),
 		AllowEmailChange:         parseEnvBool("PBAUTH_ALLOW_EMAIL_CHANGE"),
 		MinPasswordLength:        minLen,
+		VerificationMode:         normalizeEmailMode(os.Getenv("PBAUTH_VERIFICATION_MODE")),
+		PasswordResetMode:        normalizeEmailMode(os.Getenv("PBAUTH_PASSWORD_RESET_MODE")),
+		EnablePasswordlessOTP:    parseEnvBool("PBAUTH_OTP_LOGIN"),
+		OTPLength:                otpLen,
+		OTPDuration:              otpDur,
 	}
+}
+
+func normalizeEmailMode(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), EmailModeLink) {
+		return EmailModeLink
+	}
+	return EmailModeOTP
+}
+
+func (c EmailAuthConfig) effectiveVerificationMode() string {
+	return normalizeEmailMode(c.VerificationMode)
+}
+
+func (c EmailAuthConfig) effectivePasswordResetMode() string {
+	return normalizeEmailMode(c.PasswordResetMode)
+}
+
+func (c EmailAuthConfig) effectiveOTPLength() int {
+	if c.OTPLength <= 0 || c.OTPLength < minOTPLength {
+		return defaultOTPLength
+	}
+	if c.OTPLength > maxOTPLength {
+		return maxOTPLength
+	}
+	return c.OTPLength
+}
+
+func (c EmailAuthConfig) effectiveOTPDuration() time.Duration {
+	if c.OTPDuration <= 0 {
+		return defaultOTPDuration
+	}
+	if c.OTPDuration > 24*time.Hour {
+		return 24 * time.Hour
+	}
+	return c.OTPDuration
+}
+
+func (c EmailAuthConfig) effectiveOTPDurationSeconds() int64 {
+	secs := int64(c.effectiveOTPDuration().Seconds())
+	if secs < 10 {
+		return 10
+	}
+	if secs > 86400 {
+		return 86400
+	}
+	return secs
+}
+
+func (c EmailAuthConfig) effectiveOTPMaxAttempts() int {
+	if c.OTPMaxAttempts <= 0 {
+		return defaultOTPMaxAttempts
+	}
+	return c.OTPMaxAttempts
 }
 
 func (c EmailAuthConfig) effectiveMinPasswordLength() int {
@@ -141,6 +250,7 @@ func upsertAuthRateLimitRules(existing []core.RateLimitRule) []core.RateLimitRul
 		{Label: "*:authWithPassword", MaxRequests: 10, Duration: 60},
 		{Label: "*:requestVerification", MaxRequests: 5, Duration: 60},
 		{Label: "*:requestPasswordReset", MaxRequests: 5, Duration: 60},
+		{Label: "*:requestOTP", MaxRequests: 5, Duration: 60},
 	}
 
 	replaceLabels := map[string]bool{
@@ -148,6 +258,7 @@ func upsertAuthRateLimitRules(existing []core.RateLimitRule) []core.RateLimitRul
 		"*:authWithPassword":     true,
 		"*:requestVerification":  true,
 		"*:requestPasswordReset": true,
+		"*:requestOTP":           true,
 	}
 
 	out := make([]core.RateLimitRule, 0, len(existing)+len(desired))
@@ -175,6 +286,11 @@ func PublicMethods(app core.App, cfg Config) MethodsInfo {
 		Signup:            cfg.EmailAuth.Enabled && cfg.EmailAuth.AllowSignup,
 		EmailVerification: cfg.EmailAuth.Enabled && !cfg.EmailAuth.DisableEmailVerification,
 		PasswordReset:     cfg.EmailAuth.Enabled && !cfg.EmailAuth.DisablePasswordReset,
+		VerificationMode:  cfg.EmailAuth.effectiveVerificationMode(),
+		PasswordResetMode: cfg.EmailAuth.effectivePasswordResetMode(),
+		OTPLogin:          cfg.EmailAuth.EnablePasswordlessOTP,
+		OTPLength:         cfg.EmailAuth.effectiveOTPLength(),
+		MinPasswordLength: cfg.EmailAuth.effectiveMinPasswordLength(),
 		MaxPerProvider:    normalizeMaxPerProvider(cfg.MaxPerProvider),
 	}
 }
@@ -274,4 +390,6 @@ func bindEmailAuthHooks(app core.App, cfg Config) {
 		}
 		return e.Next()
 	})
+
+	bindOTPHooks(app, cfg)
 }
