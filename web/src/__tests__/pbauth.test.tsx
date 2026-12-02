@@ -8,11 +8,16 @@ import {
   AuthCard,
   createPBAuthClient,
   DEFAULT_PROOF_HEADER,
+  formatMessage,
   LinkedAccounts,
+  PBAuthProvider,
   PROVIDER_IDS,
   ProviderLogo,
+  registerLocale,
+  resolveLocale,
   SocialSignIn,
 } from "../index";
+import { ar, de, en, es, fr, tr } from "../i18n/locales";
 import type { AccountsList, PBAuthClient, ProviderId, PublicMethods, RememberedLogin } from "../types";
 
 afterEach(() => {
@@ -38,8 +43,7 @@ const METHODS: PublicMethods = {
   password_reset: true,
 };
 
-const token = (claims: Record<string, unknown>) =>
-  `e30.${btoa(JSON.stringify(claims)).replace(/=+$/, "")}.sig`;
+const token = (claims: Record<string, unknown>) => `e30.${btoa(JSON.stringify(claims)).replace(/=+$/, "")}.sig`;
 
 function fakeClient(over: Partial<PBAuthClient> = {}): PBAuthClient {
   return {
@@ -52,6 +56,12 @@ function fakeClient(over: Partial<PBAuthClient> = {}): PBAuthClient {
     confirmEmailVerification: vi.fn(async () => true),
     requestPasswordReset: vi.fn(async () => true),
     confirmPasswordReset: vi.fn(async () => true),
+    requestEmailVerificationOTP: vi.fn(async () => ({ otpId: "otp-verify-1" })),
+    confirmEmailVerificationOTP: vi.fn(async () => AUTH),
+    requestPasswordResetOTP: vi.fn(async () => ({ otpId: "otp-reset-1" })),
+    confirmPasswordResetOTP: vi.fn(async () => AUTH),
+    requestOTP: vi.fn(async () => ({ otpId: "otp-login-1" })),
+    signInWithOTP: vi.fn(async () => AUTH),
     listConnectedAccounts: vi.fn(async () => ({ accounts: [], providers: {} })),
     proveSocialAccount: vi.fn(async (provider: ProviderId) => ({ proof: "p", owner: "", provider, email: "" })),
     connectSocialAccount: vi.fn(async () => AUTH),
@@ -69,7 +79,14 @@ const remembering = (profile: RememberedLogin) => fakeClient({ readRememberedLog
 function stubLocation(path = "/signin") {
   const url = new URL(path, "http://localhost:3000");
   const assign = vi.fn();
-  vi.stubGlobal("location", { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, hash: url.hash, assign });
+  vi.stubGlobal("location", {
+    href: url.href,
+    origin: url.origin,
+    pathname: url.pathname,
+    search: url.search,
+    hash: url.hash,
+    assign,
+  });
   const open = vi.fn();
   vi.stubGlobal("open", open);
   const visited = () => new URL(assign.mock.lastCall![0], url);
@@ -209,9 +226,9 @@ describe("AuthCard", () => {
     await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
   });
 
-  it("creates an account, then shows check your email with resend and back", async () => {
+  it("creates an account in link mode, then shows check your email with resend and back", async () => {
     const client = fakeClient();
-    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    render(<AuthCard client={client} methods={{ ...METHODS, verification_mode: "link" }} onAuthenticated={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(screen.getByRole("heading", { name: "Create your account" })).toBeTruthy();
     expect(screen.getAllByLabelText(/password/i).filter((el) => el.tagName === "INPUT")).toHaveLength(1);
@@ -220,7 +237,9 @@ describe("AuthCard", () => {
     type("Password", "long enough");
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     await screen.findByRole("heading", { name: "Check your email" });
-    expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "long enough", "Ada");
+    expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "long enough", "Ada", {
+      sendVerificationLink: true,
+    });
     expect(screen.getByText("ada@example.com")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Resend confirmation email" }));
     expect((await screen.findByRole("status")).textContent).toMatch(/another confirmation/);
@@ -266,9 +285,11 @@ describe("AuthCard", () => {
     expect(screen.getByRole("button", { name: "Back to sign in" })).toBeTruthy();
   });
 
-  it("sends a reset link and offers resend and back", async () => {
+  it("sends a reset link in link mode and offers resend and back", async () => {
     const client = fakeClient();
-    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    render(
+      <AuthCard client={client} methods={{ ...METHODS, password_reset_mode: "link" }} onAuthenticated={() => {}} />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
@@ -338,9 +359,9 @@ describe("AuthCard", () => {
       emailHint: "ada.lovelace@gmail.com",
       returnTo: "/app",
     });
-    expect(screen.getAllByRole("button", { name: /^Continue with/ }).every((b) => (b as HTMLButtonElement).disabled)).toBe(
-      true,
-    );
+    expect(
+      screen.getAllByRole("button", { name: /^Continue with/ }).every((b) => (b as HTMLButtonElement).disabled),
+    ).toBe(true);
   });
 
   it("collapses to the remembered sign-in and switches to the other options and back", () => {
@@ -364,7 +385,9 @@ describe("AuthCard", () => {
 
   it("hides a remembered provider the server turned off and honours rememberedStyle off", () => {
     const client = remembering({ email: "ada@gmail.com", provider: "google" });
-    render(<AuthCard client={client} methods={{ ...METHODS, providers: { github: true } }} onAuthenticated={() => {}} />);
+    render(
+      <AuthCard client={client} methods={{ ...METHODS, providers: { github: true } }} onAuthenticated={() => {}} />,
+    );
     expect(screen.queryByRole("button", { name: /as ada@gmail\.com/ })).toBeNull();
     cleanup();
     render(<AuthCard client={client} methods={METHODS} rememberedStyle="off" onAuthenticated={() => {}} />);
@@ -386,12 +409,15 @@ describe("AuthCard", () => {
 
   it("shows the message of a redirect that came back with an error", async () => {
     const client = fakeClient({
-      completeRedirect: vi.fn(async () => ({
-        kind: "error",
-        reason: "expired",
-        provider: "apple",
-        message: "Apple sign-in took too long and expired. Try again.",
-      }) as const),
+      completeRedirect: vi.fn(
+        async () =>
+          ({
+            kind: "error",
+            reason: "expired",
+            provider: "apple",
+            message: "Apple sign-in took too long and expired. Try again.",
+          }) as const,
+      ),
     });
     render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Apple sign-in took too long and expired. Try again.");
@@ -417,6 +443,220 @@ describe("AuthCard", () => {
     expect(screen.queryByRole("separator")).toBeNull();
     expect(screen.getAllByRole("button", { name: /^Continue with/ })).toHaveLength(6);
   });
+
+  it("verifies signup with a 6-digit OTP by default, handles paste and resend cooldown, and authenticates in place", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = fakeClient({
+      requestEmailVerificationOTP: vi
+        .fn()
+        .mockResolvedValueOnce({ otpId: "otp-v1" })
+        .mockResolvedValueOnce({ otpId: "otp-v2" }),
+    });
+    const onAuthenticated = vi.fn();
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={onAuthenticated} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    type("Email", "ada@example.com");
+    type("Password", "supersecret");
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    await screen.findByRole("heading", { name: "Enter verification code" });
+    expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "supersecret", undefined, {
+      sendVerificationLink: false,
+    });
+    expect(client.requestEmailVerificationOTP).toHaveBeenCalledWith("ada@example.com");
+
+    // Resend button starts in 30s cooldown, counts down, and enables resend
+    const waitBtn = screen.getByRole("button", { name: /Resend code \(30s\)/ });
+    expect((waitBtn as HTMLButtonElement).disabled).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    const resendBtn = screen.getByRole("button", { name: "Resend code" });
+    expect((resendBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(resendBtn);
+    await screen.findByText("We sent a new verification code.");
+    expect(client.requestEmailVerificationOTP).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+
+    // Paste formatted code strips non-digits
+    const otpInput = screen.getByLabelText("Verification code") as HTMLInputElement;
+    fireEvent.paste(otpInput, { clipboardData: { getData: () => "123-456" } });
+    expect(otpInput.value).toBe("123456");
+
+    fireEvent.click(screen.getByRole("button", { name: "Verify and continue" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(client.confirmEmailVerificationOTP).toHaveBeenCalledWith("otp-v2", "123456", "supersecret");
+  });
+
+  it("recovers an unverified 403 password sign-in into OTP verification when verification_mode is otp", async () => {
+    const client = fakeClient({
+      signInWithEmail: vi.fn(async () => {
+        throw new ClientResponseError({
+          status: 403,
+          response: { message: "The request doesn't satisfy the collection requirements to authenticate." },
+        });
+      }),
+    });
+    const onAuthenticated = vi.fn();
+    render(<AuthCard client={client} methods={METHODS} onAuthenticated={onAuthenticated} />);
+
+    type("Email", "unverified@example.com");
+    type("Password", "supersecret");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await screen.findByRole("heading", { name: "Enter verification code" });
+    expect(client.requestEmailVerificationOTP).toHaveBeenCalledWith("unverified@example.com");
+    type("Verification code", "654321");
+    fireEvent.click(screen.getByRole("button", { name: "Verify and continue" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(client.confirmEmailVerificationOTP).toHaveBeenCalledWith("otp-verify-1", "654321", "supersecret");
+  });
+
+  it("resets password with a 6-digit OTP by default and authenticates in place", async () => {
+    const client = fakeClient();
+    const onAuthenticated = vi.fn();
+    render(
+      <AuthCard client={client} methods={{ ...METHODS, min_password_length: 10 }} onAuthenticated={onAuthenticated} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset code" }));
+
+    await screen.findByRole("heading", { name: "Reset your password" });
+    expect(client.requestPasswordResetOTP).toHaveBeenCalledWith("ada@example.com");
+    expect(screen.getByText("At least 10 characters.")).toBeTruthy();
+
+    type("Verification code", "246810");
+    type("New password", "newpassword123");
+    fireEvent.click(screen.getByRole("button", { name: "Save password" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(client.confirmPasswordResetOTP).toHaveBeenCalledWith("otp-reset-1", "246810", "newpassword123");
+  });
+
+  it("supports optional passwordless OTP sign-in alongside password auth and standalone", async () => {
+    const client = fakeClient();
+    const onAuthenticated = vi.fn();
+    const { unmount } = render(
+      <AuthCard client={client} methods={{ ...METHODS, otp_login: true }} onAuthenticated={onAuthenticated} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with a one-time code" }));
+    await screen.findByRole("heading", { name: "Sign in with a code" });
+    type("Email", "otp@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send sign-in code" }));
+    await screen.findByRole("heading", { name: "Enter sign-in code" });
+    type("Verification code", "998877");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with code" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(client.requestOTP).toHaveBeenCalledWith("otp@example.com");
+    expect(client.signInWithOTP).toHaveBeenCalledWith("otp-login-1", "998877");
+    unmount();
+
+    // Standalone OTP-only mode when email_password is false and otp_login is true
+    render(
+      <AuthCard
+        client={fakeClient()}
+        methods={{ ...METHODS, providers: {}, email_password: false, otp_login: true }}
+        onAuthenticated={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Sign in with a code" })).toBeTruthy();
+  });
+
+  it("localizes AuthCard, SocialSignIn, LinkedAccounts, and maps PocketBase error codes across built-in and custom locales", async () => {
+    registerLocale(tr);
+    registerLocale(ar);
+    registerLocale({ code: "pt-BR", messages: { signInTitle: "Entrar" } });
+
+    expect(resolveLocale("tr-TR").code).toBe("tr");
+    expect(resolveLocale("xx-UNKNOWN").code).toBe("en");
+    expect(resolveLocale("pt-BR").messages.signInTitle).toBe("Entrar");
+    expect(resolveLocale("pt-BR").messages.createAccountButton).toBe(en.messages.createAccountButton);
+    expect(formatMessage("Hello {name}", { name: "Ada" })).toBe("Hello Ada");
+    expect(es.code).toBe("es");
+    expect(fr.code).toBe("fr");
+    expect(de.code).toBe("de");
+
+    // 1. Arabic RTL via PBAuthProvider + localized 429 & duplicate email errors
+    const dupClient = fakeClient({
+      signUpWithEmail: vi.fn(async () => {
+        throw new ClientResponseError({
+          status: 400,
+          response: { data: { email: { code: "validation_not_unique", message: "Value must be unique." } } },
+        });
+      }),
+      signInWithEmail: vi.fn(async () => {
+        throw new ClientResponseError({ status: 429, response: { message: "Too Many Requests." } });
+      }),
+      listConnectedAccounts: vi.fn(async () => ({
+        accounts: [{ id: "g1", provider: "google", email: "ada@gmail.com" }],
+        providers: { google: true, github: true },
+      })),
+    });
+
+    const { container, rerender } = render(
+      <PBAuthProvider locale="ar">
+        <AuthCard client={dupClient} methods={METHODS} onAuthenticated={() => {}} />
+        <LinkedAccounts client={dupClient} />
+      </PBAuthProvider>,
+    );
+
+    const card = container.querySelector(".pbauth-card")!;
+    expect(card.getAttribute("dir")).toBe("rtl");
+    expect(screen.getByRole("heading", { name: "تسجيل الدخول" })).toBeTruthy();
+    expect(
+      (await screen.findByRole("heading", { name: "حسابات تسجيل الدخول" })).closest("section")?.getAttribute("dir"),
+    ).toBe("rtl");
+
+    // Trigger 429 rate-limit localized error
+    type("البريد الإلكتروني", "ada@example.com");
+    type("كلمة المرور", "supersecret");
+    fireEvent.click(screen.getByRole("button", { name: "تسجيل الدخول" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(ar.messages.rateLimitedError);
+
+    // Unknown error message falls back cleanly to server message
+    (dupClient.signInWithEmail as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new ClientResponseError({ status: 400, response: { message: "Custom server maintenance note." } }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "تسجيل الدخول" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Custom server maintenance note.");
+
+    // Redirect error in LinkedAccounts is also localized under Arabic
+    (dupClient.completeRedirect as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      kind: "error",
+      reason: "cancelled",
+      provider: "github",
+      message: "GitHub sign-in was cancelled. Nothing changed.",
+    });
+    rerender(
+      <PBAuthProvider locale={ar}>
+        <LinkedAccounts client={dupClient} />
+      </PBAuthProvider>,
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      formatMessage(ar.messages.redirectCancelled, { provider: "GitHub" }),
+    );
+
+    // Switch to Turkish + partial message override via prop
+    rerender(
+      <PBAuthProvider locale="tr">
+        <AuthCard
+          client={dupClient}
+          methods={METHODS}
+          messages={{ signInTitle: "Özel Giriş" }}
+          onAuthenticated={() => {}}
+        />
+      </PBAuthProvider>,
+    );
+    expect(screen.getByRole("heading", { name: "Özel Giriş" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hesap oluştur" }));
+    type("E-posta", "ada@example.com");
+    type("Şifre", "supersecret");
+    fireEvent.click(screen.getByRole("button", { name: "Hesap oluştur" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(tr.messages.emailAlreadyExists);
+  });
 });
 
 describe("LinkedAccounts", () => {
@@ -434,7 +674,11 @@ describe("LinkedAccounts", () => {
   it("groups several Google accounts and offers connect per provider within limits", async () => {
     render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(LIST) })} />);
     const connected = await screen.findByRole("region", { name: "Connected" });
-    expect(within(connected).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    expect(
+      within(connected)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
       expect.stringContaining("ada@gmail.com"),
       expect.stringContaining("ada@work.com"),
       expect.stringContaining("ada@github.com"),
@@ -464,7 +708,9 @@ describe("LinkedAccounts", () => {
     fireEvent.click(ask);
     expect(screen.getByRole("button", { name: "Keep" })).toBe(document.activeElement);
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Unlink Google ada@work.com…" })).toBe(document.activeElement));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Unlink Google ada@work.com…" })).toBe(document.activeElement),
+    );
     expect(client.disconnectSocialAccount).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@work.com…" }));
     fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@work.com" }));
@@ -511,7 +757,10 @@ describe("LinkedAccounts", () => {
     expect(conflict.proof).toBe(proof);
     expect(conflict.accounts).toHaveLength(3);
     await conflict.confirmWith("google", "ada@gmail.com");
-    expect(client.proveSocialAccount).toHaveBeenCalledWith("google", { emailHint: "ada@gmail.com", mergeProof: "theirs" });
+    expect(client.proveSocialAccount).toHaveBeenCalledWith("google", {
+      emailHint: "ada@gmail.com",
+      mergeProof: "theirs",
+    });
     expect(client.connectSocialAccount).toHaveBeenCalledWith("theirs", { currentProof: "mine", merge: true });
   });
 
@@ -601,7 +850,10 @@ describe("createPBAuthClient", () => {
 
   it("explains a blocked popup and a cancelled sign-in", async () => {
     const { users, client } = fakePb();
-    vi.stubGlobal("open", vi.fn(() => null));
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => null),
+    );
     await expect(client.signInWithProvider("github")).rejects.toThrow(/Allow the sign-in popup/);
     stubPopup();
     users.authWithOAuth2.mockRejectedValueOnce(new ClientResponseError({ isAbort: true }));
@@ -610,7 +862,10 @@ describe("createPBAuthClient", () => {
 
   it("cancels when the popup closes before the code exchange, and never after it", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}")),
+    );
     const { pb, users, client } = fakePb();
     const { popup } = stubPopup();
     let finish: (value: RecordAuthResponse) => void = () => {};
@@ -651,7 +906,10 @@ describe("createPBAuthClient", () => {
     expect(users.authWithOAuth2).toHaveBeenLastCalledWith(
       expect.objectContaining({ provider: "oidc2", headers: { [DEFAULT_PROOF_HEADER]: "1" } }),
     );
-    users.authWithOAuth2.mockResolvedValueOnce({ ...AUTH, meta: { proof: "", owner: "", provider: "github", email: "" } });
+    users.authWithOAuth2.mockResolvedValueOnce({
+      ...AUTH,
+      meta: { proof: "", owner: "", provider: "github", email: "" },
+    });
     await expect(client.proveSocialAccount("github")).rejects.toThrow(/did not confirm/);
   });
 
@@ -699,7 +957,10 @@ describe("createPBAuthClient", () => {
     await client.signInWithProvider("github");
     expect(client.readRememberedLogin()).toEqual({ email: "ada@example.com", provider: "github" });
     await client.signInWithEmail("ada@example.com", "pw123456");
-    expect(JSON.parse(localStorage.getItem("pbauth.lastLogin")!)).toEqual({ email: "ada@example.com", provider: "email" });
+    expect(JSON.parse(localStorage.getItem("pbauth.lastLogin")!)).toEqual({
+      email: "ada@example.com",
+      provider: "email",
+    });
     client.saveRememberedLogin(null);
     expect(client.readRememberedLogin()).toBeNull();
   });
@@ -742,6 +1003,86 @@ describe("createPBAuthClient", () => {
     expect(users.confirmPasswordReset).toHaveBeenCalledWith("tok", "newpw123", "newpw123", expect.anything());
   });
 
+  it("supports AccountProof.meta, connectSocialAccount extra, providerScopes, and OTP client routes", async () => {
+    const { pb, users } = fakePb();
+    const usersAny = users as unknown as Record<string, unknown>;
+    usersAny.requestOTP = vi.fn(async () => ({ otpId: "pb-otp-1" }));
+    usersAny.authWithOTP = vi.fn(async () => AUTH);
+    users.authWithOAuth2.mockResolvedValueOnce({
+      ...AUTH,
+      meta: { proof: "pr-meta", owner: "", provider: "google", email: "ada@gmail.com", workspace: "acme" },
+    });
+    const popup = { closed: false, close: vi.fn(), location: { href: "" } };
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup),
+    );
+
+    const client = createPBAuthClient(pb as unknown as PocketBase, {
+      flow: "popup",
+      providerScopes: { google: ["openid", "email", "https://www.googleapis.com/auth/drive.readonly"] },
+    });
+
+    const proof = await client.proveSocialAccount("google");
+    expect(proof).toEqual({
+      proof: "pr-meta",
+      owner: "",
+      provider: "google",
+      email: "ada@gmail.com",
+      meta: { workspace: "acme" },
+    });
+    expect(users.authWithOAuth2).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        provider: "google",
+        scopes: ["openid", "email", "https://www.googleapis.com/auth/drive.readonly"],
+      }),
+    );
+
+    pb.send.mockResolvedValueOnce(AUTH);
+    await client.connectSocialAccount("pr-meta", { extra: { label: "Work" } });
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/accounts/connect", {
+      method: "POST",
+      body: { proof: "pr-meta", currentProof: "", merge: false, extra: { label: "Work" } },
+      requestKey: null,
+    });
+
+    pb.send.mockResolvedValueOnce({ otpId: "v-1" });
+    expect(await client.requestEmailVerificationOTP("ada@example.com")).toEqual({ otpId: "v-1" });
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/otp/verify/request", {
+      method: "POST",
+      body: { email: "ada@example.com" },
+      requestKey: null,
+    });
+
+    pb.send.mockResolvedValueOnce(AUTH);
+    await client.confirmEmailVerificationOTP("v-1", "123456", "pw");
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/otp/verify/confirm", {
+      method: "POST",
+      body: { otpId: "v-1", code: "123456", password: "pw" },
+      requestKey: null,
+    });
+
+    pb.send.mockResolvedValueOnce({ otpId: "r-1" });
+    expect(await client.requestPasswordResetOTP("ada@example.com")).toEqual({ otpId: "r-1" });
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/otp/reset/request", {
+      method: "POST",
+      body: { email: "ada@example.com" },
+      requestKey: null,
+    });
+
+    pb.send.mockResolvedValueOnce(AUTH);
+    await client.confirmPasswordResetOTP("r-1", "654321", "newpw123");
+    expect(pb.send).toHaveBeenLastCalledWith("/api/auth/otp/reset/confirm", {
+      method: "POST",
+      body: { otpId: "r-1", code: "654321", password: "newpw123" },
+      requestKey: null,
+    });
+
+    expect(await client.requestOTP("ada@example.com")).toEqual({ otpId: "pb-otp-1" });
+    await client.signInWithOTP("pb-otp-1", "112233");
+    expect(usersAny.authWithOTP).toHaveBeenCalledWith("pb-otp-1", "112233", { requestKey: null });
+  });
+
   it("lists, connects and disconnects accounts through the pbauth routes", async () => {
     const { pb, client } = fakePb();
     pb.send.mockResolvedValueOnce({
@@ -773,7 +1114,9 @@ describe("same-tab redirect flow", () => {
   function redirectPb() {
     const pb = {
       collection: vi.fn(() => ({ authWithOAuth2: vi.fn(), authWithPassword: vi.fn(async () => AUTH) })),
-      send: vi.fn(async (path: string, _options?: unknown): Promise<unknown> => (path.endsWith("/methods") ? METHODS : AUTH)),
+      send: vi.fn(async (path: string, _options?: unknown): Promise<unknown> =>
+        path.endsWith("/methods") ? METHODS : AUTH,
+      ),
       cancelRequest: vi.fn(),
       authStore: { record: { id: "me" }, save: vi.fn() },
     };
@@ -866,7 +1209,9 @@ describe("same-tab redirect flow", () => {
     await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onAuthenticated).toHaveBeenCalledOnce();
-    expect(exchanges(pb)).toEqual([["/api/auth/oauth/exchange", { method: "POST", body: { ticket: "T-strict" }, requestKey: null }]]);
+    expect(exchanges(pb)).toEqual([
+      ["/api/auth/oauth/exchange", { method: "POST", body: { ticket: "T-strict" }, requestKey: null }],
+    ]);
     expect(pb.authStore.save).toHaveBeenCalledWith(AUTH.token, AUTH.record);
     expect(client.readRememberedLogin()).toEqual({ email: "ada@example.com", provider: "google" });
   });

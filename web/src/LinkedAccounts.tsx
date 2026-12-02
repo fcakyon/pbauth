@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { errorMessage } from "./errors";
+import { errorMessage, localizedRedirectError } from "./errors";
+import { formatMessage, usePBAuthLocale, type PBAuthLocaleProps } from "./i18n";
 import { ProviderLogo } from "./ProviderLogo";
 import { PROVIDER_IDS, PROVIDER_META, toProviderId } from "./providers";
 import type {
@@ -12,7 +13,7 @@ import type {
   Theme,
 } from "./types";
 
-type Load = { kind: "loading" } | { kind: "ready"; value: AccountsList } | { kind: "failed"; message: string };
+type Load = { kind: "loading" } | { kind: "ready"; value: AccountsList } | { kind: "failed"; error: unknown };
 type Message = { kind: "error" | "success"; text: string } | null;
 
 /** MergeConflict is a provider sign-in that already belongs to another account of the same person. */
@@ -47,10 +48,13 @@ export function LinkedAccounts({
   client,
   theme = "auto",
   allowMultiple = true,
-  title = "Sign-in accounts",
-  description = "Use any of these to sign in to the same account.",
+  title,
+  description,
   onChange,
   onMergeConflict,
+  locale,
+  dir,
+  messages,
 }: {
   client: PBAuthClient;
   theme?: Theme;
@@ -59,8 +63,12 @@ export function LinkedAccounts({
   description?: ReactNode;
   onChange?: (accounts: ConnectedAccount[]) => void;
   onMergeConflict?: (conflict: MergeConflict) => void;
-}): ReactNode {
+} & PBAuthLocaleProps): ReactNode {
   const id = useId();
+  const { dir: resolvedDir, messages: m } = usePBAuthLocale({ locale, dir, messages });
+  const mRef = useRef(m);
+  mRef.current = m;
+
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
@@ -81,17 +89,17 @@ export function LinkedAccounts({
 
   // A sign-in owned by another account is refused, unless the app lets the person combine both accounts.
   const conflictOn = (proof: AccountProof, current: ConnectedAccount[]) => {
+    const msg = mRef.current;
     if (!onMergeConflict) {
       const label = PROVIDER_META[proof.provider].label;
-      throw new Error(`This ${label} account already belongs to another account. Sign in with it to use that one.`);
+      throw new Error(formatMessage(msg.conflictAlreadyOwned, { provider: label }));
     }
     onMergeConflict({
       proof,
       accounts: current,
       confirmWith: async (mine, emailHint) => {
         const own = await client.proveSocialAccount(mine, { emailHint, mergeProof: proof.proof });
-        if (own.owner !== client.currentUserId())
-          throw new Error("Choose a sign-in connected to your current account. Nothing changed.");
+        if (own.owner !== client.currentUserId()) throw new Error(mRef.current.conflictWrongAccount);
         await client.connectSocialAccount(proof.proof, { currentProof: own.proof, merge: true });
         await reload();
       },
@@ -101,7 +109,7 @@ export function LinkedAccounts({
   useEffect(() => {
     const controller = new AbortController();
     reload(controller.signal).catch((error) => {
-      if (!controller.signal.aborted) setLoad({ kind: "failed", message: errorMessage(error) });
+      if (!controller.signal.aborted) setLoad({ kind: "failed", error });
     });
     return () => controller.abort();
     // A new onChange identity must not refetch, so only the client and an explicit retry reload the list.
@@ -113,7 +121,8 @@ export function LinkedAccounts({
     let live = true;
     void redirect.current.then(async (result) => {
       if (!live || (result.kind !== "connect" && result.kind !== "error")) return;
-      if (result.kind === "error") return setMessage({ kind: "error", text: result.message });
+      const msg = mRef.current;
+      if (result.kind === "error") return setMessage({ kind: "error", text: localizedRedirectError(result, msg) });
       const { proof } = result;
       const label = PROVIDER_META[proof.provider].label;
       try {
@@ -122,10 +131,18 @@ export function LinkedAccounts({
         if (result.conflict) return conflictOn(proof, current);
         setMessage({
           kind: "success",
-          text: result.merged ? "Combined both accounts." : `Connected ${label}${proof.email ? ` (${proof.email})` : ""}.`,
+          text: result.merged
+            ? msg.mergedSuccess
+            : formatMessage(msg.connectedSuccess, {
+                provider: label,
+                emailSuffix: proof.email ? ` (${proof.email})` : "",
+              }),
         });
       } catch (error) {
-        setMessage({ kind: "error", text: `${label} didn’t connect. ${errorMessage(error)}` });
+        setMessage({
+          kind: "error",
+          text: formatMessage(msg.providerConnectFailed, { provider: label, error: errorMessage(error, msg) }),
+        });
       }
     });
     return () => {
@@ -136,7 +153,8 @@ export function LinkedAccounts({
 
   useEffect(() => focus?.find()?.focus(), [focus]);
 
-  const accounts = load.kind === "ready" ? [...load.value.accounts].sort((a, b) => order(a.provider) - order(b.provider)) : [];
+  const accounts =
+    load.kind === "ready" ? [...load.value.accounts].sort((a, b) => order(a.provider) - order(b.provider)) : [];
 
   // In popup mode proveSocialAccount opens its popup before awaiting anything, so connect runs straight from the press.
   const connect = (provider: ProviderId) => {
@@ -149,9 +167,20 @@ export function LinkedAccounts({
         if (proof.owner && proof.owner !== client.currentUserId()) return conflictOn(proof, accounts);
         await client.connectSocialAccount(proof.proof);
         await reload();
-        setMessage({ kind: "success", text: `Connected ${label}${proof.email ? ` (${proof.email})` : ""}.` });
+        setMessage({
+          kind: "success",
+          text: formatMessage(m.connectedSuccess, {
+            provider: label,
+            emailSuffix: proof.email ? ` (${proof.email})` : "",
+          }),
+        });
       })
-      .catch((error) => setMessage({ kind: "error", text: `${label} didn’t connect. ${errorMessage(error)}` }))
+      .catch((error) =>
+        setMessage({
+          kind: "error",
+          text: formatMessage(m.providerConnectFailed, { provider: label, error: errorMessage(error, m) }),
+        }),
+      )
       .finally(() => setBusy(null));
   };
 
@@ -163,10 +192,21 @@ export function LinkedAccounts({
       .then(async () => {
         setUnlinking("");
         await reload();
-        setMessage({ kind: "success", text: `Unlinked ${nameOf(account.provider)}${account.email ? ` (${account.email})` : ""}.` });
+        setMessage({
+          kind: "success",
+          text: formatMessage(m.unlinkedSuccess, {
+            provider: nameOf(account.provider),
+            emailSuffix: account.email ? ` (${account.email})` : "",
+          }),
+        });
         setFocus({ find: () => connectedHeading.current });
       })
-      .catch((error) => setMessage({ kind: "error", text: `That account stayed linked. ${errorMessage(error)}` }))
+      .catch((error) =>
+        setMessage({
+          kind: "error",
+          text: formatMessage(m.unlinkFailed, { error: errorMessage(error, m) }),
+        }),
+      )
       .finally(() => setBusy(null));
   };
 
@@ -180,17 +220,21 @@ export function LinkedAccounts({
   if (load.kind === "loading") {
     body = (
       <p className="pbauth-note pbauth-note--center" role="status">
-        Loading accounts…
+        {m.loadingAccountsStatus}
       </p>
     );
   } else if (load.kind === "failed") {
     body = (
       <>
         <p className="pbauth-alert pbauth-alert--error" role="alert">
-          Your sign-in accounts didn’t load. {load.message}
+          {formatMessage(m.failedLoadAccounts, { error: errorMessage(load.error, m) })}
         </p>
-        <button type="button" className="pbauth-button pbauth-button--secondary" onClick={() => setAttempt((n) => n + 1)}>
-          Try again
+        <button
+          type="button"
+          className="pbauth-button pbauth-button--secondary"
+          onClick={() => setAttempt((n) => n + 1)}
+        >
+          {m.tryAgain}
         </button>
       </>
     );
@@ -201,7 +245,7 @@ export function LinkedAccounts({
       <>
         <section className="pbauth-linked__section" aria-labelledby={`${id}-connected`}>
           <h3 className="pbauth-linked__heading" id={`${id}-connected`} ref={connectedHeading} tabIndex={-1}>
-            Connected
+            {m.connectedHeading}
           </h3>
           {accounts.length ? (
             <ul className="pbauth-list">
@@ -219,8 +263,8 @@ export function LinkedAccounts({
                     {tile(account.provider)}
                     <span className="pbauth-list__text">
                       <span className="pbauth-list__name">{name}</span>
-                      <span className="pbauth-list__detail" translate="no">
-                        {account.email || "Email not shared"}
+                      <span className="pbauth-list__detail" translate="no" dir={account.email ? "ltr" : undefined}>
+                        {account.email || m.emailNotShared}
                       </span>
                     </span>
                     <span className="pbauth-list__actions">
@@ -230,12 +274,12 @@ export function LinkedAccounts({
                             type="button"
                             className="pbauth-button pbauth-button--small pbauth-button--danger"
                             disabled={!!busy}
-                            aria-label={`Unlink ${who}`}
+                            aria-label={formatMessage(m.unlinkAria, { who })}
                             aria-describedby={`${id}-unlink-${account.id}`}
                             onClick={() => unlink(account)}
                           >
                             {busy === account.id ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-                            Unlink
+                            {m.unlinkButton}
                           </button>
                           <button
                             type="button"
@@ -247,7 +291,7 @@ export function LinkedAccounts({
                               setFocus({ find: () => rows.current.get(account.id)?.querySelector("button") });
                             }}
                           >
-                            Keep
+                            {m.keepButton}
                           </button>
                         </>
                       ) : accounts.length > 1 ? (
@@ -255,20 +299,20 @@ export function LinkedAccounts({
                           type="button"
                           className="pbauth-button pbauth-button--small pbauth-button--secondary"
                           disabled={!!busy}
-                          aria-label={`Unlink ${who}…`}
+                          aria-label={formatMessage(m.unlinkEllipsisAria, { who })}
                           onClick={() => setUnlinking(account.id)}
                         >
-                          Unlink…
+                          {m.unlinkEllipsisButton}
                         </button>
                       ) : (
-                        <span className="pbauth-badge" title="Your only sign-in. Connect another before unlinking it.">
-                          Connected
+                        <span className="pbauth-badge" title={m.connectedOnlyTooltip}>
+                          {m.connectedBadge}
                         </span>
                       )}
                     </span>
                     {confirming ? (
                       <p className="pbauth-list__confirm" id={`${id}-unlink-${account.id}`}>
-                        You can still sign in with your other accounts.
+                        {m.unlinkConfirmNote}
                       </p>
                     ) : null}
                   </li>
@@ -276,13 +320,13 @@ export function LinkedAccounts({
               })}
             </ul>
           ) : (
-            <p className="pbauth-note">No sign-in accounts yet.</p>
+            <p className="pbauth-note">{m.noAccountsYet}</p>
           )}
         </section>
         {available.length ? (
           <section className="pbauth-linked__section" aria-labelledby={`${id}-add`}>
             <h3 className="pbauth-linked__heading" id={`${id}-add`}>
-              Add a sign-in
+              {m.addSignInHeading}
             </h3>
             <ul className="pbauth-list">
               {available.map((provider) => {
@@ -290,13 +334,15 @@ export function LinkedAccounts({
                 const count = accounts.filter((a) => toProviderId(a.provider) === provider).length;
                 // A limit of 0 blocks the provider, and a missing one allows any number.
                 const limit = Math.min(limits[pb] ?? Infinity, allowMultiple ? Infinity : 1);
-                const verb = count ? "Connect another" : "Connect";
+                const verb = count ? m.connectAnotherButton : m.connectButton;
                 return (
                   <li key={provider} className="pbauth-list__item" data-provider={provider}>
                     {tile(provider)}
                     <span className="pbauth-list__text">
                       <span className="pbauth-list__name">{label}</span>
-                      <span className="pbauth-list__detail">{count ? `${count} connected` : "Not connected"}</span>
+                      <span className="pbauth-list__detail">
+                        {count ? formatMessage(m.connectedCount, { count }) : m.notConnected}
+                      </span>
                     </span>
                     <span className="pbauth-list__actions">
                       {count < limit ? (
@@ -305,7 +351,7 @@ export function LinkedAccounts({
                           className="pbauth-button pbauth-button--small pbauth-button--secondary"
                           disabled={!!busy}
                           aria-busy={busy === provider || undefined}
-                          aria-label={`${verb} ${label} account`}
+                          aria-label={formatMessage(m.connectProviderAria, { verb, provider: label })}
                           onClick={() => connect(provider)}
                         >
                           {busy === provider ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
@@ -313,7 +359,7 @@ export function LinkedAccounts({
                         </button>
                       ) : (
                         <span className="pbauth-badge">
-                          {limit === 0 ? "Not available" : allowMultiple ? "Limit reached" : "Connected"}
+                          {limit === 0 ? m.notAvailableBadge : allowMultiple ? m.limitReachedBadge : m.connectedBadge}
                         </span>
                       )}
                     </span>
@@ -336,12 +382,23 @@ export function LinkedAccounts({
   }
 
   return (
-    <section className="pbauth pbauth-card pbauth-linked" data-pbauth-theme={theme} aria-labelledby={`${id}-title`}>
+    <section
+      className="pbauth pbauth-card pbauth-linked"
+      data-pbauth-theme={theme}
+      dir={resolvedDir}
+      aria-labelledby={`${id}-title`}
+    >
       <header className="pbauth-card__header pbauth-linked__header">
         <h2 className="pbauth-card__title" id={`${id}-title`}>
-          {title}
+          {title ?? m.linkedAccountsTitle}
         </h2>
-        {description ? <p className="pbauth-card__subtitle">{description}</p> : null}
+        {description !== undefined ? (
+          description ? (
+            <p className="pbauth-card__subtitle">{description}</p>
+          ) : null
+        ) : (
+          <p className="pbauth-card__subtitle">{m.linkedAccountsDescription}</p>
+        )}
       </header>
       <div className="pbauth-card__body">{body}</div>
     </section>

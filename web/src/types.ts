@@ -9,6 +9,12 @@ export type PBProviderId = "google" | "microsoft" | "github" | "apple" | "oidc" 
 /** Theme picks the light or dark tokens, or follows the page and OS when "auto". */
 export type Theme = "light" | "dark" | "auto";
 
+/** EmailVerificationMode chooses between numeric email OTP codes ("otp") or confirmation links ("link"). */
+export type EmailVerificationMode = "otp" | "link";
+
+/** OTPRequestResult is returned by OTP request endpoints to identify the pending challenge. */
+export type OTPRequestResult = { otpId: string };
+
 /** PublicMethods is what `GET <routePrefix>/methods` returns to signed-out visitors. */
 export type PublicMethods = {
   providers: Partial<Record<PBProviderId, boolean>>;
@@ -16,6 +22,11 @@ export type PublicMethods = {
   signup: boolean;
   email_verification: boolean;
   password_reset: boolean;
+  verification_mode?: EmailVerificationMode;
+  password_reset_mode?: EmailVerificationMode;
+  otp_login?: boolean;
+  otp_length?: number;
+  min_password_length?: number;
   max_per_provider?: Record<string, number>;
 };
 
@@ -40,6 +51,7 @@ export type AccountProof = {
   owner: string;
   provider: ProviderId;
   email: string;
+  meta?: Record<string, unknown>;
 };
 
 /** RememberedLogin is the non-secret hint pbauth keeps after a sign-in, so the next visit offers a 1-click button. */
@@ -82,17 +94,28 @@ export type PBAuthClient = {
   /** signInWithProvider navigates this tab to the provider by default, so its promise settles only in popup mode. */
   signInWithProvider(provider: ProviderId, options?: string | ProviderSignInOptions): Promise<RecordAuthResponse>;
   signInWithEmail(email: string, password: string): Promise<RecordAuthResponse>;
-  signUpWithEmail(email: string, password: string, name?: string): Promise<RecordModel>;
+  signUpWithEmail(
+    email: string,
+    password: string,
+    name?: string,
+    options?: { sendVerificationLink?: boolean },
+  ): Promise<RecordModel>;
   requestEmailVerification(email: string): Promise<boolean>;
   confirmEmailVerification(token: string): Promise<boolean>;
   requestPasswordReset(email: string): Promise<boolean>;
   confirmPasswordReset(token: string, password: string): Promise<boolean>;
+  requestEmailVerificationOTP(email: string): Promise<OTPRequestResult>;
+  confirmEmailVerificationOTP(otpId: string, code: string, password: string): Promise<RecordAuthResponse>;
+  requestPasswordResetOTP(email: string): Promise<OTPRequestResult>;
+  confirmPasswordResetOTP(otpId: string, code: string, password: string): Promise<RecordAuthResponse>;
+  requestOTP(email: string): Promise<OTPRequestResult>;
+  signInWithOTP(otpId: string, code: string): Promise<RecordAuthResponse>;
   listConnectedAccounts(signal?: AbortSignal): Promise<AccountsList>;
   /** proveSocialAccount navigates this tab like signInWithProvider, and `completeRedirect` finishes it on return. */
   proveSocialAccount(provider: ProviderId, options?: string | ProveOptions): Promise<AccountProof>;
   connectSocialAccount(
     proof: string,
-    options?: { currentProof?: string; merge?: boolean },
+    options?: { currentProof?: string; merge?: boolean; extra?: unknown },
   ): Promise<RecordAuthResponse>;
   disconnectSocialAccount(id: string): Promise<void>;
   readRememberedLogin(): RememberedLogin | null;

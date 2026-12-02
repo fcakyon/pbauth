@@ -29,6 +29,29 @@ export function AccountSettingsPage() {
 
 `AuthCard` finishes the sign-in when the provider sends the visitor back, so render it on the page they return to. [Where the sign-in returns](https://pbauth.akyonlabs.com/docs/ui/#where-the-sign-in-returns) covers dialogs and custom sign-in UI.
 
+## Email OTP and localization
+
+`AuthCard` defaults to 6-digit email OTP verification and password reset (`"otp"` mode), keeps `?verify=` and `?reset=` link tokens working, and optionally renders passwordless OTP sign-in when `methods.otp_login` is enabled.
+
+Built-in English (`en`) ships in the main entry. Import non-English packs (`tr`, `ar` with `dir="rtl"`, `es`, `fr`, `de`) tree-shakeably when needed:
+
+```tsx
+import "pocketbase-auth/pbauth.css";
+import { AuthCard, PBAuthProvider, registerLocale } from "pocketbase-auth";
+import tr from "pocketbase-auth/locales/tr";
+import ar from "pocketbase-auth/locales/ar";
+
+registerLocale(tr);
+
+export function App() {
+  return (
+    <PBAuthProvider locale={ar} messages={{ signInTitle: "تسجيل الدخول" }}>
+      <AuthCard client={client} onAuthenticated={() => location.assign("/")} />
+    </PBAuthProvider>
+  );
+}
+```
+
 ## OAuth 2.1 and MCP components (`pocketbase-auth/oauth`)
 
 Import `"pocketbase-auth/oauth"` and `"pocketbase-auth/pbauth.css"` for authorization consent, grant management, and MCP client onboarding. Login-only apps importing `"pocketbase-auth"` do not bundle this subpath.

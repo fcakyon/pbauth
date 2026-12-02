@@ -2,6 +2,7 @@ package pbauth
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
@@ -86,6 +87,21 @@ type Config struct {
 	// AllowUnlinkLastWhenPasswordSet allows unlinking the final OAuth2 identity
 	// if password auth is enabled and the user has a verified email and password hash.
 	AllowUnlinkLastWhenPasswordSet bool
+
+	// OnBeforeOAuthCreate runs on brand-new OAuth2 signups (when no linked identity
+	// or matching user record exists) after AllowEmail passes. The returned map
+	// populates e.CreateData before PocketBase creates the user record.
+	OnBeforeOAuthCreate func(e *core.RecordAuthWithOAuth2RequestEvent) (map[string]any, error)
+
+	// OnAccountProof runs when issuing an account-linking proof JWT. Extra claims
+	// are merged into the signed proof JWT (excluding reserved keys) and extraMeta
+	// is merged into the auth response meta (excluding reserved keys).
+	OnAccountProof func(e *core.RecordAuthWithOAuth2RequestEvent, owner *core.Record) (extraClaims map[string]any, extraMeta map[string]any, err error)
+
+	// OnAccountConnect runs inside POST <RoutePrefix>/accounts/connect's SQL
+	// transaction right after saving the _externalAuths record and enforcing
+	// MaxPerProvider. Returning an error rolls back the transaction.
+	OnAccountConnect func(tx core.App, canonical *core.Record, claims map[string]any, extra json.RawMessage) error
 
 	// OnUserSync runs after OAuth2 sign-in commits the user and _externalAuths
 	// record, before the auth response is serialized.
@@ -283,6 +299,7 @@ func Register(app core.App, cfg Config) {
 
 		registerRedirectRoutes(se, cfg)
 		registerAccountRoutes(se.Router, cfg)
+		registerOTPRoutes(se.Router, cfg)
 		return se.Next()
 	})
 }
@@ -330,6 +347,10 @@ func applySettingsInternal(app core.App, cfg Config, withProviders bool) error {
 	if pw, ok := col.Fields.GetByName(core.FieldNamePassword).(*core.PasswordField); ok && pw != nil {
 		pw.Min = cfg.EmailAuth.effectiveMinPasswordLength()
 	}
+
+	col.OTP.Enabled = cfg.EmailAuth.EnablePasswordlessOTP
+	col.OTP.Length = cfg.EmailAuth.effectiveOTPLength()
+	col.OTP.Duration = cfg.EmailAuth.effectiveOTPDurationSeconds()
 
 	if cfg.SessionDuration > 0 {
 		dur := int64(cfg.SessionDuration.Seconds())
@@ -456,6 +477,12 @@ func handleOAuth2Request(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) e
 			if !e.Record.Verified() && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email) {
 				e.OAuth2User.Email = e.Record.Email()
 			}
+		} else if cfg.OnBeforeOAuthCreate != nil {
+			createData, err := cfg.OnBeforeOAuthCreate(e)
+			if err != nil {
+				return err
+			}
+			e.CreateData = createData
 		}
 	}
 

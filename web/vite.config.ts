@@ -12,7 +12,17 @@ export default defineConfig(({ mode }) => ({
       : {
           outDir: "dist",
           lib: {
-            entry: { pbauth: "src/index.ts", oauth: "src/oauth/index.ts" },
+            entry: {
+              pbauth: "src/index.ts",
+              oauth: "src/oauth/index.ts",
+              locales: "src/i18n/locales/index.ts",
+              "locales/en": "src/i18n/locales/en.ts",
+              "locales/tr": "src/i18n/locales/tr.ts",
+              "locales/ar": "src/i18n/locales/ar.ts",
+              "locales/es": "src/i18n/locales/es.ts",
+              "locales/fr": "src/i18n/locales/fr.ts",
+              "locales/de": "src/i18n/locales/de.ts",
+            },
             formats: ["es"],
             fileName: (_format, entryName) => `${entryName}.js`,
             cssFileName: "pbauth",

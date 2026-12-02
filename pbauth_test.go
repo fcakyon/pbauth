@@ -1090,3 +1090,152 @@ func TestOnUserSyncEmailChangeReturnsWorkingToken(t *testing.T) {
 	}
 	doJSON(t, h, http.MethodPost, "/api/collections/users/auth-refresh", res["token"].(string), nil, nil, http.StatusOK)
 }
+
+func TestOnBeforeOAuthCreate(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("g-new", mockidp.User{Subject: "g-new", Email: "newbie@example.com", Name: "Newbie"})
+	idp.Register("g-reject", mockidp.User{Subject: "g-reject", Email: "reject@example.com"})
+
+	calls := 0
+	var app *tests.TestApp
+	var h http.Handler
+	app, h = setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+		OnBeforeOAuthCreate: func(e *core.RecordAuthWithOAuth2RequestEvent) (map[string]any, error) {
+			calls++
+			if e.OAuth2User.Email == "reject@example.com" {
+				return nil, e.ForbiddenError("signup rejected", nil)
+			}
+			return map[string]any{"role": "member"}, nil
+		},
+	})
+
+	// Add a required custom text field to users to prove OnBeforeOAuthCreate satisfies schema constraints on signup.
+	users, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	users.Fields.Add(&core.TextField{Name: "role", Required: true})
+	if err := app.Save(users); err != nil {
+		t.Fatal(err)
+	}
+
+	// Brand-new signup invokes OnBeforeOAuthCreate and sets role=member
+	res := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-new", "", false, http.StatusOK)
+	if res["record"].(map[string]any)["role"] != "member" || calls != 1 {
+		t.Fatalf("expected role=member and calls=1, got rec=%v calls=%d", res["record"], calls)
+	}
+
+	// Subsequent login of existing user does NOT call OnBeforeOAuthCreate again
+	oauthSignIn(t, h, pbauth.ProviderGoogle, "g-new", "", false, http.StatusOK)
+	if calls != 1 {
+		t.Fatalf("expected OnBeforeOAuthCreate skipped for existing user, calls=%d", calls)
+	}
+
+	// Returning an error aborts signup cleanly
+	oauthSignIn(t, h, pbauth.ProviderGoogle, "g-reject", "", false, http.StatusForbidden)
+	if count, _ := app.CountRecords("users"); count != 1 {
+		t.Fatalf("expected 1 user after rejected signup, got %d", count)
+	}
+}
+
+func TestOnAccountProofReservedProtectionAndOnAccountConnect(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("g-main", mockidp.User{Subject: "g-main", Email: "main@example.com"})
+	idp.Register("gh-link", mockidp.User{Subject: "8801", Email: "link@example.com"})
+	idp.Register("gh-fail", mockidp.User{Subject: "8802", Email: "fail@example.com"})
+	idp.Register("gh-owned", mockidp.User{Subject: "8803", Email: "owned@example.com"})
+
+	var sawOwnedOwner bool
+	var connectExtra string
+	var connectClaimScope string
+	var failConnect bool
+
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+		OnAccountProof: func(e *core.RecordAuthWithOAuth2RequestEvent, owner *core.Record) (map[string]any, map[string]any, error) {
+			if owner != nil {
+				sawOwnedOwner = true
+			}
+			return map[string]any{
+					// Reserved overrides MUST be ignored
+					"provider": "spoofed",
+					"identity": "spoofed",
+					"email":    "spoofed@evil.test",
+					"owner":    "spoofed-owner",
+					"exp":      int64(1),
+					"iat":      int64(1),
+					"nbf":      int64(1),
+					"sub":      "spoofed-sub",
+					// Custom claims preserved
+					"custom_scope": "read:org",
+				}, map[string]any{
+					// Reserved meta overrides MUST be ignored
+					"proof":    "spoofed-proof",
+					"owner":    "spoofed-owner",
+					"email":    "spoofed@evil.test",
+					"provider": "spoofed",
+					// Custom meta preserved
+					"workspace": "acme",
+				}, nil
+		},
+		OnAccountConnect: func(tx core.App, canonical *core.Record, claims map[string]any, extra json.RawMessage) error {
+			connectClaimScope, _ = claims["custom_scope"].(string)
+			connectExtra = string(extra)
+			if failConnect {
+				return errors.New("connect aborted")
+			}
+			return nil
+		},
+	})
+
+	mainAuth := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-main", "", false, http.StatusOK)
+	mainTok := mainAuth["token"].(string)
+
+	// 1. Unowned proof preserves reserved keys and includes custom meta/claims
+	proofResp := oauthSignIn(t, h, pbauth.ProviderGitHub, "gh-link", mainTok, true, http.StatusOK)
+	meta := proofResp["meta"].(map[string]any)
+	if meta["provider"] != "github" || meta["email"] != "link@example.com" || meta["owner"] != "" || meta["workspace"] != "acme" {
+		t.Fatalf("unexpected proof meta: %v", meta)
+	}
+	proof := meta["proof"].(string)
+	if proof == "" || proof == "spoofed-proof" {
+		t.Fatalf("unexpected proof token: %q", proof)
+	}
+
+	// Verify JWT claims directly
+	mainRec, _ := app.FindAuthRecordByEmail("users", "main@example.com")
+	parsed, err := security.ParseJWT(proof, mainRec.TokenKey()+"pbauth-account-proof")
+	if err != nil {
+		t.Fatalf("parse proof JWT: %v", err)
+	}
+	if parsed["provider"] != "github" || parsed["identity"] != "8801" || parsed["email"] != "link@example.com" || parsed["owner"] != "" || parsed["custom_scope"] != "read:org" {
+		t.Fatalf("unexpected proof JWT claims: %v", parsed)
+	}
+
+	// 2. Connect passes claims + extra JSON to OnAccountConnect
+	doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", mainTok, map[string]any{
+		"proof": proof,
+		"extra": map[string]any{"label": "Work GitHub"},
+	}, nil, http.StatusOK)
+	if connectClaimScope != "read:org" || !strings.Contains(connectExtra, "Work GitHub") {
+		t.Fatalf("unexpected OnAccountConnect args: scope=%q extra=%q", connectClaimScope, connectExtra)
+	}
+
+	// 3. Error from OnAccountConnect rolls back _externalAuths row creation
+	failProof := oauthSignIn(t, h, pbauth.ProviderGitHub, "gh-fail", mainTok, true, http.StatusOK)["meta"].(map[string]any)["proof"].(string)
+	failConnect = true
+	doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", mainTok, map[string]any{"proof": failProof}, nil, http.StatusBadRequest)
+	failConnect = false
+	links, _ := app.FindAllExternalAuthsByRecord(mainRec)
+	if len(links) != 2 {
+		t.Fatalf("expected rollback leaving 2 links, got %d", len(links))
+	}
+
+	// 4. Owned identity passes non-nil owner *core.Record to OnAccountProof
+	oauthSignIn(t, h, pbauth.ProviderGitHub, "gh-owned", "", false, http.StatusOK)
+	oauthSignIn(t, h, pbauth.ProviderGitHub, "gh-owned", mainTok, true, http.StatusOK)
+	if !sawOwnedOwner {
+		t.Fatalf("expected OnAccountProof to receive non-nil owner record")
+	}
+}

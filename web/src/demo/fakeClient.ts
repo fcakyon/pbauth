@@ -1,9 +1,17 @@
 import { getTokenPayload, type RecordModel } from "pocketbase";
 import { PROVIDER_META } from "../providers";
-import type { ConnectedAccount, PBAuthClient, PBProviderId, ProviderId, PublicMethods, RememberedLogin } from "../types";
+import type {
+  ConnectedAccount,
+  PBAuthClient,
+  PBProviderId,
+  ProviderId,
+  PublicMethods,
+  RememberedLogin,
+} from "../types";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const b64url = (value: object) => btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64url = (value: object) =>
+  btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 /** demoToken builds an unsigned token with the claims PocketBase puts in verification and reset links. */
 export const demoToken = (claims: Record<string, unknown>) =>
@@ -33,11 +41,17 @@ const hintOf = (options?: string | { emailHint?: string }) =>
 export function createDemoClient(settings: () => DemoSettings): PBAuthClient {
   let seq = 0;
   let remembered: RememberedLogin | null = null;
+  const otpEmails = new Map<string, string>();
   let accounts: ConnectedAccount[] = [
     { id: "ext-google-1", provider: "google", email: "ada@gmail.com" },
     { id: "ext-github-1", provider: "github", email: "ada@users.noreply.github.com" },
   ];
   const auth = (email: string) => ({ token: "demo", record: record(email) });
+  const issueOTP = (prefix: string, email: string) => {
+    const otpId = `${prefix}-${++seq}`;
+    otpEmails.set(otpId, email);
+    return { otpId };
+  };
   return {
     currentUserId: () => "demo-user",
     async getMethods() {
@@ -52,7 +66,8 @@ export function createDemoClient(settings: () => DemoSettings): PBAuthClient {
     },
     async signInWithEmail(email, password) {
       await wait(450);
-      if (password.length < 8) throw new Error("That email and password don’t match. Try again or reset your password.");
+      if (password.length < 8)
+        throw new Error("That email and password don’t match. Try again or reset your password.");
       remembered = { email, provider: "email" };
       return auth(email);
     },
@@ -68,6 +83,40 @@ export function createDemoClient(settings: () => DemoSettings): PBAuthClient {
     },
     requestPasswordReset: () => wait(400).then(() => true),
     confirmPasswordReset: () => wait(500).then(() => true),
+    async requestEmailVerificationOTP(email) {
+      await wait(350);
+      return issueOTP("verify", email);
+    },
+    async confirmEmailVerificationOTP(otpId, code) {
+      await wait(450);
+      if (code.length < 6 || code === "000000") throw new Error("Invalid or expired code.");
+      const email = otpEmails.get(otpId) ?? "ada@example.com";
+      remembered = { email, provider: "email" };
+      return auth(email);
+    },
+    async requestPasswordResetOTP(email) {
+      await wait(350);
+      return issueOTP("reset", email);
+    },
+    async confirmPasswordResetOTP(otpId, code, password) {
+      await wait(450);
+      if (code.length < 6 || code === "000000") throw new Error("Invalid or expired code.");
+      if (password.length < 8) throw new Error("Password must be at least 8 characters.");
+      const email = otpEmails.get(otpId) ?? "ada@example.com";
+      remembered = { email, provider: "email" };
+      return auth(email);
+    },
+    async requestOTP(email) {
+      await wait(350);
+      return issueOTP("login", email);
+    },
+    async signInWithOTP(otpId, code) {
+      await wait(450);
+      if (code.length < 6 || code === "000000") throw new Error("Invalid or expired code.");
+      const email = otpEmails.get(otpId) ?? "ada@example.com";
+      remembered = { email, provider: "email" };
+      return auth(email);
+    },
     async listConnectedAccounts() {
       await wait(300);
       const { methods } = settings();

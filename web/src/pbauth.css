@@ -299,7 +299,8 @@
   inline-size: 100%;
   min-inline-size: 0;
   block-size: 44px;
-  padding: 0 12px;
+  padding-inline: 12px;
+  padding-block: 0;
   border: 1px solid var(--pbauth-border);
   border-radius: var(--pbauth-radius, 8px);
   outline: 2px solid transparent;
@@ -310,6 +311,16 @@
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease;
+}
+
+.pbauth-input--otp {
+  direction: ltr;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  font-variant-numeric: tabular-nums;
 }
 
 .pbauth-input::placeholder {
@@ -413,7 +424,8 @@
 .pbauth-button--small {
   inline-size: auto;
   block-size: 32px;
-  padding: 0 12px;
+  padding-inline: 12px;
+  padding-block: 0;
   font-size: 13px;
 }
 
@@ -610,7 +622,8 @@
   gap: 10px;
   min-inline-size: 0;
   block-size: 44px;
-  padding: 0 12px;
+  padding-inline: 12px;
+  padding-block: 0;
   border: 1px solid var(--pbauth-border);
   border-radius: var(--pbauth-radius, 8px);
   background: var(--pbauth-card);
@@ -658,7 +671,8 @@
   inline-size: 100%;
   min-inline-size: 0;
   block-size: 44px;
-  padding: 0 10px 0 12px;
+  padding-inline: 12px 10px;
+  padding-block: 0;
   border: 1px solid var(--pbauth-border-strong);
   border-radius: var(--pbauth-radius, 8px);
   background: var(--pbauth-card);
@@ -922,7 +936,7 @@ a.pbauth-button {
 }
 
 .pbauth-oauth-details {
-  border-top: 1px solid var(--pbauth-border);
+  border-block-start: 1px solid var(--pbauth-border);
   padding-block-start: 8px;
   color: var(--pbauth-muted);
   font-size: 13px;
@@ -946,7 +960,8 @@ a.pbauth-button {
 .pbauth-oauth-tech {
   display: grid;
   gap: 8px;
-  margin: 4px 0 0;
+  margin-block: 4px 0;
+  margin-inline: 0;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--pbauth-subtle);
@@ -1100,6 +1115,24 @@ a.pbauth-button {
 
 .pbauth-oauth-snippet .pbauth-oauth-copy {
   justify-self: start;
+}
+
+.pbauth[dir="rtl"] .pbauth-card__title,
+.pbauth[dir="rtl"] .pbauth-card__brand {
+  letter-spacing: 0;
+}
+
+.pbauth[dir="rtl"] .pbauth-linked__heading {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.pbauth[dir="rtl"] .pbauth-oauth-snippet pre,
+.pbauth[dir="rtl"] .pbauth-oauth-tech,
+.pbauth[dir="rtl"] .pbauth-oauth-urlrow__code,
+.pbauth[dir="rtl"] .pbauth-oauth-scope__code {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 @media (prefers-reduced-motion: reduce) {

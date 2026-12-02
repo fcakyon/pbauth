@@ -1,6 +1,6 @@
 {
   "name": "pocketbase-auth",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "React sign-in, email auth and linked-accounts components for PocketBase apps that use the pbauth Go plugin.",
   "keywords": [
     "pocketbase",
@@ -43,6 +43,34 @@
     "./oauth": {
       "types": "./dist/types/oauth/index.d.ts",
       "import": "./dist/oauth.js"
+    },
+    "./locales": {
+      "types": "./dist/types/i18n/locales/index.d.ts",
+      "import": "./dist/locales.js"
+    },
+    "./locales/en": {
+      "types": "./dist/types/i18n/locales/en.d.ts",
+      "import": "./dist/locales/en.js"
+    },
+    "./locales/tr": {
+      "types": "./dist/types/i18n/locales/tr.d.ts",
+      "import": "./dist/locales/tr.js"
+    },
+    "./locales/ar": {
+      "types": "./dist/types/i18n/locales/ar.d.ts",
+      "import": "./dist/locales/ar.js"
+    },
+    "./locales/es": {
+      "types": "./dist/types/i18n/locales/es.d.ts",
+      "import": "./dist/locales/es.js"
+    },
+    "./locales/fr": {
+      "types": "./dist/types/i18n/locales/fr.d.ts",
+      "import": "./dist/locales/fr.js"
+    },
+    "./locales/de": {
+      "types": "./dist/types/i18n/locales/de.d.ts",
+      "import": "./dist/locales/de.js"
     },
     "./pbauth.css": "./dist/pbauth.css",
     "./logos/*": "./src/logos/*"

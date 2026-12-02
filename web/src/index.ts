@@ -8,6 +8,22 @@ export {
   DEFAULT_ROUTE_PREFIX,
   type PBAuthClientOptions,
 } from "./client";
+export {
+  formatMessage,
+  PBAuthProvider,
+  registerLocale,
+  resolveLocale,
+  usePBAuthLocale,
+  type PBAuthLocaleInput,
+  type PBAuthLocalePack,
+  type PBAuthLocaleProps,
+  type PBAuthMessages,
+  type PBAuthPartialLocalePack,
+  type PBOAuthMessages,
+  type PBAuthProviderProps,
+  type ResolvedPBAuthLocale,
+  type TextDirection,
+} from "./i18n";
 export { LinkedAccounts, type MergeConflict } from "./LinkedAccounts";
 export { DEFAULT_REMEMBER_KEY } from "./remembered";
 export { PROVIDER_LOGOS, ProviderLogo } from "./ProviderLogo";

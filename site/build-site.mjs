@@ -600,7 +600,7 @@ function demo() {
   if (!existsSync(join(dist, "index.html"))) throw new Error("web/dist-demo is missing. Run `npm run build` in web/ first.");
   cpSync(dist, join(OUT, "demo"), { recursive: true });
   const description =
-    "Try pbauth's React sign-in card and linked accounts list in your browser: 1 to 6 providers, remembered 1-click sign-in, email flows and dark mode.";
+    "Try pbauth's React sign-in card and linked accounts list in your browser: 1 to 6 providers, remembered 1-click sign-in, 6-digit OTP & link email flows, 6 locales (including Arabic RTL), and dark mode.";
   const og = ogCard("og/demo.png");
   const head = headMeta({
     path: "/demo/",

@@ -26,7 +26,8 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
    - Leave `Providers: nil` to auto-load configured providers from environment variables (`GOOGLE_CLIENT_*`, `MICROSOFT_CLIENT_*`, `GITHUB_CLIENT_*`, `APPLE_CLIENT_*` or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`, `HF_CLIENT_*`, `CHATGPT_CLIENT_*`).
    - Use `AllowedProviders` to restrict which canonical or PocketBase names (`google`, `microsoft`, `github`, `apple`, `huggingface`/`oidc`, `chatgpt`/`oidc2`) the app accepts.
    - Set `ExposeMethodsRoute: true` when rendering `<AuthCard />`.
-   - Use `EmailAuth: pbauth.EmailAuthFromEnv()` (or explicit `EmailAuthConfig`) plus `PUBLIC_URL`, `MAIL_FROM`, and `SMTP_URL` for verification, reset, and native PocketBase `RateLimits`.
+   - Use `EmailAuth: pbauth.EmailAuthFromEnv()` (or explicit `EmailAuthConfig`) plus `PUBLIC_URL`, `MAIL_FROM`, and `SMTP_URL` for 6-digit OTP verification/reset (default `"otp"` mode, `"link"` fallback, optional `EnablePasswordlessOTP`, localized emails via `Accept-Language`/`LocaleFromRequest`/`RenderEmail`), and native PocketBase `RateLimits`.
+   - Use lifecycle hooks `OnBeforeOAuthCreate`, `OnAccountProof`, and `OnAccountConnect` when custom fields or extra proof/connect metadata/transaction work is required (reserved proof claim/meta keys are protected).
    - Leave `OnMerge: nil` unless you intend to merge two existing user records inside one SQL transaction when a user links an already-owned social identity. Otherwise connecting an existing identity belonging to another user safely returns `409 Conflict`.
    - Leave `AllowExistingUnlinkedEmailMatch: false` unless pre-seeded allowlisted accounts should link cleanly on their first OAuth2 login.
 
@@ -41,7 +42,7 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 
 1. Run `npm install pocketbase-auth pocketbase` and import `"pocketbase-auth/pbauth.css"`.
 2. Create the client with `createPBAuthClient(pb)` using the same `collection` and `routePrefix` (`"/api/auth"`) as Go. `flow` defaults to `"redirect"` (same tab) and `getMethods()` coalesces concurrent in-flight calls.
-3. Render `<AuthCard client={client} onAuthenticated={...} />` (`brand` omitted by default, balanced `1..6` provider grids, 1-click remembered login). It finishes a same-tab redirect only while mounted on the return page, so a header **Sign in** goes to a sign-in page, or the app owns the return for a dialog. Read "Who finishes the redirect on the return page" in the [integration reference](references/integration.md) for both patterns and their acceptance checks.
+3. Render `<AuthCard client={client} onAuthenticated={...} />` (`brand` omitted by default, balanced `1..6` provider grids, 6-digit OTP verification/reset by default, optional passwordless OTP, 1-click remembered login, and built-in `en` plus tree-shakeable `pocketbase-auth/locales/*` packs with `PBAuthProvider` and RTL support). It finishes a same-tab redirect only while mounted on the return page, so a header **Sign in** goes to a sign-in page, or the app owns the return for a dialog. Read "Who finishes the redirect on the return page" in the [integration reference](references/integration.md) for both patterns and their acceptance checks.
 4. Render `<LinkedAccounts client={client} />` inside authenticated settings so users can view, add (multiple accounts per provider when allowed), and safely unlink providers.
 5. Never read `localStorage` saved login metadata before verified authentication or trust it for authorization.
 
