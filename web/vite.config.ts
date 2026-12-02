@@ -11,7 +11,12 @@ export default defineConfig(({ mode }) => ({
       ? { outDir: "dist-demo" }
       : {
           outDir: "dist",
-          lib: { entry: "src/index.ts", formats: ["es"], fileName: "pbauth", cssFileName: "pbauth" },
+          lib: {
+            entry: { pbauth: "src/index.ts", oauth: "src/oauth/index.ts" },
+            formats: ["es"],
+            fileName: (_format, entryName) => `${entryName}.js`,
+            cssFileName: "pbauth",
+          },
           rollupOptions: {
             external: ["react", "react-dom", "react/jsx-runtime", "pocketbase"],
             output: { banner: '"use client";' },

@@ -45,7 +45,12 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 4. Render `<LinkedAccounts client={client} />` inside authenticated settings so users can view, add (multiple accounts per provider when allowed), and safely unlink providers.
 5. Never read `localStorage` saved login metadata before verified authentication or trust it for authorization.
 
-## 5. Verification commands
+## 5. OAuth 2.1 server and MCP setup (`pbauth/oauth` + `pocketbase-auth/oauth`)
+
+1. Backend: import `github.com/fcakyon/pbauth/oauth`, call `oauth.RegisterMigrations()` before `app.Bootstrap()`, mount endpoints with `oauth.Register(app, oauthCfg)` or `srv.Mount(se)` inside `app.OnServe()`, and guard `/mcp` (or any HTTP endpoint) with `srv.MountProtectedHTTP` / `srv.ProtectedMiddleware`.
+2. Frontend: import `"pocketbase-auth/pbauth.css"` and `"pocketbase-auth/oauth"`, create `createPBOAuthClient(pb)`, render `<OAuthConsentCard client={oauthClient} />` on the authorize page, and render `<ConnectedApps client={oauthClient} />` and `<MCPSetupCard mcpUrl={...} />` in settings. See `docs/oauth.md` for CIMD, DCR, SEP-990 ID-JAG (`EnterpriseAuth`), SEP-2127 Server Card, and custom `CollectionNames`.
+
+## 6. Verification commands
 
 Run Go static checks and race tests with the in-process `mockidp` server:
 

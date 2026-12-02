@@ -199,7 +199,7 @@ func handleOAuthStart(e *core.RequestEvent, cfg Config) error {
 		MaxAge:   int(oauthTxTTL.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   isHTTPSRequest(e.Request),
+		Secure:   isHTTPSRequest(e.Request, trustsProxyHeaders(e.App)) || strings.HasPrefix(strings.ToLower(redirectURL), "https://"),
 	})
 	e.Response.Header().Set("Cache-Control", "no-store")
 	e.Response.Header().Set("Pragma", "no-cache")
@@ -226,7 +226,7 @@ func handleSameTabOAuthRedirect(e *core.RequestEvent) error {
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   isHTTPSRequest(e.Request),
+		Secure:   isHTTPSRequest(e.Request, trustsProxyHeaders(e.App)) || strings.HasPrefix(strings.ToLower(resolveBaseURL(e)), "https://"),
 	})
 	e.Response.Header().Set("Cache-Control", "no-store")
 	e.Response.Header().Set("Pragma", "no-cache")
@@ -465,20 +465,35 @@ func appendFragment(target, fragParams string) string {
 	return base + "#" + fragParams
 }
 
+func trustsProxyHeaders(app core.App) bool {
+	return app != nil && len(app.Settings().TrustedProxy.Headers) > 0
+}
+
 func resolveBaseURL(e *core.RequestEvent) string {
 	if pub := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_URL")), "/"); pub != "" {
 		return pub
 	}
-	if appURL := strings.TrimRight(strings.TrimSpace(e.App.Settings().Meta.AppURL), "/"); appURL != "" && !strings.Contains(appURL, "localhost") && !strings.HasSuffix(appURL, ".local") {
-		return appURL
+	if e != nil && e.App != nil {
+		if appURL := strings.TrimRight(strings.TrimSpace(e.App.Settings().Meta.AppURL), "/"); appURL != "" && !strings.Contains(appURL, "localhost") && !strings.HasSuffix(appURL, ".local") {
+			return appURL
+		}
+	}
+	trustProxy := false
+	if e != nil {
+		trustProxy = trustsProxyHeaders(e.App)
 	}
 	scheme := "http"
-	if isHTTPSRequest(e.Request) {
-		scheme = "https"
-	}
-	host := strings.TrimSpace(e.Request.Host)
-	if fwdHost := strings.TrimSpace(strings.Split(e.Request.Header.Get("X-Forwarded-Host"), ",")[0]); fwdHost != "" {
-		host = fwdHost
+	var host string
+	if e != nil && e.Request != nil {
+		if isHTTPSRequest(e.Request, trustProxy) {
+			scheme = "https"
+		}
+		host = strings.TrimSpace(e.Request.Host)
+		if trustProxy {
+			if fwdHost := strings.TrimSpace(strings.Split(e.Request.Header.Get("X-Forwarded-Host"), ",")[0]); fwdHost != "" {
+				host = fwdHost
+			}
+		}
 	}
 	if host == "" {
 		host = "127.0.0.1:8090"
@@ -486,12 +501,15 @@ func resolveBaseURL(e *core.RequestEvent) string {
 	return scheme + "://" + host
 }
 
-func isHTTPSRequest(r *http.Request) bool {
+func isHTTPSRequest(r *http.Request, trustProxy bool) bool {
 	if r == nil {
 		return false
 	}
 	if r.TLS != nil {
 		return true
+	}
+	if !trustProxy {
+		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]), "https")
 }

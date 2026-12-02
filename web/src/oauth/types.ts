@@ -1,0 +1,81 @@
+import type { RecordModel } from "pocketbase";
+import type { PBAuthClientOptions } from "../client";
+import type { PBAuthClient } from "../types";
+
+export type OAuthScopeDetail = {
+  name: string;
+  title?: string;
+  description?: string;
+  default?: boolean;
+};
+
+export type AuthorizeRequestInfo = {
+  client_id: string;
+  client_name: string;
+  client_host?: string;
+  client_uri?: string;
+  redirect_uri: string;
+  redirect_host: string;
+  local_redirect: boolean;
+  code_challenge: string;
+  code_challenge_method: string;
+  resource: string;
+  scopes: string[];
+  scope_details?: OAuthScopeDetail[];
+  state?: string;
+  issuer: string;
+};
+
+export type ConsentDecision = "approve" | "deny";
+
+export type ConsentInput = {
+  decision: ConsentDecision;
+  expected_user_id?: string;
+  client_id: string;
+  redirect_uri: string;
+  code_challenge: string;
+  code_challenge_method: string;
+  resource?: string;
+  scope?: string;
+  state?: string;
+};
+
+export type ConsentResult = {
+  decision: ConsentDecision;
+  redirect_to: string;
+  issuer: string;
+  scopes?: string[];
+  resource?: string;
+};
+
+export type OAuthGrant = {
+  id: string;
+  client_id: string;
+  client_name: string;
+  client_host?: string;
+  resource: string;
+  scopes: string[];
+  access_expires: string;
+  refresh_expires?: string;
+  last_used_at?: string;
+  created: string;
+};
+
+export type PBOAuthClientOptions = {
+  routePrefix?: string;
+  pbAuth?: PBAuthClient;
+  pbAuthOptions?: PBAuthClientOptions;
+};
+
+export type MCPClientId = "claude" | "chatgpt" | "claude-code" | "codex" | "vscode" | "cursor" | "gemini" | "t3-code";
+
+export type PBOAuthClient = {
+  readonly pbAuth: PBAuthClient;
+  currentUser(): RecordModel | null;
+  clearAuth(): void;
+  subscribeAuth(listener: (user: RecordModel | null) => void): () => void;
+  getAuthorizeRequest(query: string | URLSearchParams, signal?: AbortSignal): Promise<AuthorizeRequestInfo>;
+  submitConsent(input: ConsentInput): Promise<ConsentResult>;
+  listGrants(signal?: AbortSignal): Promise<OAuthGrant[]>;
+  revokeGrant(id: string): Promise<void>;
+};

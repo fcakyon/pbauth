@@ -1,0 +1,668 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type PocketBase from "pocketbase";
+import { ClientResponseError, type RecordAuthResponse, type RecordModel } from "pocketbase";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ConnectedApps,
+  createPBOAuthClient,
+  DEFAULT_OAUTH_ROUTE_PREFIX,
+  MCPSetupCard,
+  OAuthConsentCard,
+  PBOAuthError,
+  resolveVerifiedClient,
+  safeHttpUrl,
+  type AuthorizeRequestInfo,
+  type ConsentResult,
+  type OAuthGrant,
+} from "../index";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+
+const USER_RECORD: RecordModel = {
+  id: "usr_1",
+  collectionId: "c_users",
+  collectionName: "users",
+  email: "ada@example.com",
+  name: "Ada Lovelace",
+};
+
+const AUTH_RESPONSE: RecordAuthResponse = {
+  token: "tok_1",
+  record: USER_RECORD,
+};
+
+const SAMPLE_REQUEST: AuthorizeRequestInfo = {
+  client_id: "https://claude.ai/oauth/client.json",
+  client_name: "Claude",
+  client_host: "claude.ai",
+  client_uri: "https://claude.ai",
+  redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+  redirect_host: "claude.ai",
+  local_redirect: false,
+  code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+  code_challenge_method: "S256",
+  resource: "https://api.example.com/mcp",
+  scopes: ["notes:read", "notes:write"],
+  scope_details: [
+    { name: "notes:read", title: "Read notes", description: "Search and read saved notes." },
+    { name: "notes:write", title: "Write notes", description: "Create and update notes." },
+  ],
+  state: "state-123",
+  issuer: "https://api.example.com",
+};
+
+function makeFakePb(initialUser: RecordModel | null = USER_RECORD) {
+  let currentRecord: RecordModel | null = initialUser;
+  const listeners = new Set<() => void>();
+
+  const usersCollection = {
+    listAuthMethods: vi.fn(async () => ({ oauth2: { enabled: false, providers: [] } })),
+    authWithPassword: vi.fn(async () => {
+      currentRecord = USER_RECORD;
+      for (const fn of listeners) fn();
+      return AUTH_RESPONSE;
+    }),
+    create: vi.fn(async () => USER_RECORD),
+    requestVerification: vi.fn(async () => true),
+    requestPasswordReset: vi.fn(async () => true),
+    confirmPasswordReset: vi.fn(async () => true),
+  };
+
+  const send = vi.fn(
+    async (path: string, _opts?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<unknown> => {
+      if (path.endsWith("/methods")) {
+        return {
+          providers: {},
+          email_password: true,
+          signup: true,
+          email_verification: false,
+          password_reset: true,
+        };
+      }
+      if (path.includes("/request")) {
+        return SAMPLE_REQUEST;
+      }
+      return {};
+    },
+  );
+
+  const pb = {
+    authStore: {
+      get isValid() {
+        return currentRecord !== null;
+      },
+      get record() {
+        return currentRecord;
+      },
+      clear: vi.fn(() => {
+        currentRecord = null;
+        for (const fn of listeners) fn();
+      }),
+      save: vi.fn((_token: string, record?: RecordModel | null) => {
+        currentRecord = record ?? null;
+        for (const fn of listeners) fn();
+      }),
+      onChange: vi.fn((cb: () => void) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      }),
+    },
+    collection: vi.fn(() => usersCollection),
+    send,
+    cancelRequest: vi.fn(),
+  };
+
+  return {
+    pb: pb as unknown as PocketBase,
+    rawPb: pb,
+    usersCollection,
+    send,
+    setUser(record: RecordModel | null) {
+      currentRecord = record;
+      for (const fn of listeners) fn();
+    },
+  };
+}
+
+describe("verifiedClient helpers", () => {
+  it("accepts http/https URLs and rejects unsafe schemes", () => {
+    expect(safeHttpUrl("https://claude.ai/cb")?.href).toBe("https://claude.ai/cb");
+    expect(safeHttpUrl("http://localhost:3000/cb")?.href).toBe("http://localhost:3000/cb");
+    expect(safeHttpUrl("javascript:alert(1)")).toBeNull();
+    expect(safeHttpUrl("data:text/html,<script>1</script>")).toBeNull();
+    expect(safeHttpUrl("")).toBeNull();
+  });
+
+  it("identifies verified MCP client hosts, ChatGPT, loopback, and generic hosts", () => {
+    expect(resolveVerifiedClient({ client_id: "https://claude.ai/client.json" })).toEqual({
+      verified: true,
+      host: "claude.ai",
+      label: "Claude",
+      kind: "claude",
+    });
+    expect(resolveVerifiedClient({ client_id: "https://chatgpt.com/meta.json", client_name: "" })).toEqual({
+      verified: true,
+      host: "chatgpt.com",
+      label: "ChatGPT",
+      kind: "chatgpt",
+    });
+    expect(resolveVerifiedClient({ client_id: "http://127.0.0.1:4123/client.json", client_name: "Local CLI" })).toEqual(
+      {
+        verified: false,
+        host: "127.0.0.1",
+        label: "Local CLI",
+        kind: "generic",
+      },
+    );
+    expect(resolveVerifiedClient({ client_id: "dcr-client-1", client_host: "app.example.com" })).toEqual({
+      verified: false,
+      host: "app.example.com",
+      label: "app.example.com",
+      kind: "generic",
+    });
+  });
+});
+
+describe("createPBOAuthClient", () => {
+  it("calls OAuth endpoints with configured routePrefix and maps ClientResponseError details", async () => {
+    const fake = makeFakePb();
+    const grants: OAuthGrant[] = [
+      {
+        id: "tok_1",
+        client_id: "https://claude.ai/oauth/client.json",
+        client_name: "Claude",
+        resource: "https://api.example.com/mcp",
+        scopes: ["notes:read"],
+        access_expires: "2026-12-31T00:00:00Z",
+        created: "2026-12-01T00:00:00Z",
+      },
+    ];
+    const consentResult: ConsentResult = {
+      decision: "approve",
+      redirect_to: "https://claude.ai/api/mcp/auth_callback?code=abc&state=s1",
+      issuer: "https://api.example.com",
+    };
+
+    fake.send.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (path.startsWith("/custom-oauth/request")) return SAMPLE_REQUEST;
+      if (path === "/custom-oauth/consent" && options?.method === "POST") return consentResult;
+      if (path === "/custom-oauth/grants" && !options?.method) return { grants };
+      if (path === "/custom-oauth/grants/tok_1" && options?.method === "DELETE") return null;
+      throw new ClientResponseError({
+        status: 400,
+        response: {
+          error: "invalid_request",
+          error_description: "Missing code_challenge parameter.",
+          back: "https://claude.ai/connectors",
+        },
+      });
+    });
+
+    expect(DEFAULT_OAUTH_ROUTE_PREFIX).toBe("/oauth");
+    const client = createPBOAuthClient(fake.pb, { routePrefix: "custom-oauth/" });
+
+    await expect(client.getAuthorizeRequest("?client_id=https://claude.ai/oauth/client.json")).resolves.toEqual(
+      SAMPLE_REQUEST,
+    );
+    await expect(
+      client.submitConsent({
+        decision: "approve",
+        client_id: SAMPLE_REQUEST.client_id,
+        redirect_uri: SAMPLE_REQUEST.redirect_uri,
+        code_challenge: SAMPLE_REQUEST.code_challenge,
+        code_challenge_method: "S256",
+      }),
+    ).resolves.toEqual(consentResult);
+    await expect(client.listGrants()).resolves.toEqual(grants);
+    await expect(client.revokeGrant("tok_1")).resolves.toBeUndefined();
+
+    fake.send.mockRejectedValueOnce(
+      new ClientResponseError({
+        status: 400,
+        response: {
+          error: "invalid_request",
+          error_description: "Redirect URI mismatch.",
+          back: "https://claude.ai/retry",
+        },
+      }),
+    );
+
+    try {
+      await client.getAuthorizeRequest("client_id=bad");
+      throw new Error("expected rejection");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PBOAuthError);
+      const oauthErr = err as PBOAuthError;
+      expect(oauthErr.status).toBe(400);
+      expect(oauthErr.code).toBe("invalid_request");
+      expect(oauthErr.message).toBe("Redirect URI mismatch.");
+      expect(oauthErr.back).toBe("https://claude.ai/retry");
+    }
+  });
+});
+
+describe("OAuthConsentCard", () => {
+  it("pre-validates request before sign-in and renders safe back link only for http/https URLs", async () => {
+    const fake = makeFakePb(null);
+    fake.send.mockRejectedValueOnce(
+      new ClientResponseError({
+        status: 400,
+        response: {
+          error: "invalid_request",
+          error_description: "PKCE is required.",
+          back: "https://claude.ai/apps",
+        },
+      }),
+    );
+    const client = createPBOAuthClient(fake.pb);
+
+    render(<OAuthConsentCard client={client} query="?client_id=x" />);
+    expect(screen.getByRole("status").textContent).toContain("Checking connection request");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("PKCE is required.");
+    const backLink = screen.getByRole("link", { name: "Back to claude.ai" });
+    expect(backLink.getAttribute("href")).toBe("https://claude.ai/apps");
+  });
+
+  it("drops unsafe javascript: back links on request errors", async () => {
+    const fake = makeFakePb(null);
+    fake.send.mockRejectedValueOnce(
+      new ClientResponseError({
+        status: 400,
+        response: {
+          error: "invalid_request",
+          error_description: "Invalid client.",
+          back: "javascript:alert(1)",
+        },
+      }),
+    );
+    const client = createPBOAuthClient(fake.pb);
+
+    render(<OAuthConsentCard client={client} query="?client_id=bad" />);
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("renders inline AuthCard when signed out and transitions to consent after sign-in", async () => {
+    const fake = makeFakePb(null);
+    const client = createPBOAuthClient(fake.pb);
+
+    render(<OAuthConsentCard client={client} query="?client_id=https://claude.ai/oauth/client.json" appName="Acme" />);
+
+    expect(await screen.findByRole("heading", { name: "Sign in to connect Claude" })).toBeTruthy();
+    expect(screen.getByText("Sign in to Acme to review permissions.")).toBeTruthy();
+
+    fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "ada@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), { target: { value: "supersecret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("heading", { name: "Connect Claude" })).toBeTruthy();
+  });
+
+  it("shows verified badge, local redirect note, scope overrides, account switch, technical details, and submits Allow/Cancel", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    const onRedirect = vi.fn();
+    const localReq: AuthorizeRequestInfo = {
+      ...SAMPLE_REQUEST,
+      redirect_uri: "http://127.0.0.1:51234/callback",
+      redirect_host: "127.0.0.1:51234",
+      local_redirect: true,
+    };
+
+    fake.send.mockImplementation(async (path: string, opts?: { method?: string; body?: unknown }) => {
+      if (path.startsWith("/oauth/request")) return localReq;
+      if (path === "/oauth/consent" && opts?.method === "POST") {
+        const body = opts.body as { decision: string };
+        return {
+          decision: body.decision,
+          redirect_to:
+            body.decision === "approve"
+              ? "http://127.0.0.1:51234/callback?code=code_1&state=state-123"
+              : "http://127.0.0.1:51234/callback?error=access_denied",
+          issuer: localReq.issuer,
+        };
+      }
+      if (path.endsWith("/methods")) {
+        return {
+          providers: {},
+          email_password: true,
+          signup: true,
+          email_verification: false,
+          password_reset: true,
+        };
+      }
+      return {};
+    });
+
+    const client = createPBOAuthClient(fake.pb);
+
+    render(
+      <OAuthConsentCard
+        client={client}
+        query="?client_id=https://claude.ai/oauth/client.json&scope=notes:read%20notes:write"
+        scopeLabels={{ "notes:read": { title: "View all notes", description: "Custom label override." } }}
+        onRedirect={onRedirect}
+      />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Connect Claude" })).toBeTruthy();
+    expect(screen.getByText("Verified · claude.ai")).toBeTruthy();
+    expect(screen.getByText("127.0.0.1:51234 on this device")).toBeTruthy();
+
+    const scopeList = screen.getByRole("list", { name: "Requested permissions" });
+    expect(within(scopeList).getByText("View all notes")).toBeTruthy();
+    expect(within(scopeList).getByText("Custom label override.")).toBeTruthy();
+    expect(within(scopeList).getByText("Write notes")).toBeTruthy();
+    expect(screen.getByText("ada@example.com")).toBeTruthy();
+
+    expect(screen.getByText(localReq.client_id)).toBeTruthy();
+    expect(screen.getByText(localReq.redirect_uri)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => {
+      expect(onRedirect).toHaveBeenCalledWith("http://127.0.0.1:51234/callback?code=code_1&state=state-123");
+    });
+    expect(fake.send).toHaveBeenCalledWith(
+      "/oauth/consent",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.objectContaining({
+          decision: "approve",
+          expected_user_id: "usr_1",
+          scope: "notes:read notes:write",
+        }),
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(onRedirect).toHaveBeenCalledWith("http://127.0.0.1:51234/callback?error=access_denied");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
+    expect(fake.rawPb.authStore.clear).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("heading", { name: "Sign in to connect Claude" })).toBeTruthy();
+  });
+
+  it("blocks unsafe redirect_to targets returned from consent endpoint", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    const onRedirect = vi.fn();
+    fake.send.mockImplementation(async (path: string, opts?: { method?: string }) => {
+      if (path.startsWith("/oauth/request")) return SAMPLE_REQUEST;
+      if (path === "/oauth/consent" && opts?.method === "POST") {
+        return { decision: "approve", redirect_to: "javascript:alert(1)", issuer: SAMPLE_REQUEST.issuer };
+      }
+      return {};
+    });
+
+    const client = createPBOAuthClient(fake.pb);
+    render(<OAuthConsentCard client={client} query="?client_id=x" onRedirect={onRedirect} />);
+
+    await screen.findByRole("heading", { name: "Connect Claude" });
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("unsafe redirect address");
+    expect(onRedirect).not.toHaveBeenCalled();
+  });
+
+  it("supports custom renderSignIn when signed out and transitions to consent once authenticated", async () => {
+    const fake = makeFakePb(null);
+    fake.send.mockImplementation(async (path: string) => {
+      if (path.startsWith("/oauth/request")) return SAMPLE_REQUEST;
+      return {};
+    });
+
+    const client = createPBOAuthClient(fake.pb);
+    render(
+      <OAuthConsentCard
+        client={client}
+        query="?client_id=x"
+        renderSignIn={({ clientLabel, onAuthenticated }) => (
+          <div>
+            <span>Custom login for {clientLabel}</span>
+            <button type="button" onClick={() => onAuthenticated(USER_RECORD)}>
+              Complete custom login
+            </button>
+          </div>
+        )}
+      />,
+    );
+
+    expect(await screen.findByText("Custom login for Claude")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Complete custom login" }));
+    expect(await screen.findByRole("heading", { name: "Connect Claude" })).toBeTruthy();
+  });
+});
+
+describe("ConnectedApps", () => {
+  it("loads grants, retries after errors, shows empty state, and treats 404 revoke as removed", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    const grants: OAuthGrant[] = [
+      {
+        id: "g1",
+        client_id: "https://claude.ai/oauth/client.json",
+        client_name: "Claude",
+        resource: "https://api.example.com/mcp",
+        scopes: ["notes:read"],
+        access_expires: "2026-12-31T00:00:00Z",
+        last_used_at: "2026-12-02T10:00:00Z",
+        created: "2026-12-01T10:00:00Z",
+      },
+      {
+        id: "g2",
+        client_id: "dcr_local",
+        client_name: "Custom CLI",
+        client_host: "localhost",
+        resource: "https://api.example.com/mcp",
+        scopes: ["notes:write"],
+        access_expires: "2026-12-31T00:00:00Z",
+        created: "2026-12-01T10:00:00Z",
+      },
+    ];
+
+    let attempt = 0;
+    fake.send.mockImplementation(async (path: string, opts?: { method?: string }) => {
+      if (path === "/oauth/grants" && !opts?.method) {
+        attempt += 1;
+        if (attempt === 1) {
+          throw new ClientResponseError({ status: 500, response: { message: "Server offline" } });
+        }
+        return { grants };
+      }
+      if (path === "/oauth/grants/g1" && opts?.method === "DELETE") {
+        return null;
+      }
+      if (path === "/oauth/grants/g2" && opts?.method === "DELETE") {
+        throw new ClientResponseError({ status: 404, response: { error: "not_found" } });
+      }
+      return {};
+    });
+
+    const onRevoke = vi.fn();
+    const client = createPBOAuthClient(fake.pb);
+    render(
+      <ConnectedApps client={client} scopeLabels={{ "notes:read": { title: "Read notes" } }} onRevoke={onRevoke} />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain("Loading connected apps");
+    expect((await screen.findByRole("alert")).textContent).toContain("Server offline");
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Verified · claude.ai")).toBeTruthy();
+    expect(screen.getByText("Custom CLI")).toBeTruthy();
+    expect(screen.getByText("Read notes")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Claude" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Verified · claude.ai")).toBeNull();
+    });
+    expect(onRevoke).toHaveBeenCalledWith("g1");
+    expect(screen.getByRole("status").textContent).toContain("Revoked access for Claude.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Custom CLI" }));
+    expect(await screen.findByText("No apps connected yet.")).toBeTruthy();
+    expect(onRevoke).toHaveBeenCalledWith("g2");
+  });
+
+  it("invokes onGrantsLoaded and honors hideWhenEmpty when empty or populated", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    const grants: OAuthGrant[] = [];
+    fake.send.mockImplementation(async () => ({ grants }));
+
+    const onGrantsLoaded = vi.fn();
+    const client = createPBOAuthClient(fake.pb);
+    const { container, rerender } = render(
+      <ConnectedApps client={client} hideWhenEmpty onGrantsLoaded={onGrantsLoaded} />,
+    );
+
+    await waitFor(() => expect(onGrantsLoaded).toHaveBeenCalledWith([]));
+    expect(container.innerHTML).toBe("");
+
+    const loadedGrant: OAuthGrant = {
+      id: "g9",
+      client_id: "claude-connector",
+      client_name: "Claude",
+      resource: "https://api.example.com/mcp",
+      scopes: ["mcp"],
+      access_expires: "2026-12-31T00:00:00Z",
+      created: "2026-12-01T10:00:00Z",
+    };
+    const fakeNonEmpty = makeFakePb(USER_RECORD);
+    fakeNonEmpty.send.mockImplementation(async () => ({ grants: [loadedGrant] }));
+    const onGrantsLoaded2 = vi.fn();
+    rerender(
+      <ConnectedApps client={createPBOAuthClient(fakeNonEmpty.pb)} hideWhenEmpty onGrantsLoaded={onGrantsLoaded2} />,
+    );
+    expect(await screen.findByText("Claude")).toBeTruthy();
+    expect(onGrantsLoaded2).toHaveBeenCalledWith([loadedGrant]);
+  });
+});
+
+describe("MCPSetupCard", () => {
+  it("copies MCP URL and client snippets, warns on loopback URLs, and supports keyboard tab navigation", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    render(<MCPSetupCard mcpUrl="http://localhost:8090/mcp" serverName="Acme Notes" />);
+
+    expect(screen.getByText("http://localhost:8090/mcp")).toBeTruthy();
+    expect(screen.getByText("Web connectors require a publicly reachable HTTPS URL.")).toBeTruthy();
+
+    const claudeLink = screen.getByRole("link", { name: "Add Acme Notes to Claude" });
+    const parsedClaude = new URL(claudeLink.getAttribute("href")!);
+    expect(parsedClaude.searchParams.get("connectorName")).toBe("Acme Notes");
+    expect(parsedClaude.searchParams.get("connectorUrl")).toBe("http://localhost:8090/mcp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("http://localhost:8090/mcp"));
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(8);
+
+    fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
+    expect(screen.getByRole("link", { name: "Open ChatGPT Plugins" }).getAttribute("href")).toBe(
+      "https://chatgpt.com/plugins",
+    );
+
+    fireEvent.keyDown(tabs[1], { key: "ArrowLeft" });
+    expect(screen.getByRole("link", { name: "Add Acme Notes to Claude" })).toBeTruthy();
+
+    fireEvent.keyDown(tabs[0], { key: "End" });
+    expect(screen.getByRole("tabpanel").textContent).toContain("t3_mcp_server_update");
+
+    fireEvent.keyDown(tabs[7], { key: "Home" });
+    expect(screen.getByRole("link", { name: "Add Acme Notes to Claude" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "VS Code" }));
+    expect(screen.getByRole("tabpanel").textContent).toContain('"type": "http"');
+    fireEvent.click(screen.getByRole("button", { name: "Copy VS Code config" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenLastCalledWith(
+        JSON.stringify({ servers: { "acme-notes": { type: "http", url: "http://localhost:8090/mcp" } } }, null, 2),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Codex CLI" }));
+    expect(screen.getByRole("tabpanel").textContent).toContain("codex mcp add acme-notes");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Gemini CLI" }));
+    expect(screen.getByRole("tabpanel").textContent).toContain("gemini mcp add --transport http acme-notes");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Claude Code" }));
+    expect(screen.getByRole("tabpanel").textContent).toContain(
+      "claude mcp add --scope user --transport http acme-notes",
+    );
+  });
+
+  it("does not display Copied when clipboard write rejects", async () => {
+    const writeText = vi.fn(async () => {
+      throw new Error("clipboard blocked");
+    });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    render(<MCPSetupCard mcpUrl="https://notes.example.com/mcp" serverName="Notes" defaultClient="cursor" />);
+    expect(screen.queryByText("Web connectors require a publicly reachable HTTPS URL.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Cursor config" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(screen.queryByText("Copied")).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy Cursor config" }).textContent).toBe("Copy");
+  });
+
+  it("calls onCopy on successful clipboard copy and renders safe docsHref links only", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const onCopy = vi.fn();
+
+    const { rerender } = render(
+      <MCPSetupCard
+        mcpUrl="https://notes.example.com/mcp"
+        serverName="Notes"
+        defaultClient="codex"
+        docsHref="/docs/mcp/"
+        docsLabel="Self-hosting & MCP guide"
+        onCopy={onCopy}
+      />,
+    );
+
+    const docsLink = screen.getByRole("link", { name: "Self-hosting & MCP guide" });
+    expect(docsLink.getAttribute("href")).toBe("/docs/mcp/");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Codex CLI commands" }));
+    await waitFor(() => expect(onCopy).toHaveBeenCalledWith("codex", "codex"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
+    await waitFor(() => expect(onCopy).toHaveBeenCalledWith("url", "codex"));
+
+    rerender(
+      <MCPSetupCard
+        mcpUrl="https://notes.example.com/mcp"
+        serverName="Notes"
+        docsHref="javascript:alert(1)"
+        docsLabel="Bad link"
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "Bad link" })).toBeNull();
+
+    rerender(
+      <MCPSetupCard
+        mcpUrl="https://notes.example.com/mcp"
+        serverName="Notes"
+        docsHref={"/\\evil.example"}
+        docsLabel="Backslash link"
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "Backslash link" })).toBeNull();
+  });
+});
