@@ -413,6 +413,34 @@ describe("OAuthConsentCard", () => {
     expect(alert.textContent).toContain("unsafe redirect address");
     expect(onRedirect).not.toHaveBeenCalled();
   });
+
+  it("supports custom renderSignIn when signed out and transitions to consent once authenticated", async () => {
+    const fake = makeFakePb(null);
+    fake.send.mockImplementation(async (path: string) => {
+      if (path.startsWith("/oauth/request")) return SAMPLE_REQUEST;
+      return {};
+    });
+
+    const client = createPBOAuthClient(fake.pb);
+    render(
+      <OAuthConsentCard
+        client={client}
+        query="?client_id=x"
+        renderSignIn={({ clientLabel, onAuthenticated }) => (
+          <div>
+            <span>Custom login for {clientLabel}</span>
+            <button type="button" onClick={() => onAuthenticated(USER_RECORD)}>
+              Complete custom login
+            </button>
+          </div>
+        )}
+      />,
+    );
+
+    expect(await screen.findByText("Custom login for Claude")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Complete custom login" }));
+    expect(await screen.findByRole("heading", { name: "Connect Claude" })).toBeTruthy();
+  });
 });
 
 describe("ConnectedApps", () => {
@@ -484,6 +512,39 @@ describe("ConnectedApps", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revoke Custom CLI" }));
     expect(await screen.findByText("No apps connected yet.")).toBeTruthy();
     expect(onRevoke).toHaveBeenCalledWith("g2");
+  });
+
+  it("invokes onGrantsLoaded and honors hideWhenEmpty when empty or populated", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    const grants: OAuthGrant[] = [];
+    fake.send.mockImplementation(async () => ({ grants }));
+
+    const onGrantsLoaded = vi.fn();
+    const client = createPBOAuthClient(fake.pb);
+    const { container, rerender } = render(
+      <ConnectedApps client={client} hideWhenEmpty onGrantsLoaded={onGrantsLoaded} />,
+    );
+
+    await waitFor(() => expect(onGrantsLoaded).toHaveBeenCalledWith([]));
+    expect(container.innerHTML).toBe("");
+
+    const loadedGrant: OAuthGrant = {
+      id: "g9",
+      client_id: "claude-connector",
+      client_name: "Claude",
+      resource: "https://api.example.com/mcp",
+      scopes: ["mcp"],
+      access_expires: "2026-12-31T00:00:00Z",
+      created: "2026-12-01T10:00:00Z",
+    };
+    const fakeNonEmpty = makeFakePb(USER_RECORD);
+    fakeNonEmpty.send.mockImplementation(async () => ({ grants: [loadedGrant] }));
+    const onGrantsLoaded2 = vi.fn();
+    rerender(
+      <ConnectedApps client={createPBOAuthClient(fakeNonEmpty.pb)} hideWhenEmpty onGrantsLoaded={onGrantsLoaded2} />,
+    );
+    expect(await screen.findByText("Claude")).toBeTruthy();
+    expect(onGrantsLoaded2).toHaveBeenCalledWith([loadedGrant]);
   });
 });
 
@@ -557,5 +618,51 @@ describe("MCPSetupCard", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(screen.queryByText("Copied")).toBeNull();
     expect(screen.getByRole("button", { name: "Copy Cursor config" }).textContent).toBe("Copy");
+  });
+
+  it("calls onCopy on successful clipboard copy and renders safe docsHref links only", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const onCopy = vi.fn();
+
+    const { rerender } = render(
+      <MCPSetupCard
+        mcpUrl="https://notes.example.com/mcp"
+        serverName="Notes"
+        defaultClient="codex"
+        docsHref="/docs/mcp/"
+        docsLabel="Self-hosting & MCP guide"
+        onCopy={onCopy}
+      />,
+    );
+
+    const docsLink = screen.getByRole("link", { name: "Self-hosting & MCP guide" });
+    expect(docsLink.getAttribute("href")).toBe("/docs/mcp/");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Codex CLI commands" }));
+    await waitFor(() => expect(onCopy).toHaveBeenCalledWith("codex", "codex"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
+    await waitFor(() => expect(onCopy).toHaveBeenCalledWith("url", "codex"));
+
+    rerender(
+      <MCPSetupCard
+        mcpUrl="https://notes.example.com/mcp"
+        serverName="Notes"
+        docsHref="javascript:alert(1)"
+        docsLabel="Bad link"
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "Bad link" })).toBeNull();
+
+    rerender(
+      <MCPSetupCard
+        mcpUrl="https://notes.example.com/mcp"
+        serverName="Notes"
+        docsHref={"/\\evil.example"}
+        docsLabel="Backslash link"
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "Backslash link" })).toBeNull();
   });
 });

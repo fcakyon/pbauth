@@ -112,7 +112,7 @@ func TestConsentPageHeadersAndProtectedHTTPMiddleware(t *testing.T) {
 	accessTok := tokResp["access_token"].(string)
 	refreshTok := tokResp["refresh_token"].(string)
 
-	callMCP := func(method, path, origin, host, bearer string, extraOrigins ...string) *httptest.ResponseRecorder {
+	callMCPWithAccept := func(method, path, origin, host, bearer, accept string, extraOrigins ...string) (*httptest.ResponseRecorder, string) {
 		req := httptest.NewRequest(method, path, strings.NewReader(`{}`))
 		req.Host = host
 		if origin != "" {
@@ -124,8 +124,15 @@ func TestConsentPageHeadersAndProtectedHTTPMiddleware(t *testing.T) {
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
+		if accept != "" {
+			req.Header.Set("Accept", accept)
+		}
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
+		return rec, req.Header.Get("Accept")
+	}
+	callMCP := func(method, path, origin, host, bearer string, extraOrigins ...string) *httptest.ResponseRecorder {
+		rec, _ := callMCPWithAccept(method, path, origin, host, bearer, "", extraOrigins...)
 		return rec
 	}
 
@@ -169,16 +176,45 @@ func TestConsentPageHeadersAndProtectedHTTPMiddleware(t *testing.T) {
 		}
 	}
 
-	// 6. Valid POST normalizes Accept: application/json, binds TokenInfo + e.Auth, and updates last_used_at
-	okRec := callMCP(http.MethodPost, "/mcp", "https://api.example.test", "api.example.test", accessTok)
-	if okRec.Code != http.StatusOK || !strings.Contains(observedAccept, "application/json") || observedUserID != user.Id {
-		t.Fatalf("valid POST /mcp failed: status=%d accept=%q user=%q", okRec.Code, observedAccept, observedUserID)
+	// 6. Valid POST normalizes Accept with application/json + text/event-stream without mutating original request headers
+	for _, tc := range []struct {
+		name      string
+		inAccept  string
+		wantParts []string
+	}{
+		{name: "empty", inAccept: "", wantParts: []string{"application/json", "text/event-stream"}},
+		{name: "wildcard", inAccept: "*/*", wantParts: []string{"application/json", "text/event-stream", "*/*"}},
+		{name: "json_only", inAccept: "application/json", wantParts: []string{"application/json", "text/event-stream"}},
+		{name: "sse_only", inAccept: "text/event-stream", wantParts: []string{"application/json", "text/event-stream"}},
+	} {
+		observedAccept = ""
+		okRec, origAccept := callMCPWithAccept(http.MethodPost, "/mcp", "https://api.example.test", "api.example.test", accessTok, tc.inAccept)
+		if okRec.Code != http.StatusOK || observedUserID != user.Id {
+			t.Fatalf("%s POST /mcp failed: status=%d accept=%q user=%q", tc.name, okRec.Code, observedAccept, observedUserID)
+		}
+		for _, part := range tc.wantParts {
+			if !strings.Contains(observedAccept, part) {
+				t.Fatalf("%s normalized Accept %q missing %q", tc.name, observedAccept, part)
+			}
+		}
+		if origAccept != tc.inAccept {
+			t.Fatalf("%s mutated original request Accept header from %q to %q", tc.name, tc.inAccept, origAccept)
+		}
 	}
 
 	grants, _ := doJSONReq(t, mux, http.MethodGet, "/oauth/grants", pbTok, nil, http.StatusOK)
 	gMap := grants["grants"].([]any)[0].(map[string]any)
+	grantID := gMap["id"].(string)
 	if gMap["last_used_at"] == "" || gMap["last_used_at"] == nil {
 		t.Fatalf("expected last_used_at to be updated on grant: %v", gMap)
+	}
+
+	// HasActiveGrant validates active grant, rejects wrong/empty users, and rejects revoked grants.
+	if !srv.HasActiveGrant(user.Id, grantID) {
+		t.Fatalf("expected HasActiveGrant(%q, %q) = true", user.Id, grantID)
+	}
+	if srv.HasActiveGrant("other-user", grantID) || srv.HasActiveGrant("", grantID) || srv.HasActiveGrant(user.Id, "") {
+		t.Fatal("expected HasActiveGrant to reject wrong or empty user/token IDs")
 	}
 
 	// 7. ExtraTokenVerifier fallback works
@@ -187,8 +223,31 @@ func TestConsentPageHeadersAndProtectedHTTPMiddleware(t *testing.T) {
 		t.Fatalf("ExtraTokenVerifier failed: status=%d extra=%v", extraRec.Code, observedExtraToken)
 	}
 
-	// 8. WithRequiredScopes returns 403 + insufficient_scope
-	insufRec := callMCP(http.MethodPost, "/mcp-admin", "", "api.example.test", accessTok)
+	// Revoking grant flips HasActiveGrant to false
+	doJSONReq(t, mux, http.MethodDelete, "/oauth/grants/"+grantID, pbTok, nil, http.StatusOK)
+	if srv.HasActiveGrant(user.Id, grantID) {
+		t.Fatalf("expected HasActiveGrant(%q, %q) = false after revocation", user.Id, grantID)
+	}
+
+	// 8. Re-issue token after revocation to verify WithRequiredScopes returns 403 + insufficient_scope
+	appResp2, _ := doJSONReq(t, mux, http.MethodPost, "/oauth/consent", pbTok, map[string]any{
+		"decision":              "approve",
+		"expected_user_id":      user.Id,
+		"client_id":             "claude-connector",
+		"redirect_uri":          "https://claude.ai/api/mcp/auth_callback",
+		"code_challenge":        challenge,
+		"code_challenge_method": "S256",
+		"scope":                 "mcp:read",
+	}, http.StatusOK)
+	u2, _ := url.Parse(appResp2["redirect_to"].(string))
+	tokResp2, _ := doForm(t, mux, "/oauth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {"claude-connector"},
+		"code":          {u2.Query().Get("code")},
+		"code_verifier": {verifier},
+	}, nil, http.StatusOK)
+	accessTok2 := tokResp2["access_token"].(string)
+	insufRec := callMCP(http.MethodPost, "/mcp-admin", "", "api.example.test", accessTok2)
 	if insufRec.Code != http.StatusForbidden || !strings.Contains(insufRec.Header().Get("WWW-Authenticate"), `error="insufficient_scope"`) {
 		t.Fatalf("missing scope expected 403 + insufficient_scope, got %d (%q)", insufRec.Code, insufRec.Header().Get("WWW-Authenticate"))
 	}

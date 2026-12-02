@@ -172,6 +172,17 @@ func (s *Server) buildProtectedConfig(defaultPath string, opts ...ProtectedOptio
 	return cfg
 }
 
+// HasActiveGrant reports whether tokenID is an unrevoked OAuth grant belonging to userID.
+func (s *Server) HasActiveGrant(userID, tokenID string) bool {
+	userID = strings.TrimSpace(userID)
+	tokenID = strings.TrimSpace(tokenID)
+	if s == nil || s.app == nil || userID == "" || tokenID == "" {
+		return false
+	}
+	rec, err := s.app.FindFirstRecordByData(s.collections.Tokens, "token_id", tokenID)
+	return err == nil && rec != nil && !rec.GetBool("revoked") && rec.GetString("user") == userID
+}
+
 // VerifyAccessToken validates an opaque access token issued by this Server, checking hash match,
 // revocation, expiration, RFC 8707 resource binding, and active user authorization.
 func (s *Server) VerifyAccessToken(ctx context.Context, token string, _ *http.Request) (*TokenInfo, error) {
@@ -283,6 +294,7 @@ func (s *Server) protectedMiddleware(handler http.Handler, cfg protectedConfig) 
 			return
 		}
 		if r.Method == http.MethodPost {
+			r = r.Clone(r.Context())
 			normalizePOSTAccept(r.Header)
 		}
 
@@ -424,19 +436,29 @@ func canonicalHostPort(scheme, hostPort string) string {
 
 func normalizePOSTAccept(h http.Header) {
 	values := h.Values("Accept")
-	if len(values) == 0 {
-		h.Set("Accept", "application/json")
+	joined := strings.TrimSpace(strings.Join(values, ", "))
+	if joined == "" {
+		h.Set("Accept", "application/json, text/event-stream")
 		return
 	}
-	joined := strings.ToLower(strings.Join(values, ", "))
-	if strings.Contains(joined, "application/json") {
+	lower := strings.ToLower(joined)
+	hasJSON := strings.Contains(lower, "application/json")
+	hasSSE := strings.Contains(lower, "text/event-stream")
+	if hasJSON && hasSSE {
 		return
 	}
-	if strings.TrimSpace(joined) == "*/*" {
-		h.Set("Accept", "application/json, */*")
+	var add []string
+	if !hasJSON {
+		add = append(add, "application/json")
+	}
+	if !hasSSE {
+		add = append(add, "text/event-stream")
+	}
+	if joined == "*/*" {
+		h.Set("Accept", strings.Join(add, ", ")+", */*")
 		return
 	}
-	h.Set("Accept", strings.Join(values, ", ")+", application/json")
+	h.Set("Accept", joined+", "+strings.Join(add, ", "))
 }
 
 func extractBearerToken(headerVal string) (string, bool) {

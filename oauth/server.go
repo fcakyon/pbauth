@@ -1202,7 +1202,7 @@ func verifyResolvedClientAuth(client *resolvedClient, clientSecret string) error
 
 func (s *Server) authenticateTokenClient(r *core.RequestEvent) (*resolvedClient, int, map[string]any) {
 	clientID, clientSecret, _, conflict := extractClientCredentials(r.Request)
-	if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown")+":"+clientID, 60) {
+	if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown")+":"+clientID, 300) {
 		return nil, http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "token rate limit exceeded")
 	}
 	if conflict {
@@ -1242,7 +1242,7 @@ func (s *Server) handleToken(r *core.RequestEvent) error {
 			writeCORSJSON(r.Response, http.StatusBadRequest, oauthErrorBody("unsupported_grant_type", "jwt-bearer grant is not enabled"))
 			return nil
 		}
-		if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown"), 60) {
+		if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown"), 300) {
 			writeCORSJSON(r.Response, http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "token rate limit exceeded"))
 			return nil
 		}

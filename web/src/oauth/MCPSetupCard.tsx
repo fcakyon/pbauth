@@ -1,6 +1,7 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Theme } from "../types";
 import type { MCPClientId } from "./types";
+import { safeHttpUrl } from "./verifiedClient";
 
 export type MCPSetupCardProps = {
   mcpUrl: string;
@@ -10,6 +11,9 @@ export type MCPSetupCardProps = {
   title?: string;
   description?: ReactNode;
   defaultClient?: MCPClientId;
+  onCopy?: (key: string, client: MCPClientId) => void;
+  docsHref?: string;
+  docsLabel?: string;
 };
 
 type ClientTab = {
@@ -60,6 +64,15 @@ async function copyToClipboard(text: string): Promise<boolean> {
   return false;
 }
 
+function safeDocsHref(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) {
+    return trimmed;
+  }
+  return safeHttpUrl(trimmed)?.href ?? null;
+}
+
 /**
  * MCPSetupCard renders a copyable MCP server URL alongside an interactive client switcher
  * for Claude, ChatGPT, Claude Code, Codex CLI, VS Code, Cursor, Gemini CLI, and T3 Code.
@@ -72,6 +85,9 @@ export function MCPSetupCard({
   title = "Connect an AI client",
   description = "Copy your MCP server URL or pick a client for setup instructions.",
   defaultClient = "claude",
+  onCopy,
+  docsHref,
+  docsLabel = "MCP guide",
 }: MCPSetupCardProps): ReactNode {
   const id = useId();
   const [selected, setSelected] = useState<MCPClientId>(defaultClient);
@@ -79,12 +95,14 @@ export function MCPSetupCard({
 
   const slug = serverSlug?.trim() || slugifyServerName(serverName);
   const localUrl = isLocalMcpUrl(mcpUrl);
+  const docsUrl = safeDocsHref(docsHref);
   const claudeConnectHref = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent(serverName)}&connectorUrl=${encodeURIComponent(mcpUrl)}`;
   const chatgptPluginsHref = "https://chatgpt.com/plugins";
 
   const copy = async (key: string, value: string) => {
     if (await copyToClipboard(value)) {
       setCopiedKey(key);
+      onCopy?.(key, selected);
     }
   };
 
@@ -158,7 +176,17 @@ export function MCPSetupCard({
         <h2 className="pbauth-card__title" id={`${id}-title`}>
           {title}
         </h2>
-        {description ? <p className="pbauth-card__subtitle">{description}</p> : null}
+        {description || docsUrl ? (
+          <p className="pbauth-card__subtitle">
+            {description}
+            {description && docsUrl ? " " : null}
+            {docsUrl ? (
+              <a className="pbauth-link pbauth-link--small" href={docsUrl} target="_blank" rel="noopener noreferrer">
+                {docsLabel}
+              </a>
+            ) : null}
+          </p>
+        ) : null}
       </header>
 
       <div className="pbauth-card__body">

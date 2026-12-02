@@ -45,12 +45,19 @@ export function AuthorizePage() {
   return <OAuthConsentCard client={oauthClient} appName="Acme" />;
 }
 
-export function ConnectedAppsSection() {
+export function SettingsIntegrationsPage() {
   return (
     <>
-      <MCPSetupCard mcpUrl="https://api.example.com/mcp" serverName="Acme" />
-      <ConnectedApps client={oauthClient} />
+      <MCPSetupCard
+        mcpUrl="https://api.example.com/mcp"
+        serverName="Acme"
+        docsHref="/docs/mcp/"
+        onCopy={(key, client) => console.log(key, client)}
+      />
+      <ConnectedApps client={oauthClient} hideWhenEmpty onGrantsLoaded={(grants) => console.log(grants.length)} />
     </>
   );
 }
 ```
+
+`OAuthConsentCard` supports `renderSignIn` to swap out the default inline `AuthCard`, `ConnectedApps` supports `hideWhenEmpty` and `onGrantsLoaded`, and `MCPSetupCard` supports `onCopy`, `docsHref`, and `docsLabel`.

@@ -10,6 +10,8 @@ export type ConnectedAppsProps = {
   title?: string;
   description?: ReactNode;
   scopeLabels?: Record<string, { title: string; description?: string }>;
+  hideWhenEmpty?: boolean;
+  onGrantsLoaded?: (grants: OAuthGrant[]) => void;
   onRevoke?: (id: string) => void;
 };
 
@@ -32,6 +34,8 @@ export function ConnectedApps({
   title = "Connected apps",
   description = "Apps and AI assistants authorized to access your account.",
   scopeLabels,
+  hideWhenEmpty = false,
+  onGrantsLoaded,
   onRevoke,
 }: ConnectedAppsProps): ReactNode {
   const id = useId();
@@ -40,13 +44,18 @@ export function ConnectedApps({
   const [revokingId, setRevokingId] = useState("");
   const [message, setMessage] = useState<StatusMessage>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const onGrantsLoadedRef = useRef(onGrantsLoaded);
+  onGrantsLoadedRef.current = onGrantsLoaded;
 
   useEffect(() => {
     const controller = new AbortController();
     setLoad({ kind: "loading" });
     client.listGrants(controller.signal).then(
       (grants) => {
-        if (!controller.signal.aborted) setLoad({ kind: "ready", grants });
+        if (!controller.signal.aborted) {
+          setLoad({ kind: "ready", grants });
+          onGrantsLoadedRef.current?.(grants);
+        }
       },
       (error) => {
         if (controller.signal.aborted) return;
@@ -106,6 +115,9 @@ export function ConnectedApps({
       </>
     );
   } else if (load.grants.length === 0) {
+    if (hideWhenEmpty && !message) {
+      return null;
+    }
     body = <p className="pbauth-note">No apps connected yet.</p>;
   } else {
     body = (

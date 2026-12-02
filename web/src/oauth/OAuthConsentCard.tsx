@@ -6,6 +6,12 @@ import { PBOAuthError } from "./client";
 import type { AuthorizeRequestInfo, ConsentDecision, PBOAuthClient } from "./types";
 import { resolveVerifiedClient, safeHttpUrl } from "./verifiedClient";
 
+export type OAuthConsentSignInContext = {
+  info: AuthorizeRequestInfo;
+  clientLabel: string;
+  onAuthenticated: (record: RecordModel) => void;
+};
+
 export type OAuthConsentCardProps = {
   client: PBOAuthClient;
   /** query overrides `window.location.search` when validating the authorization request. */
@@ -17,6 +23,8 @@ export type OAuthConsentCardProps = {
   scopeLabels?: Record<string, { title: string; description?: string }>;
   /** authCardProps customizes the inline AuthCard shown while the visitor is signed out. */
   authCardProps?: Omit<Partial<AuthCardProps>, "client" | "onAuthenticated" | "theme">;
+  /** renderSignIn replaces the default AuthCard when signed out (useful for custom host login flows). */
+  renderSignIn?: (context: OAuthConsentSignInContext) => ReactNode;
   /** onRedirect overrides `window.location.assign` after Allow or Cancel succeeds. */
   onRedirect?: (url: string) => void;
 };
@@ -48,6 +56,7 @@ export function OAuthConsentCard({
   appName,
   scopeLabels,
   authCardProps,
+  renderSignIn,
   onRedirect,
 }: OAuthConsentCardProps): ReactNode {
   const id = useId();
@@ -133,6 +142,15 @@ export function OAuthConsentCard({
   const resolved = resolveVerifiedClient(info);
 
   if (!user) {
+    if (renderSignIn) {
+      return renderSignIn({
+        info,
+        clientLabel: resolved.label,
+        onAuthenticated: (record) => {
+          setUser(record);
+        },
+      });
+    }
     return (
       <AuthCard
         {...authCardProps}

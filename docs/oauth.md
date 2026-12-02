@@ -139,8 +139,8 @@ oauthSrv.MountProtectedHTTP(se.Router, "/mcp", mcpHandler,
 )
 ```
 
-- `ProtectedMiddleware` enforces exact `Origin` allowlists (defaulting to `Issuer()`), `Host` header validation (supporting loopback hostnames when `PublicURL` is loopback), `Accept: application/json` normalization on `POST`, Bearer authentication BEFORE method checks (emitting RFC 9728 `WWW-Authenticate` `Bearer resource_metadata=...` challenges on `401` and `403`), required scopes, and per-grant rate limiting (`429` + `Retry-After: 60`).
-- Read the verified caller inside downstream handlers with `oauth.TokenInfoFromContext(r.Context())` and enforce per-tool scopes with `oauth.RequireScopes(ctx, "notes:write")`. On PocketBase routes, `MountProtectedHTTP` also sets `e.Auth` to the resolved user record.
+- `ProtectedMiddleware` enforces exact `Origin` allowlists (defaulting to `Issuer()`), `Host` header validation (supporting loopback hostnames when `PublicURL` is loopback), cloned `POST` `Accept` normalization adding `application/json` and `text/event-stream`, Bearer authentication BEFORE method checks (emitting RFC 9728 `WWW-Authenticate` `Bearer resource_metadata=...` challenges on `401` and `403`), required scopes, and per-grant rate limiting (`429` + `Retry-After: 60`).
+- Read the verified caller inside downstream handlers with `oauth.TokenInfoFromContext(r.Context())`, enforce per-tool scopes with `oauth.RequireScopes(ctx, "notes:write")`, and verify active viewer links against grant revocation via `oauthSrv.HasActiveGrant(userID, tokenID)`. On PocketBase routes, `MountProtectedHTTP` also sets `e.Auth` to the resolved user record.
 - Pass `Config.ExtraTokenVerifier` to also accept existing first-party bearer credentials such as PocketBase auth JWTs alongside `pbo_at_...` tokens.
 
 ## Custom collection names
@@ -185,6 +185,6 @@ export function SettingsIntegrationsPage() {
 }
 ```
 
-- `OAuthConsentCard` pre-validates query parameters via `GET /oauth/request` before login, renders `AuthCard` inline when signed out, displays verified host badges (`claude.ai`, `claude.com`, `chatgpt.com`, `openai.com`), requested permission titles/descriptions (`scopeLabels` override supported), account switcher, collapsible technical details, `expected_user_id` protection, and `safeHttpUrl` redirect validation.
-- `ConnectedApps` loads `GET /oauth/grants`, retries failed loads, displays verified badges and granted scopes, and revokes grants via `DELETE /oauth/grants/{id}` (treating `404` as already revoked).
-- `MCPSetupCard` renders a copyable MCP server URL, loopback HTTPS warning when applicable, direct connectors for Claude and ChatGPT, and keyboard-accessible setup snippets for Claude Code, Codex CLI, VS Code, Cursor, Gemini CLI, and T3 Code.
+- `OAuthConsentCard` pre-validates query parameters via `GET /oauth/request` before login, renders `AuthCard` inline (or a custom `renderSignIn` component) when signed out, displays verified host badges (`claude.ai`, `claude.com`, `chatgpt.com`, `openai.com`), requested permission titles/descriptions (`scopeLabels` override supported), account switcher, collapsible technical details, `expected_user_id` protection, and `safeHttpUrl` redirect validation.
+- `ConnectedApps` loads `GET /oauth/grants`, notifies `onGrantsLoaded`, optionally hides empty state via `hideWhenEmpty`, retries failed loads, displays verified badges and granted scopes, and revokes grants via `DELETE /oauth/grants/{id}` (treating `404` as already revoked).
+- `MCPSetupCard` renders a copyable MCP server URL, optional header docs link (`docsHref` and `docsLabel`), copy analytics hook (`onCopy`), loopback HTTPS warning when applicable, direct connectors for Claude and ChatGPT, and keyboard-accessible setup snippets for Claude Code, Codex CLI, VS Code, Cursor, Gemini CLI, and T3 Code.
