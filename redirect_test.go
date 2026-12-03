@@ -545,8 +545,9 @@ func TestSameTabOAuthStaysOutOfActivityLogAndCapsReturnTo(t *testing.T) {
 		return rec
 	}
 
-	// Over the cap a return_to keeps only its path, a path over the cap falls back to "/", and a fragment keeps its escapes.
-	for returnTo, want := range map[string]string{"/signin?next=" + strings.Repeat("a", 2048): "/signin#", "/" + strings.Repeat("a", 2048): "/#", "/p#x%25y": "/p#x%25y&"} {
+	// A long authorize URL stays whole, over the cap only the path stays, a path over it becomes "/", fragments keep escapes.
+	authorize := "/oauth/authorize?state=" + strings.Repeat("a", 4096)
+	for returnTo, want := range map[string]string{authorize: authorize + "#", "/signin?next=" + strings.Repeat("a", 8192): "/signin#", "/" + strings.Repeat("a", 8192): "/#", "/p#x%25y": "/p#x%25y&"} {
 		start := serve("/api/auth/oauth/google/start?login_hint=lin%40gmail.com&return_to="+url.QueryEscape(returnTo), nil)
 		loc, _ := url.Parse(start.Header().Get("Location"))
 		callback := serve("/api/oauth2-redirect?code=g-log-1&state="+url.QueryEscape(loc.Query().Get("state")), findStateCookie(start))

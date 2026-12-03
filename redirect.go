@@ -34,7 +34,8 @@ const (
 	oauthTxTTL           = 10 * time.Minute
 	oauthTicketTTL       = 60 * time.Second
 	// A start keeps return_to in memory for oauthTxTTL, so one over this cap keeps only its path, or "/" if that is over too.
-	maxReturnToLen = 2048
+	// 8 KB fits long OAuth authorize URLs.
+	maxReturnToLen = 8192
 )
 
 var (
