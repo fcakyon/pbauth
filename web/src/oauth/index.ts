@@ -8,6 +8,7 @@ export type {
   TextDirection,
 } from "../i18n";
 export { createPBOAuthClient, DEFAULT_OAUTH_ROUTE_PREFIX, PBOAuthError } from "./client";
+export { ClientLogo } from "./ClientLogo";
 export { ConnectedApps, type ConnectedAppsProps } from "./ConnectedApps";
 export { MCPSetupCard, type MCPSetupCardProps } from "./MCPSetupCard";
 export { OAuthConsentCard, type OAuthConsentCardProps, type OAuthConsentSignInContext } from "./OAuthConsentCard";

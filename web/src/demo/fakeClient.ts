@@ -1,4 +1,5 @@
 import { getTokenPayload, type RecordModel } from "pocketbase";
+import type { AuthorizeRequestInfo, OAuthGrant, PBOAuthClient } from "../oauth/types";
 import { PROVIDER_META } from "../providers";
 import type {
   ConnectedAccount,
@@ -145,5 +146,119 @@ export function createDemoClient(settings: () => DemoSettings): PBAuthClient {
       remembered = profile;
     },
     completeRedirect: async () => ({ kind: "none" }),
+  };
+}
+
+export type DemoOAuthClientKind = "codex" | "claude" | "generic";
+
+const OAUTH_BASE = {
+  code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+  code_challenge_method: "S256",
+  resource: "https://notes.example.com/mcp",
+  scopes: ["notes:read", "notes:write", "notes:ask", "profile:read"],
+  scope_details: [
+    { name: "notes:read", title: "Read notes", description: "Search and read your notes, files and saved links." },
+    { name: "notes:write", title: "Create and edit notes", description: "Add notes and update the ones you own." },
+    { name: "notes:ask", title: "Ask questions", description: "Answers grounded in your notes." },
+    { name: "profile:read", title: "Read profile", description: "Your name and email address." },
+  ],
+  state: "demo-state",
+  issuer: "https://notes.example.com",
+};
+
+/** DEMO_OAUTH_REQUESTS are the consent requests the playground shows for each client kind. */
+export const DEMO_OAUTH_REQUESTS: Record<DemoOAuthClientKind, AuthorizeRequestInfo> = {
+  codex: {
+    ...OAUTH_BASE,
+    client_id: "https://chatgpt.com/oauth/codex/client.json",
+    client_name: "Codex",
+    client_host: "chatgpt.com",
+    redirect_uri: "http://127.0.0.1:1455/auth/callback",
+    redirect_host: "127.0.0.1",
+    local_redirect: true,
+  },
+  claude: {
+    ...OAUTH_BASE,
+    client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+    client_name: "Claude",
+    client_host: "claude.ai",
+    redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+    redirect_host: "claude.ai",
+    local_redirect: false,
+  },
+  generic: {
+    ...OAUTH_BASE,
+    client_id: "dcr_8f2c41d9a0b7e6c35d14",
+    client_name: "Notes Sync",
+    redirect_uri: "https://notes-sync.example.net/oauth/callback",
+    redirect_host: "notes-sync.example.net",
+    local_redirect: false,
+  },
+};
+
+/**
+ * createDemoOAuthClient is an in-memory PBOAuthClient for the playground: a signed-in user, one consent request per
+ * client kind and three connected apps. Allow and Cancel resolve to the request's redirect URI.
+ */
+export function createDemoOAuthClient(pbAuth: PBAuthClient, request: () => AuthorizeRequestInfo): PBOAuthClient {
+  let user: RecordModel | null = record("ada.lovelace@gmail.com");
+  const listeners = new Set<(next: RecordModel | null) => void>();
+  let grants: OAuthGrant[] = [
+    {
+      id: "grant-claude",
+      client_id: DEMO_OAUTH_REQUESTS.claude.client_id,
+      client_name: "Claude",
+      resource: OAUTH_BASE.resource,
+      scopes: ["notes:read", "notes:ask"],
+      access_expires: "2027-01-02T10:00:00Z",
+      last_used_at: "2026-12-02T09:12:00Z",
+      created: "2026-11-18T10:00:00Z",
+    },
+    {
+      id: "grant-codex",
+      client_id: DEMO_OAUTH_REQUESTS.codex.client_id,
+      client_name: "Codex",
+      resource: OAUTH_BASE.resource,
+      scopes: ["notes:read", "notes:write"],
+      access_expires: "2027-01-02T10:00:00Z",
+      created: "2026-11-29T16:40:00Z",
+    },
+    {
+      id: "grant-generic",
+      client_id: DEMO_OAUTH_REQUESTS.generic.client_id,
+      client_name: "Notes Sync",
+      resource: OAUTH_BASE.resource,
+      scopes: ["notes:read"],
+      access_expires: "2027-01-02T10:00:00Z",
+      created: "2026-10-04T08:00:00Z",
+    },
+  ];
+  const setUser = (next: RecordModel | null) => {
+    user = next;
+    for (const listener of listeners) listener(next);
+  };
+  return {
+    pbAuth,
+    currentUser: () => user,
+    clearAuth: () => setUser(null),
+    subscribeAuth(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getAuthorizeRequest: () => wait(150).then(request),
+    async submitConsent(input) {
+      await wait(400);
+      const target = new URL(input.redirect_uri);
+      target.searchParams.set(
+        input.decision === "approve" ? "code" : "error",
+        input.decision === "approve" ? "demo-code" : "access_denied",
+      );
+      return { decision: input.decision, redirect_to: target.href, issuer: OAUTH_BASE.issuer };
+    },
+    listGrants: () => wait(200).then(() => grants),
+    async revokeGrant(id) {
+      await wait(350);
+      grants = grants.filter((grant) => grant.id !== id);
+    },
   };
 }

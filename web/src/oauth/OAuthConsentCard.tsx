@@ -11,9 +11,10 @@ import {
   type TextDirection,
 } from "../i18n";
 import type { Theme } from "../types";
+import { ClientHost, ClientLogo } from "./ClientLogo";
 import { PBOAuthError } from "./client";
 import type { AuthorizeRequestInfo, ConsentDecision, PBOAuthClient } from "./types";
-import { resolveVerifiedClient, safeHttpUrl } from "./verifiedClient";
+import { resolveVerifiedClient, safeHttpUrl, shouldShowRedirectDestination } from "./verifiedClient";
 
 export type OAuthConsentSignInContext = {
   info: AuthorizeRequestInfo;
@@ -26,8 +27,15 @@ export type OAuthConsentCardProps = {
   /** query overrides `window.location.search` when validating the authorization request. */
   query?: string;
   theme?: Theme;
+  /** brand sits beside the client logo in the connection header. Pass a mark tile or a full lockup. */
   brand?: ReactNode;
+  /** appIcon draws the host app's mark in a tile paired with the client logo. It takes precedence over `brand` there. */
+  appIcon?: ReactNode;
+  /** clientIcon replaces the detected client logo inside its tile. */
+  clientIcon?: ReactNode;
   appName?: string;
+  /** showScopeCodes lists raw scope names next to each permission. They always stay in Technical details. */
+  showScopeCodes?: boolean;
   /** scopeLabels maps scope names to custom titles and descriptions on the consent screen. */
   scopeLabels?: Record<string, { title: string; description?: string }>;
   /** authCardProps customizes the inline AuthCard shown while the visitor is signed out. */
@@ -56,16 +64,19 @@ function defaultReturnTo(): string | undefined {
 }
 
 /**
- * OAuthConsentCard pre-validates the OAuth 2.1 request before authentication, renders AuthCard
- * inline when signed out, and presents verified client metadata, requested scopes, account switcher,
- * collapsible technical details, and Allow/Cancel actions once signed in.
+ * OAuthConsentCard pre-validates the OAuth 2.1 request before authentication and renders AuthCard inline when signed
+ * out. Signed in, it pairs the client logo with the host app, names the verified client host, lists the requested
+ * permissions in plain words and offers the account switcher, Allow and Cancel, and collapsible technical details.
  */
 export function OAuthConsentCard({
   client,
   query,
   theme = "auto",
   brand,
+  appIcon,
+  clientIcon,
   appName,
+  showScopeCodes = false,
   scopeLabels,
   authCardProps,
   renderSignIn,
@@ -110,6 +121,8 @@ export function OAuthConsentCard({
     return () => controller.abort();
   }, [client, effectiveQuery, o.couldNotVerifyError]);
 
+  const headerBrand = appIcon ? <span className="pbauth-oauth-tile">{appIcon}</span> : brand;
+
   if (load.kind === "loading") {
     return (
       <section
@@ -119,7 +132,7 @@ export function OAuthConsentCard({
         aria-labelledby={`${id}-title`}
       >
         <header className="pbauth-card__header">
-          {brand ? <div className="pbauth-card__brand">{brand}</div> : null}
+          {headerBrand ? <div className="pbauth-card__brand">{headerBrand}</div> : null}
           <h2 id={`${id}-title`} className="pbauth-card__title">
             {o.connectAnAppTitle}
           </h2>
@@ -142,7 +155,7 @@ export function OAuthConsentCard({
         aria-labelledby={`${id}-title`}
       >
         <header className="pbauth-card__header">
-          {brand ? <div className="pbauth-card__brand">{brand}</div> : null}
+          {headerBrand ? <div className="pbauth-card__brand">{headerBrand}</div> : null}
           <h2 id={`${id}-title`} className="pbauth-card__title">
             {o.connectAnAppTitle}
           </h2>
@@ -186,7 +199,7 @@ export function OAuthConsentCard({
         locale={authCardProps?.locale ?? locale}
         dir={authCardProps?.dir ?? dir}
         messages={mergedAuthMessages}
-        brand={brand ?? authCardProps?.brand}
+        brand={headerBrand ?? authCardProps?.brand}
         title={authCardProps?.title ?? formatMessage(o.signInToConnectClient, { client: resolved.label })}
         description={
           authCardProps?.description ??
@@ -245,7 +258,6 @@ export function OAuthConsentCard({
     }
   };
 
-  const targetHost = info.redirect_host || info.redirect_uri;
 
   return (
     <section
@@ -255,56 +267,66 @@ export function OAuthConsentCard({
       aria-labelledby={`${id}-title`}
     >
       <header className="pbauth-card__header pbauth-oauth-consent__header">
-        {brand ? <div className="pbauth-card__brand">{brand}</div> : null}
+        <div className="pbauth-oauth-pair">
+          <span className="pbauth-oauth-tile" aria-hidden="true">
+            {clientIcon ?? <ClientLogo kind={resolved.kind} theme={theme} />}
+          </span>
+          {headerBrand ? (
+            <>
+              <span className="pbauth-oauth-pair__link" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M4 9h16l-4-4M20 15H4l4 4" />
+                </svg>
+              </span>
+              <span className="pbauth-oauth-pair__app">{headerBrand}</span>
+            </>
+          ) : null}
+        </div>
         <h2 id={`${id}-title`} className="pbauth-card__title">
           {renderRichMessage(o.connectClientTitle, {
             client: <span translate="no">{resolved.label}</span>,
           })}
         </h2>
-        <div className="pbauth-oauth-client-meta">
-          {resolved.verified ? (
-            <span className="pbauth-badge pbauth-badge--verified" translate="no">
-              {formatMessage(o.verifiedHostBadge, { host: resolved.host })}
-            </span>
-          ) : resolved.host ? (
-            <span className="pbauth-badge" translate="no">
-              {resolved.host}
-            </span>
-          ) : null}
-        </div>
-        <p className="pbauth-card__subtitle">
-          {o.returnsToPrefix}{" "}
-          <strong translate="no" dir="ltr">
-            {info.local_redirect ? formatMessage(o.onThisDeviceSuffix, { host: targetHost }) : targetHost}
-          </strong>
-        </p>
+        {resolved.host ? (
+          <p className="pbauth-oauth-trust">
+            <ClientHost info={resolved} verifiedLabel={o.verifiedLabel} />
+          </p>
+        ) : null}
+        {shouldShowRedirectDestination(info, resolved) ? (
+          <p className="pbauth-card__subtitle pbauth-oauth-destination">
+            {o.returnsToPrefix}{" "}
+            <strong translate="no" dir="ltr">
+              {info.redirect_host.toLowerCase()}
+            </strong>
+          </p>
+        ) : null}
       </header>
 
       <div className="pbauth-card__body">
         <div className="pbauth-oauth-section">
-          <h3 className="pbauth-linked__heading" id={`${id}-scopes`}>
-            {o.requestedPermissionsHeading}
+          <h3 className="pbauth-oauth-section__title" id={`${id}-scopes`}>
+            {renderRichMessage(o.permissionsIntro, { client: <span translate="no">{resolved.label}</span> })}
           </h3>
-          <ul className="pbauth-list pbauth-oauth-scopes" aria-labelledby={`${id}-scopes`}>
+          <ul className="pbauth-oauth-scopes" aria-labelledby={`${id}-scopes`}>
             {info.scopes.map((scopeName) => {
               const override = scopeLabels?.[scopeName];
               const serverMeta = detailByName.get(scopeName);
               const title = override?.title ?? serverMeta?.title ?? scopeName;
               const desc = override?.description ?? serverMeta?.description;
               return (
-                <li key={scopeName} className="pbauth-list__item pbauth-oauth-scope">
-                  <span className="pbauth-oauth-scope__icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24">
-                      <path d="m5 12.5 4.5 4.5L19 7.5" />
-                    </svg>
+                <li key={scopeName} className="pbauth-oauth-scope">
+                  <svg className="pbauth-oauth-scope__check" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m5 12.5 4.5 4.5L19 7.5" />
+                  </svg>
+                  <span className="pbauth-oauth-scope__text">
+                    <span className="pbauth-oauth-scope__title">{title}</span>
+                    {desc ? <span className="pbauth-oauth-scope__desc">{desc}</span> : null}
                   </span>
-                  <span className="pbauth-list__text">
-                    <span className="pbauth-list__name">{title}</span>
-                    {desc ? <span className="pbauth-list__detail pbauth-oauth-scope__desc">{desc}</span> : null}
-                  </span>
-                  <code className="pbauth-badge pbauth-oauth-scope__code" translate="no" dir="ltr">
-                    {scopeName}
-                  </code>
+                  {showScopeCodes ? (
+                    <code className="pbauth-oauth-scope__code" translate="no" dir="ltr">
+                      {scopeName}
+                    </code>
+                  ) : null}
                 </li>
               );
             })}
@@ -312,15 +334,15 @@ export function OAuthConsentCard({
         </div>
 
         <div className="pbauth-oauth-account">
-          <div className="pbauth-oauth-account__info">
-            <span className="pbauth-note">{o.signedInAs}</span>
+          <p className="pbauth-oauth-account__info">
+            {o.signedInAs}{" "}
             <strong className="pbauth-oauth-account__email" translate="no" dir="ltr">
               {accountLabel}
             </strong>
-          </div>
+          </p>
           <button
             type="button"
-            className="pbauth-link pbauth-link--small"
+            className="pbauth-oauth-account__switch"
             disabled={busyDecision !== null}
             onClick={() => {
               client.clearAuth();
@@ -361,7 +383,12 @@ export function OAuthConsentCard({
         </div>
 
         <details className="pbauth-oauth-details">
-          <summary>{o.technicalDetailsSummary}</summary>
+          <summary>
+            {o.technicalDetailsSummary}
+            <svg className="pbauth-oauth-details__chevron" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m7 10 5 5 5-5" />
+            </svg>
+          </summary>
           <dl className="pbauth-oauth-tech" translate="no" dir="ltr">
             <div>
               <dt>{o.clientIdLabel}</dt>

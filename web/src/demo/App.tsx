@@ -11,9 +11,19 @@ import {
   type MergeConflict,
   type PBAuthLocalePack,
 } from "../index";
+import { ConnectedApps, MCPSetupCard, OAuthConsentCard } from "../oauth";
 import type { EmailVerificationMode, ProviderId, PublicMethods, RememberedLogin, Theme } from "../types";
-import { createDemoClient, demoToken, type DemoSettings } from "./fakeClient";
+import {
+  createDemoClient,
+  createDemoOAuthClient,
+  DEMO_OAUTH_REQUESTS,
+  demoToken,
+  type DemoOAuthClientKind,
+  type DemoSettings,
+} from "./fakeClient";
 
+type View = "auth" | "oauth";
+type AppMark = "icon" | "lockup" | "none";
 type Preview = "sign-in" | "sign-up" | "forgot" | "verify" | "verify-expired" | "reset";
 type Remembered = "inline" | "collapsed" | "first";
 type Frame = "desktop" | "mobile";
@@ -73,6 +83,38 @@ const THEMES: Option<Theme>[] = [
   { id: "auto", label: "Auto" },
 ];
 
+const VIEWS: Option<View>[] = [
+  { id: "auth", label: "Sign-in" },
+  { id: "oauth", label: "OAuth & MCP" },
+];
+const OAUTH_CLIENTS: Option<DemoOAuthClientKind>[] = [
+  { id: "codex", label: "Codex" },
+  { id: "claude", label: "Claude" },
+  { id: "generic", label: "Unverified" },
+];
+const APP_MARKS: Option<AppMark>[] = [
+  { id: "icon", label: "Icon" },
+  { id: "lockup", label: "Lockup" },
+  { id: "none", label: "None" },
+];
+
+const DEMO_SCOPE_LABELS = Object.fromEntries(
+  (DEMO_OAUTH_REQUESTS.codex.scope_details ?? []).map((detail) => [
+    detail.name,
+    { title: detail.title ?? detail.name },
+  ]),
+);
+
+/** DemoAppMark is the sample host app's mark in the OAuth previews. */
+function DemoAppMark(): ReactNode {
+  return (
+    <svg className="demo__appmark" viewBox="0 0 24 24" aria-hidden="true">
+      <rect width="24" height="24" rx="6" fill="#2563eb" />
+      <path d="M7.5 8h9M7.5 12h9M7.5 16h5.5" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 const FLAGS: { id: keyof EmailFlags; label: string }[] = [
   { id: "email_password", label: "Email and password" },
   { id: "signup", label: "Sign up" },
@@ -84,7 +126,7 @@ const FLAGS: { id: keyof EmailFlags; label: string }[] = [
 const ADA: RememberedLogin = { email: "ada.lovelace@gmail.com", provider: "google" };
 
 // Query parameters open the playground on one state, so it can be linked or screenshotted:
-// ?theme= &preview= &remembered= &providers= &layout= &frame= &locale=
+// ?theme= &preview= &remembered= &providers= &layout= &frame= &locale= &view= &client= &mark= &chrome=off
 const query = new URLSearchParams(location.search);
 const pick = <T extends string>(key: string, options: readonly Option<T>[], fallback: T): T =>
   options.find((option) => option.id === query.get(key))?.id ?? fallback;
@@ -124,6 +166,9 @@ function Segmented<T extends string>({
 
 export function App(): ReactNode {
   const [theme, setTheme] = useState<Theme>(() => pick("theme", THEMES, "light"));
+  const [view, setView] = useState<View>(() => pick("view", VIEWS, "auth"));
+  const [oauthClient, setOAuthClient] = useState<DemoOAuthClientKind>(() => pick("client", OAUTH_CLIENTS, "codex"));
+  const [appMark, setAppMark] = useState<AppMark>(() => pick("mark", APP_MARKS, "icon"));
   const [locale, setLocale] = useState<LocaleCode>(() => pick("locale", LOCALES, "en"));
   const [layout, setLayout] = useState<"icons" | "labels">(() => pick("layout", LAYOUTS, "icons"));
   const [frame, setFrame] = useState<Frame>(() => pick("frame", FRAMES, "desktop"));
@@ -173,6 +218,10 @@ export function App(): ReactNode {
     return demo;
   });
 
+  const oauthRequest = useRef(DEMO_OAUTH_REQUESTS[oauthClient]);
+  oauthRequest.current = DEMO_OAUTH_REQUESTS[oauthClient];
+  const [oauth] = useState(() => createDemoOAuthClient(client, () => oauthRequest.current));
+
   const show = (next: Preview) => {
     setSignedIn(null);
     setPreview(next);
@@ -190,12 +239,23 @@ export function App(): ReactNode {
     });
 
   return (
-    <div className="pbauth demo" data-pbauth-theme={theme}>
+    <div
+      className="pbauth demo"
+      data-pbauth-theme={theme}
+      data-chrome={query.get("chrome") === "off" ? "off" : undefined}
+    >
       <header className="demo__bar">
         <div className="demo__title">
           <strong>pbauth</strong> playground
         </div>
         <div className="demo__toolbar">
+          <Segmented label="View" options={VIEWS} value={view} onChange={setView} />
+          {view === "oauth" ? (
+            <>
+              <Segmented label="Client" options={OAUTH_CLIENTS} value={oauthClient} onChange={setOAuthClient} />
+              <Segmented label="App mark" options={APP_MARKS} value={appMark} onChange={setAppMark} />
+            </>
+          ) : null}
           <Segmented
             label="Providers"
             options={COUNTS}
@@ -265,112 +325,152 @@ export function App(): ReactNode {
         </aside>
 
         <PBAuthProvider locale={LOCALE_PACKS[locale]}>
-          <section className="demo__stage">
-            <div className="demo__col">
-              <h2 className="demo__label">AuthCard</h2>
-              <div className="demo__frame" data-frame={frame}>
-                {signedIn ? (
-                  <div className="pbauth pbauth-card" data-pbauth-theme={theme}>
-                    <header className="pbauth-card__header">
-                      <h2 className="pbauth-card__title">Signed in</h2>
-                      <p className="pbauth-card__subtitle">
-                        as <strong translate="no">{String(signedIn.email)}</strong>
-                      </p>
-                    </header>
-                    <button
-                      type="button"
-                      className="pbauth-button pbauth-button--secondary"
-                      onClick={() => {
-                        setSignedIn(null);
-                        setVisit((n) => n + 1);
-                      }}
-                    >
-                      Sign out
-                    </button>
-                  </div>
-                ) : (
-                  <AuthCard
-                    key={`${preview}:${remembered}:${visit}`}
-                    client={client}
-                    methods={methods}
+          {view === "oauth" ? (
+            <section className="demo__stage">
+              <div className="demo__col">
+                <h2 className="demo__label">OAuthConsentCard</h2>
+                <div className="demo__frame demo__frame--wide" data-frame={frame}>
+                  <OAuthConsentCard
+                    key={oauthClient}
+                    client={oauth}
                     theme={theme}
-                    layout={layout}
-                    rememberedStyle={remembered === "collapsed" ? "collapsed" : "inline"}
-                    initialPhase={preview === "sign-up" || preview === "forgot" ? preview : "sign-in"}
-                    verifyToken={
-                      preview === "verify" || preview === "verify-expired"
-                        ? demoToken({ email: "ada@example.com", expired: preview === "verify-expired" })
-                        : undefined
+                    appName="Acme Notes"
+                    appIcon={appMark === "icon" ? <DemoAppMark /> : undefined}
+                    brand={
+                      appMark === "lockup" ? (
+                        <span className="demo__lockup">
+                          <DemoAppMark /> Acme Notes
+                        </span>
+                      ) : undefined
                     }
-                    resetToken={preview === "reset" ? demoToken({ email: "ada@example.com" }) : undefined}
-                    onAuthenticated={setSignedIn}
-                    legal={
-                      <>
-                        By continuing you agree to the <a href="#terms">Terms</a> and{" "}
-                        <a href="#privacy">Privacy Policy</a>.
-                      </>
-                    }
+                    onRedirect={() => undefined}
                   />
-                )}
+                </div>
               </div>
-            </div>
-            <div className="demo__col">
-              <h2 className="demo__label">LinkedAccounts</h2>
-              <div className="demo__frame" data-frame={frame}>
-                <LinkedAccounts
-                  key={[...enabled].join()}
-                  client={client}
-                  theme={theme}
-                  onMergeConflict={(next) => {
-                    setConflictError("");
-                    setConflict(next);
-                  }}
-                />
-                {conflict ? (
-                  <div
-                    className="pbauth pbauth-card demo__conflict"
-                    data-pbauth-theme={theme}
-                    role="dialog"
-                    aria-label="Combine accounts"
-                  >
-                    <header className="pbauth-card__header pbauth-linked__header">
-                      <h2 className="pbauth-card__title">Combine accounts?</h2>
-                      <p className="pbauth-card__subtitle">
-                        <strong translate="no">{conflict.proof.email}</strong> already signs in to another account.
-                        Confirm one of your current sign-ins to combine them.
-                      </p>
-                    </header>
-                    {conflict.accounts.slice(0, 3).map((account) => {
-                      const id = PROVIDER_IDS.find((p) => PROVIDER_META[p].pb === account.provider);
-                      return id ? (
-                        <button
-                          key={account.id}
-                          type="button"
-                          className="pbauth-button pbauth-button--secondary"
-                          onClick={() =>
-                            conflict
-                              .confirmWith(id, account.email)
-                              .then(() => setConflict(null))
-                              .catch((error: Error) => setConflictError(error.message))
-                          }
-                        >
-                          <ProviderLogo provider={id} /> Confirm with {account.email}
-                        </button>
-                      ) : null;
-                    })}
-                    {conflictError ? (
-                      <p className="pbauth-alert pbauth-alert--error" role="alert">
-                        {conflictError}
-                      </p>
-                    ) : null}
-                    <button type="button" className="pbauth-link" onClick={() => setConflict(null)}>
-                      Keep accounts separate
-                    </button>
-                  </div>
-                ) : null}
+              <div className="demo__col">
+                <h2 className="demo__label">MCPSetupCard</h2>
+                <div className="demo__frame demo__frame--wide" data-frame={frame}>
+                  <MCPSetupCard
+                    mcpUrl="https://notes.example.com/mcp"
+                    serverName="Acme Notes"
+                    theme={theme}
+                    defaultClient={oauthClient === "claude" ? "claude" : "codex"}
+                  />
+                </div>
+                <h2 className="demo__label">ConnectedApps</h2>
+                <div className="demo__frame demo__frame--wide" data-frame={frame}>
+                  <ConnectedApps client={oauth} theme={theme} scopeLabels={DEMO_SCOPE_LABELS} />
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
+          ) : (
+            <section className="demo__stage">
+              <div className="demo__col">
+                <h2 className="demo__label">AuthCard</h2>
+                <div className="demo__frame" data-frame={frame}>
+                  {signedIn ? (
+                    <div className="pbauth pbauth-card" data-pbauth-theme={theme}>
+                      <header className="pbauth-card__header">
+                        <h2 className="pbauth-card__title">Signed in</h2>
+                        <p className="pbauth-card__subtitle">
+                          as <strong translate="no">{String(signedIn.email)}</strong>
+                        </p>
+                      </header>
+                      <button
+                        type="button"
+                        className="pbauth-button pbauth-button--secondary"
+                        onClick={() => {
+                          setSignedIn(null);
+                          setVisit((n) => n + 1);
+                        }}
+                      >
+                        Sign out
+                      </button>
+                    </div>
+                  ) : (
+                    <AuthCard
+                      key={`${preview}:${remembered}:${visit}`}
+                      client={client}
+                      methods={methods}
+                      theme={theme}
+                      layout={layout}
+                      rememberedStyle={remembered === "collapsed" ? "collapsed" : "inline"}
+                      initialPhase={preview === "sign-up" || preview === "forgot" ? preview : "sign-in"}
+                      verifyToken={
+                        preview === "verify" || preview === "verify-expired"
+                          ? demoToken({ email: "ada@example.com", expired: preview === "verify-expired" })
+                          : undefined
+                      }
+                      resetToken={preview === "reset" ? demoToken({ email: "ada@example.com" }) : undefined}
+                      onAuthenticated={setSignedIn}
+                      legal={
+                        <>
+                          By continuing you agree to the <a href="#terms">Terms</a> and{" "}
+                          <a href="#privacy">Privacy Policy</a>.
+                        </>
+                      }
+                    />
+                  )}
+                </div>
+              </div>
+              <div className="demo__col">
+                <h2 className="demo__label">LinkedAccounts</h2>
+                <div className="demo__frame" data-frame={frame}>
+                  <LinkedAccounts
+                    key={[...enabled].join()}
+                    client={client}
+                    theme={theme}
+                    onMergeConflict={(next) => {
+                      setConflictError("");
+                      setConflict(next);
+                    }}
+                  />
+                  {conflict ? (
+                    <div
+                      className="pbauth pbauth-card demo__conflict"
+                      data-pbauth-theme={theme}
+                      role="dialog"
+                      aria-label="Combine accounts"
+                    >
+                      <header className="pbauth-card__header pbauth-linked__header">
+                        <h2 className="pbauth-card__title">Combine accounts?</h2>
+                        <p className="pbauth-card__subtitle">
+                          <strong translate="no">{conflict.proof.email}</strong> already signs in to another account.
+                          Confirm one of your current sign-ins to combine them.
+                        </p>
+                      </header>
+                      {conflict.accounts.slice(0, 3).map((account) => {
+                        const id = PROVIDER_IDS.find((p) => PROVIDER_META[p].pb === account.provider);
+                        return id ? (
+                          <button
+                            key={account.id}
+                            type="button"
+                            className="pbauth-button pbauth-button--secondary"
+                            onClick={() =>
+                              conflict
+                                .confirmWith(id, account.email)
+                                .then(() => setConflict(null))
+                                .catch((error: Error) => setConflictError(error.message))
+                            }
+                          >
+                            <ProviderLogo provider={id} /> Confirm with {account.email}
+                          </button>
+                        ) : null;
+                      })}
+                      {conflictError ? (
+                        <p className="pbauth-alert pbauth-alert--error" role="alert">
+                          {conflictError}
+                        </p>
+                      ) : null}
+                      <button type="button" className="pbauth-link" onClick={() => setConflict(null)}>
+                        Keep accounts separate
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </section>
+          )}
         </PBAuthProvider>
       </main>
     </div>

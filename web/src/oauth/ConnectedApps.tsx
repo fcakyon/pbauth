@@ -8,6 +8,7 @@ import {
   type TextDirection,
 } from "../i18n";
 import type { Theme } from "../types";
+import { ClientHost, ClientLogo } from "./ClientLogo";
 import { PBOAuthError } from "./client";
 import type { OAuthGrant, PBOAuthClient } from "./types";
 import { resolveVerifiedClient } from "./verifiedClient";
@@ -37,7 +38,7 @@ function formatDate(raw: string | undefined, localeCode: string): string {
 
 /**
  * ConnectedApps lists authorized OAuth 2.1 clients and MCP connectors for the signed-in user,
- * showing verified host badges, granted scopes, last-used dates, and 1-click revocation.
+ * showing each client's logo and verified host, granted scopes, last-used dates, and 1-click revocation.
  */
 export function ConnectedApps({
   client,
@@ -158,26 +159,21 @@ export function ConnectedApps({
             : formatMessage(o.connectedDate, { date: formatDate(grant.created, code) });
           return (
             <li key={grant.id} className="pbauth-list__item pbauth-oauth-grant" data-grant={grant.id}>
+              <span className="pbauth-list__tile" aria-hidden="true">
+                <ClientLogo kind={resolved.kind} theme={theme} />
+              </span>
               <span className="pbauth-list__text">
                 <span className="pbauth-oauth-grant__title">
                   <span className="pbauth-list__name" translate="no">
                     {resolved.label}
                   </span>
-                  {resolved.verified ? (
-                    <span className="pbauth-badge pbauth-badge--verified" translate="no">
-                      {formatMessage(o.verifiedHostBadge, { host: resolved.host })}
-                    </span>
-                  ) : resolved.host ? (
-                    <span className="pbauth-badge" translate="no">
-                      {resolved.host}
-                    </span>
-                  ) : null}
+                  {resolved.host ? <ClientHost info={resolved} verifiedLabel={o.verifiedLabel} /> : null}
                 </span>
                 <span className="pbauth-list__detail">{dateText}</span>
                 {grant.scopes.length > 0 ? (
                   <span className="pbauth-oauth-grant__scopes">
                     {grant.scopes.map((scope) => (
-                      <span key={scope} className="pbauth-badge">
+                      <span key={scope} className="pbauth-oauth-grant__scope">
                         {scopeLabels?.[scope]?.title ?? scope}
                       </span>
                     ))}

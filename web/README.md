@@ -83,4 +83,4 @@ export function SettingsIntegrationsPage() {
 }
 ```
 
-`OAuthConsentCard` supports `renderSignIn` to swap out the default inline `AuthCard`, `ConnectedApps` supports `hideWhenEmpty` and `onGrantsLoaded`, and `MCPSetupCard` supports `onCopy`, `docsHref`, and `docsLabel`.
+`OAuthConsentCard` supports `renderSignIn` to swap out the default inline `AuthCard`, `appIcon` or `brand` to pair your app with the client's logo, and `showScopeCodes` to list raw scope names, `ConnectedApps` supports `hideWhenEmpty` and `onGrantsLoaded`, and `MCPSetupCard` supports `onCopy`, `docsHref`, and `docsLabel`.
