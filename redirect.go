@@ -33,7 +33,7 @@ const (
 	appleNameStorePrefix = "@redirect_name_"
 	oauthTxTTL           = 10 * time.Minute
 	oauthTicketTTL       = 60 * time.Second
-	// A start keeps its return_to in memory for oauthTxTTL, so a longer one keeps only its path.
+	// A start keeps return_to in memory for oauthTxTTL, so one over this cap keeps only its path, or "/" if that is over too.
 	maxReturnToLen = 2048
 )
 
@@ -426,8 +426,8 @@ func sanitizeReturnTo(raw string) string {
 	if u.RawQuery != "" {
 		out += "?" + u.RawQuery
 	}
-	if u.Fragment != "" {
-		out += "#" + u.Fragment
+	if frag := u.EscapedFragment(); frag != "" {
+		out += "#" + frag
 	}
 	if len(out) <= maxReturnToLen {
 		return out

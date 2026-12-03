@@ -3,7 +3,7 @@
 ## Same-tab OAuth2 redirect flow and security controls
 
 1. **Start (`GET <RoutePrefix>/oauth/{provider}/start`):**
-   - Validates `return_to` (or `returnTo`) as a strict relative path starting with a single `/` and containing no scheme, host, control bytes, backslashes `\`, `//`, `/\`, `/%2f`, or `%5c`. Unsafe inputs fall back to `/`, and a value over 2048 bytes keeps only its path.
+   - Validates `return_to` (or `returnTo`) as a strict relative path starting with a single `/` and containing no scheme, host, control bytes, backslashes `\`, `//`, `/\`, `/%2f`, or `%5c`. Unsafe inputs fall back to `/`, and a value over 2048 bytes keeps only its path, or falls back to `/` when the path alone is longer.
    - Sets `Cache-Control: no-store` and `Pragma: no-cache`.
    - Binds a fresh `HttpOnly`, `SameSite=Lax`, `Max-Age >= 600` cookie (`__pbauth_oauth_state`, `Path=/api/oauth2-redirect`, adding `Secure` on HTTPS) via SHA-256 hash to the one-time server transaction keyed by `pbauth_<random>` state.
    - Keeps a successful start out of PocketBase's activity log, because its URL can carry the `login_hint` email.
