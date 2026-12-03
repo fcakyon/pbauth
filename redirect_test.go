@@ -545,11 +545,14 @@ func TestSameTabOAuthStaysOutOfActivityLogAndCapsReturnTo(t *testing.T) {
 		return rec
 	}
 
-	start := serve("/api/auth/oauth/google/start?login_hint=lin%40gmail.com&return_to="+url.QueryEscape("/"+strings.Repeat("a", 2048)), nil)
-	loc, _ := url.Parse(start.Header().Get("Location"))
-	callback := serve("/api/oauth2-redirect?code=g-log-1&state="+url.QueryEscape(loc.Query().Get("state")), findStateCookie(start))
-	if back, _ := url.Parse(callback.Header().Get("Location")); callback.Code != http.StatusSeeOther || back.Path != "/" {
-		t.Errorf("a return path over the cap: %d %.40s", callback.Code, callback.Header().Get("Location"))
+	// Over the cap a return_to keeps only its path, a path over the cap falls back to "/", and a fragment keeps its escapes.
+	for returnTo, want := range map[string]string{"/signin?next=" + strings.Repeat("a", 2048): "/signin#", "/" + strings.Repeat("a", 2048): "/#", "/p#x%25y": "/p#x%25y&"} {
+		start := serve("/api/auth/oauth/google/start?login_hint=lin%40gmail.com&return_to="+url.QueryEscape(returnTo), nil)
+		loc, _ := url.Parse(start.Header().Get("Location"))
+		callback := serve("/api/oauth2-redirect?code=g-log-1&state="+url.QueryEscape(loc.Query().Get("state")), findStateCookie(start))
+		if back := callback.Header().Get("Location"); callback.Code != http.StatusSeeOther || !strings.HasPrefix(back, want+"pbauth_mode=") {
+			t.Errorf("return_to %.20s: %d %.40s", returnTo, callback.Code, back)
+		}
 	}
 	serve("/api/collections/users/auth-methods", nil)
 
