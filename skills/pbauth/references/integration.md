@@ -3,14 +3,16 @@
 ## Same-tab OAuth2 redirect flow and security controls
 
 1. **Start (`GET <RoutePrefix>/oauth/{provider}/start`):**
-   - Validates `return_to` (or `returnTo`) as a strict relative path starting with a single `/` and containing no scheme, host, control bytes, backslashes `\`, `//`, `/\`, `/%2f`, or `%5c`. Unsafe inputs fall back to `/`.
+   - Validates `return_to` (or `returnTo`) as a strict relative path starting with a single `/` and containing no scheme, host, control bytes, backslashes `\`, `//`, `/\`, `/%2f`, or `%5c`, and caps it at 2048 bytes. Unsafe or longer inputs fall back to `/`.
    - Sets `Cache-Control: no-store` and `Pragma: no-cache`.
    - Binds a fresh `HttpOnly`, `SameSite=Lax`, `Max-Age >= 600` cookie (`__pbauth_oauth_state`, `Path=/api/oauth2-redirect`, adding `Secure` on HTTPS) via SHA-256 hash to the one-time server transaction keyed by `pbauth_<random>` state.
+   - Keeps a successful start out of PocketBase's activity log, because its URL can carry the `login_hint` email.
    - Generates a fresh PKCE `S256` verifier/challenge (`code_challenge_method=S256`).
    - Sends `response_mode=form_post` for Apple. Where supported, the provider gets `login_hint` from the remembered button or `prompt=select_account` from the provider grid. GitHub uses `login` for the remembered account.
 
 2. **Callback (`GET|POST <PUBLIC_URL>/api/oauth2-redirect`):**
    - Intercepts only requests whose `state` starts with `pbauth_`. Other requests call `e.Next()` unchanged so PocketBase's native SSE popup flow keeps working.
+   - Keeps a successful callback out of PocketBase's activity log, because its URL carries the provider's `code`.
    - Clears `__pbauth_oauth_state` (`Max-Age=-1`) and sets `Cache-Control: no-store` on every outcome (success, cancel, mismatch, expiry).
    - Answers a `pbauth_` POST (Apple `form_post`) with `303 See Other` to `GET /api/oauth2-redirect?state=...&code=...&error=...`, leaving the cookie untouched and keeping the posted first-login name on the pending transaction so it stays out of the URL and request logs. A cross-site POST omits the `SameSite=Lax` cookie, while the top-level GET that follows carries it, so a forged form POST with another browser's `state` and `code` cannot sign anyone in.
    - Verifies the cookie hash with `subtle.ConstantTimeCompare` on every callback, consumes the server transaction atomically, and only then stores Apple's first-login `name` under `@redirect_name_<code>`.
