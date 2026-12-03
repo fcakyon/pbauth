@@ -296,6 +296,16 @@ components:
 
 - Official SVG logos live in `web/src/logos/` (`google`, `microsoft`, `github`, `apple`, `huggingface`, `chatgpt`) and render at 18 × 18 px inside `.pbauth-logo`. The monochrome marks (`github`, `apple`, `chatgpt`) ship both colors, and `.pbauth-logo__light` and `.pbauth-logo__dark` show the one that matches the theme.
 
+### AI client logos and OAuth consent
+
+- `<ClientLogo />` draws official AI client marks from the same folder: `claude` (Simple Icons, `#D97757`, also for Claude Code), `chatgpt`, `codex` (Lobe Icons), `cursor` (Simple Icons), `vscode` (Microsoft brand file), `gemini` (Lobe Icons color mark) and `t3code` (pingdotgg/t3code). Codex, Cursor and T3 Code ship light and dark files. Color files with gradients prefix their SVG ids (`pbauth-vscode-*`, `pbauth-gemini-*`) so several inline copies never collide. `generic.svg` is a neutral 2 × 2 app grid drawn in `currentColor` for unverified clients.
+- **Brand marks follow verification**: a client gets a brand logo only from a verified client ID host or a predefined connector ID, never from its self-declared name.
+- **Consent header**: a 44 px client logo tile, a dashed hairline connector with transfer arrows, then the host app's `appIcon` tile or `brand`. The title reads `Connect {client}`, and a 14 px success-colored check sits before a verified host in muted text, with no pill.
+- **Flat permission list**: a muted sentence-case intro (`{client} will be able to`), then rows split by hairlines only, each with a 15 px muted check, a 14 px weight 500 title and a 13 px muted description. Raw scope codes stay in Technical details.
+- **No redundant redirect line**: loopback callbacks and redirects to a host of the verified client's vendor (claude.ai and claude.com, or chatgpt.com and openai.com with their subdomains) stay in Technical details. Only an unverified client or a remote host of another vendor shows `Returns to {host}`.
+- **Quiet account row and details**: `Signed in as {email}` with a muted `Switch account` text button, and a centered `Technical details` disclosure with a rotating chevron under Allow and Cancel.
+- **Inverted surfaces**: logos inside a primary button sit on a 22 px white chip, and the active client tab uses an ink border on the subtle surface instead of the primary fill, so mono marks stay visible whatever primary color a host app sets.
+
 ### Cookies, caching and the redirect ticket
 
 - **State cookie scoped to the callback**: `__pbauth_oauth_state` uses `Path=/api/oauth2-redirect`, `HttpOnly`, `SameSite=Lax`, `Max-Age=600` and `Secure` over HTTPS, so other requests never send it.

@@ -170,6 +170,41 @@ describe("verifiedClient helpers", () => {
       kind: "generic",
     });
   });
+
+  it("tells Codex from ChatGPT and Claude Code from Claude only on verified hosts", () => {
+    expect(
+      resolveVerifiedClient({ client_id: "https://chatgpt.com/oauth/codex/client.json", client_name: "Codex" }),
+    ).toEqual({ verified: true, host: "chatgpt.com", label: "Codex", kind: "codex" });
+    expect(resolveVerifiedClient({ client_id: "https://openai.com/codex-cli.json" }).kind).toBe("codex");
+    expect(resolveVerifiedClient({ client_id: "https://openai.com/client.json", client_name: "Codecs" }).kind).toBe(
+      "chatgpt",
+    );
+    expect(
+      resolveVerifiedClient({ client_id: "https://claude.ai/oauth/client.json", client_name: "Claude Code" }),
+    ).toEqual({ verified: true, host: "claude.ai", label: "Claude Code", kind: "claude-code" });
+    expect(resolveVerifiedClient({ client_id: "https://claude.com/claude-code.json" }).label).toBe("Claude Code");
+    expect(resolveVerifiedClient({ client_id: "claude-connector", client_name: "Claude" })).toEqual({
+      verified: false,
+      host: "",
+      label: "Claude",
+      kind: "claude",
+    });
+    expect(resolveVerifiedClient({ client_id: "chatgpt-connector" }).kind).toBe("chatgpt");
+  });
+
+  it("never gives a brand logo to a dynamically registered or look-alike client", () => {
+    for (const client_name of ["Codex", "Claude Code", "ChatGPT", "Claude"]) {
+      expect(resolveVerifiedClient({ client_id: "dcr_0123456789abcdef", client_name })).toMatchObject({
+        verified: false,
+        kind: "generic",
+        label: client_name,
+      });
+    }
+    expect(
+      resolveVerifiedClient({ client_id: "https://chatgpt.com.evil.example/client.json", client_name: "Codex" }),
+    ).toMatchObject({ verified: false, host: "chatgpt.com.evil.example", kind: "generic" });
+    expect(resolveVerifiedClient({ client_id: "constructor" }).kind).toBe("generic");
+  });
 });
 
 describe("createPBOAuthClient", () => {
@@ -356,14 +391,19 @@ describe("OAuthConsentCard", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Connect Claude" })).toBeTruthy();
-    expect(screen.getByText("Verified · claude.ai")).toBeTruthy();
-    expect(screen.getByText("127.0.0.1:51234 on this device")).toBeTruthy();
+    expect(screen.getByText("claude.ai").closest(".pbauth-oauth-host--verified")?.textContent).toBe(
+      "Verified claude.ai",
+    );
+    expect(screen.queryByText(/Returns to/)).toBeNull();
+    expect(screen.queryByText(/on this device/)).toBeNull();
 
-    const scopeList = screen.getByRole("list", { name: "Requested permissions" });
+    const scopeList = screen.getByRole("list", { name: "Claude will be able to" });
     expect(within(scopeList).getByText("View all notes")).toBeTruthy();
     expect(within(scopeList).getByText("Custom label override.")).toBeTruthy();
     expect(within(scopeList).getByText("Write notes")).toBeTruthy();
-    expect(screen.getByText("ada@example.com")).toBeTruthy();
+    expect(within(scopeList).queryByText("notes:read")).toBeNull();
+    expect(screen.getByText("notes:read notes:write")).toBeTruthy();
+    expect(document.querySelector(".pbauth-oauth-account__email")?.textContent).toBe("ada@example.com");
 
     expect(screen.getByText(localReq.client_id)).toBeTruthy();
     expect(screen.getByText(localReq.redirect_uri)).toBeTruthy();
@@ -392,6 +432,32 @@ describe("OAuthConsentCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
     expect(fake.rawPb.authStore.clear).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole("heading", { name: "Sign in to connect Claude" })).toBeTruthy();
+  });
+
+  it("names a remote redirect host only for clients not verified for it, and shows scope codes on request", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    const dcrReq: AuthorizeRequestInfo = {
+      ...SAMPLE_REQUEST,
+      client_id: "dcr_0123456789abcdef",
+      client_name: "Codex",
+      client_host: undefined,
+      redirect_uri: "https://sync.example.net/callback",
+      redirect_host: "sync.example.net",
+    };
+    fake.send.mockImplementation(async (path: string) => (path.startsWith("/oauth/request") ? dcrReq : {}));
+    const client = createPBOAuthClient(fake.pb);
+
+    const { container } = render(
+      <OAuthConsentCard client={client} query="?client_id=dcr" showScopeCodes appIcon={<svg data-testid="app" />} />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Connect Codex" })).toBeTruthy();
+    expect(container.querySelector(".pbauth-client-logo--generic")).toBeTruthy();
+    expect(container.querySelector(".pbauth-oauth-host--verified")).toBeNull();
+    expect(screen.getByText("sync.example.net").closest("p")?.textContent).toBe("Returns to sync.example.net");
+    expect(screen.getByTestId("app").closest(".pbauth-oauth-tile")).toBeTruthy();
+    const scopeList = screen.getByRole("list", { name: "Codex will be able to" });
+    expect(within(scopeList).getByText("notes:read")).toBeTruthy();
   });
 
   it("blocks unsafe redirect_to targets returned from consent endpoint", async () => {
@@ -500,13 +566,17 @@ describe("ConnectedApps", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    expect(await screen.findByText("Verified · claude.ai")).toBeTruthy();
+    expect((await screen.findByText("claude.ai")).closest(".pbauth-oauth-host--verified")?.textContent).toBe(
+      "Verified claude.ai",
+    );
+    expect(document.querySelector('[data-grant="g1"] .pbauth-client-logo--claude')).toBeTruthy();
+    expect(document.querySelector('[data-grant="g2"] .pbauth-client-logo--generic')).toBeTruthy();
     expect(screen.getByText("Custom CLI")).toBeTruthy();
     expect(screen.getByText("Read notes")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Revoke Claude" }));
     await waitFor(() => {
-      expect(screen.queryByText("Verified · claude.ai")).toBeNull();
+      expect(screen.queryByText("claude.ai")).toBeNull();
     });
     expect(onRevoke).toHaveBeenCalledWith("g1");
     expect(screen.getByRole("status").textContent).toContain("Revoked access for Claude.");
@@ -571,6 +641,16 @@ describe("MCPSetupCard", () => {
 
     const tabs = screen.getAllByRole("tab");
     expect(tabs).toHaveLength(8);
+    expect(tabs.map((tab) => tab.querySelector(".pbauth-client-logo")?.classList[2])).toEqual([
+      "pbauth-client-logo--claude",
+      "pbauth-client-logo--chatgpt",
+      "pbauth-client-logo--claude-code",
+      "pbauth-client-logo--codex",
+      "pbauth-client-logo--vscode",
+      "pbauth-client-logo--cursor",
+      "pbauth-client-logo--gemini",
+      "pbauth-client-logo--t3-code",
+    ]);
 
     fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
     expect(screen.getByRole("link", { name: "Open ChatGPT Plugins" }).getAttribute("href")).toBe(

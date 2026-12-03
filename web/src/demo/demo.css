@@ -186,12 +186,40 @@ body {
   inline-size: min(400px, 100%);
 }
 
+.demo__frame--wide {
+  inline-size: min(520px, 100%);
+}
+
 .demo__frame[data-frame="mobile"] {
   inline-size: min(360px, 100%);
   padding: 28px 16px;
   border: 1px solid var(--pbauth-border);
   border-radius: 28px;
   background: var(--pbauth-surface);
+}
+
+.demo__appmark {
+  display: block;
+  inline-size: 24px;
+  block-size: 24px;
+}
+
+.demo__lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+/* ?chrome=off drops the toolbar and settings, so screenshots show only the components on the theme surface. */
+.demo[data-chrome="off"] :is(.demo__bar, .demo__controls) {
+  display: none;
+}
+
+.demo[data-chrome="off"] .demo__main {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 24px 16px 48px;
 }
 
 :is(.demo__segmented, .demo__chips) button:focus-visible,

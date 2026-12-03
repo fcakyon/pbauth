@@ -151,10 +151,18 @@ export type PBOAuthMessages = {
   signInToAppDescription: string;
   signInDefaultDescription: string;
   connectClientTitle: string;
+  /** @deprecated The consent screen shows a check icon, the host and `verifiedLabel` for screen readers instead. */
   verifiedHostBadge: string;
+  /** Screen reader label read before a verified client host. */
+  verifiedLabel: string;
+  /** Shown before a remote redirect host the client was not verified for. */
   returnsToPrefix: string;
+  /** @deprecated Loopback redirects now stay inside Technical details. */
   onThisDeviceSuffix: string;
+  /** @deprecated The permission list now opens with `permissionsIntro`. */
   requestedPermissionsHeading: string;
+  /** Sentence before the permission list, with `{client}` as the client name. */
+  permissionsIntro: string;
   signedInAs: string;
   switchAccount: string;
   cancelButton: string;

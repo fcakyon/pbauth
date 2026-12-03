@@ -1,11 +1,27 @@
-export const VERIFIED_OAUTH_HOSTS: ReadonlySet<string> = new Set([
-  "claude.ai",
-  "claude.com",
-  "chatgpt.com",
-  "openai.com",
+import type { AuthorizeRequestInfo, MCPClientId } from "./types";
+
+/** VENDOR_HOSTS groups the verified client hosts by vendor, so a redirect between one vendor's hosts stays trusted. */
+const VENDOR_HOSTS = {
+  claude: ["claude.ai", "claude.com"],
+  openai: ["chatgpt.com", "openai.com"],
+} as const;
+
+export const VERIFIED_OAUTH_HOSTS: ReadonlySet<string> = new Set(Object.values(VENDOR_HOSTS).flat());
+
+export type VerifiedClientKind = MCPClientId | "generic";
+
+/** PREDEFINED_CLIENT_KINDS maps the server's built-in connector IDs, which dynamic registration can never issue. */
+const PREDEFINED_CLIENT_KINDS: ReadonlyMap<string, VerifiedClientKind> = new Map<string, VerifiedClientKind>([
+  ["claude-connector", "claude"],
+  ["chatgpt-connector", "chatgpt"],
 ]);
 
-export type VerifiedClientKind = "claude" | "chatgpt" | "generic";
+const CLIENT_LABELS: Partial<Record<VerifiedClientKind, string>> = {
+  claude: "Claude",
+  "claude-code": "Claude Code",
+  chatgpt: "ChatGPT",
+  codex: "Codex",
+};
 
 export type VerifiedClientInfo = {
   verified: boolean;
@@ -25,12 +41,25 @@ export function safeHttpUrl(raw?: string): URL | null {
   }
 }
 
+/** vendorOf names the vendor that owns a host or one of its subdomains. */
+function vendorOf(host: string): keyof typeof VENDOR_HOSTS | undefined {
+  return (Object.keys(VENDOR_HOSTS) as (keyof typeof VENDOR_HOSTS)[]).find((vendor) =>
+    VENDOR_HOSTS[vendor].some((known) => host === known || host.endsWith(`.${known}`)),
+  );
+}
+
 function isLoopbackHost(hostname: string): boolean {
   const lower = hostname.toLowerCase();
   return lower === "localhost" || lower === "127.0.0.1" || lower === "[::1]" || lower === "::1";
 }
 
-/** resolveVerifiedClient derives display label, verified host badge status, and client kind. */
+/**
+ * resolveVerifiedClient derives the display label, verified host status and client kind.
+ *
+ * A brand kind comes only from a verified client ID host or a predefined connector ID, never from `client_name`
+ * alone, so a dynamically registered app named "Codex" keeps the neutral `generic` mark. On a verified host the name
+ * only picks between products of that vendor (ChatGPT or Codex, Claude or Claude Code).
+ */
 export function resolveVerifiedClient(input: {
   client_id: string;
   client_name?: string;
@@ -48,14 +77,24 @@ export function resolveVerifiedClient(input: {
   }
 
   const verified = !!host && VERIFIED_OAUTH_HOSTS.has(host);
-  const kind: VerifiedClientKind =
-    host === "claude.ai" || host === "claude.com"
-      ? "claude"
-      : host === "chatgpt.com" || host === "openai.com"
-        ? "chatgpt"
-        : "generic";
-  const fallbackLabel = kind === "claude" ? "Claude" : kind === "chatgpt" ? "ChatGPT" : host || input.client_id;
-  const label = input.client_name?.trim() || fallbackLabel;
+  let kind: VerifiedClientKind = PREDEFINED_CLIENT_KINDS.get(input.client_id) ?? "generic";
+  const vendor = verified ? vendorOf(host) : undefined;
+  if (vendor === "openai") {
+    kind = /\bcodex\b/i.test(input.client_name ?? "") || /codex/i.test(input.client_id) ? "codex" : "chatgpt";
+  } else if (vendor === "claude") {
+    kind = /claude[\s-]*code/i.test(`${input.client_id} ${input.client_name ?? ""}`) ? "claude-code" : "claude";
+  }
+  const label = input.client_name?.trim() || CLIENT_LABELS[kind] || host || input.client_id;
 
   return { verified, host, label, kind };
+}
+
+/**
+ * shouldShowRedirectDestination names a remote redirect host unless the verified client's own vendor owns it, so
+ * claude.ai returning to claude.com or chatgpt.com returning to chat.openai.com shows no extra line.
+ */
+export function shouldShowRedirectDestination(info: AuthorizeRequestInfo, resolved: VerifiedClientInfo): boolean {
+  const redirectHost = info.redirect_host.toLowerCase();
+  if (info.local_redirect || !redirectHost) return false;
+  return !resolved.verified || vendorOf(redirectHost) !== vendorOf(resolved.host);
 }

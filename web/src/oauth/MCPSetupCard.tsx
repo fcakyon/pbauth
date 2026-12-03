@@ -7,6 +7,7 @@ import {
   type PBOAuthMessages,
 } from "../i18n";
 import type { Theme } from "../types";
+import { ClientLogo } from "./ClientLogo";
 import type { MCPClientId } from "./types";
 import { safeHttpUrl } from "./verifiedClient";
 
@@ -76,7 +77,7 @@ function safeDocsHref(raw?: string): string | null {
 }
 
 /**
- * MCPSetupCard renders a copyable MCP server URL alongside an interactive client switcher
+ * MCPSetupCard renders a copyable MCP server URL alongside an interactive client switcher with official logos
  * for Claude, ChatGPT, Claude Code, Codex CLI, VS Code, Cursor, Gemini CLI, and T3 Code.
  */
 export function MCPSetupCard({
@@ -212,19 +213,19 @@ export function MCPSetupCard({
 
       <div className="pbauth-card__body">
         <div className="pbauth-oauth-urlrow">
-          <div className="pbauth-oauth-urlrow__text">
-            <span className="pbauth-linked__heading">{o.mcpServerUrlHeading}</span>
+          <span className="pbauth-label">{o.mcpServerUrlHeading}</span>
+          <div className="pbauth-oauth-urlrow__field">
             <code className="pbauth-oauth-urlrow__code" translate="no" dir="ltr">
               {mcpUrl}
             </code>
+            <button
+              type="button"
+              className="pbauth-button pbauth-button--secondary pbauth-oauth-copy"
+              onClick={() => void copy("url", mcpUrl)}
+            >
+              {copiedKey === "url" ? o.copiedButton : o.copyUrlButton}
+            </button>
           </div>
-          <button
-            type="button"
-            className="pbauth-button pbauth-button--secondary pbauth-oauth-copy"
-            onClick={() => void copy("url", mcpUrl)}
-          >
-            {copiedKey === "url" ? o.copiedButton : o.copyUrlButton}
-          </button>
         </div>
 
         <div className="pbauth-oauth-tabs" role="tablist" aria-label={o.mcpClientTabsLabel}>
@@ -246,6 +247,7 @@ export function MCPSetupCard({
                   setCopiedKey("");
                 }}
               >
+                <ClientLogo kind={tab.id} theme={theme} />
                 {tab.label}
               </button>
             );
@@ -266,6 +268,9 @@ export function MCPSetupCard({
                 target="_blank"
                 rel="noopener noreferrer"
               >
+                <span className="pbauth-oauth-cta__mark" aria-hidden="true">
+                  <ClientLogo kind="claude" theme="light" />
+                </span>
                 {formatMessage(o.addToClaudeButton, { serverName })}
               </a>
               <p className="pbauth-note">{o.claudeHint}</p>
@@ -279,6 +284,9 @@ export function MCPSetupCard({
                 target="_blank"
                 rel="noopener noreferrer"
               >
+                <span className="pbauth-oauth-cta__mark" aria-hidden="true">
+                  <ClientLogo kind="chatgpt" theme="light" />
+                </span>
                 {o.openChatGPTPluginsButton}
               </a>
               <p className="pbauth-note">
