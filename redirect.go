@@ -34,8 +34,8 @@ const (
 	oauthTxTTL           = 10 * time.Minute
 	oauthTicketTTL       = 60 * time.Second
 	// A start keeps return_to in memory for oauthTxTTL, so one over this cap keeps only its path, or "/" if that is over too.
-	// 8 KB fits long OAuth authorize URLs.
-	maxReturnToLen = 8192
+	// 3 KB keeps the callback Location inside a default 4 KB nginx proxy buffer.
+	maxReturnToLen = 3072
 )
 
 var (
