@@ -77,8 +77,8 @@ pbauth also rate limits password login to 10 attempts per minute, and verificati
 
 The whole sign-in runs in the tab the user started in, so popup blockers and in-app browsers can't break it:
 
-1. **Start**: `GET /api/auth/oauth/{provider}/start` checks that `return_to` is a path on your site, creates a PKCE `S256` challenge and a 10-minute state, and binds the state to an `HttpOnly` cookie that only `/api/oauth2-redirect` receives.
-2. **Callback**: the provider returns to `/api/oauth2-redirect`. pbauth checks the cookie, then sends the user back to `return_to` with a single-use ticket in the URL fragment, which stays out of server logs. A cancel or an error returns `?auth_error=` instead.
+1. **Start**: `GET /api/auth/oauth/{provider}/start` checks that `return_to` is a path on your site of at most 2048 bytes (otherwise it uses `/`), creates a PKCE `S256` challenge and a 10-minute state, and binds the state to an `HttpOnly` cookie that only `/api/oauth2-redirect` receives.
+2. **Callback**: the provider returns to `/api/oauth2-redirect`. pbauth checks the cookie, then sends the user back to `return_to` with a single-use ticket in the URL fragment, which stays out of server logs. PocketBase's activity log skips successful start and callback requests, since their URLs carry the `login_hint` email and the provider's code. A cancel or an error returns `?auth_error=` instead.
 3. **Exchange**: the React client posts the ticket to `/api/auth/oauth/exchange` within 60 seconds and receives the PocketBase session.
 
 Apple posts its callback as a form, so pbauth converts it into a `303` redirect to the same URL first, and the cookie check covers Apple too. PocketBase's own popup flow still works: callbacks whose state doesn't start with `pbauth_` pass straight through, so `flow: "popup"` behaves as before.

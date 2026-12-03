@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fcakyon/pbauth"
 	"github.com/fcakyon/pbauth/mockidp"
@@ -525,5 +526,58 @@ func TestCustomProviderScopesPreserved(t *testing.T) {
 	gotScopes := strings.Fields(custLoc.Query().Get("scope"))
 	if !slices.Equal(gotScopes, customScopes) {
 		t.Fatalf("custom google scopes = %v, want %v", gotScopes, customScopes)
+	}
+}
+
+func TestSameTabOAuthStaysOutOfActivityLogAndCapsReturnTo(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("g-log-1", mockidp.User{Subject: "sub-log-g1", Email: "lin@gmail.com"})
+	app, h := setupTestServer(t, pbauth.Config{Providers: idp.Providers()})
+	app.Settings().Logs.MaxDays = 1
+	serve := func(target string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Host = "app.example.test"
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	start := serve("/api/auth/oauth/google/start?login_hint=lin%40gmail.com&return_to="+url.QueryEscape("/"+strings.Repeat("a", 2048)), nil)
+	loc, _ := url.Parse(start.Header().Get("Location"))
+	callback := serve("/api/oauth2-redirect?code=g-log-1&state="+url.QueryEscape(loc.Query().Get("state")), findStateCookie(start))
+	if back, _ := url.Parse(callback.Header().Get("Location")); callback.Code != http.StatusSeeOther || back.Path != "/" {
+		t.Errorf("a return path over the cap: %d %.40s", callback.Code, callback.Header().Get("Location"))
+	}
+	serve("/api/collections/users/auth-methods", nil)
+
+	// PocketBase queues each request log from a goroutine, so flush until the last request arrives.
+	var urls []string
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if err := app.OnBootstrapClear().Trigger(&core.BootstrapEvent{App: app}); err != nil {
+			t.Fatal(err)
+		}
+		var logs []core.Log
+		if err := app.LogQuery().All(&logs); err != nil {
+			t.Fatal(err)
+		}
+		urls = urls[:0]
+		for _, l := range logs {
+			u, _ := l.Data["url"].(string)
+			urls = append(urls, u)
+		}
+		if slices.Contains(urls, "/api/collections/users/auth-methods") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the control request is missing from the activity log: %q", urls)
+		}
+	}
+	for _, u := range urls {
+		if strings.Contains(u, "login_hint") || strings.Contains(u, "code=") {
+			t.Fatalf("the activity log holds a sign-in URL: %q", u)
+		}
 	}
 }

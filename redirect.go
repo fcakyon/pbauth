@@ -33,6 +33,8 @@ const (
 	appleNameStorePrefix = "@redirect_name_"
 	oauthTxTTL           = 10 * time.Minute
 	oauthTicketTTL       = 60 * time.Second
+	// A start keeps its return path in memory for oauthTxTTL, so a long one falls back to "/".
+	maxReturnToLen = 2048
 )
 
 var (
@@ -83,11 +85,23 @@ func registerRedirectRoutes(se *core.ServeEvent, cfg Config) {
 		return fallbackMux
 	}
 
+	// The start URL can hold a login_hint email and the redirect the provider's code.
+	skipLog := apis.SkipSuccessActivityLog()
 	se.Router.Bind(&hook.Handler[*core.RequestEvent]{
+		// The handler below answers without Next, so PocketBase's own skip middleware on this route never runs.
+		Id:       "pbauthSameTabRedirectLog_" + cfg.collectionName(),
+		Priority: apis.DefaultRateLimitMiddlewarePriority + 1,
+		Func: func(e *core.RequestEvent) error {
+			if e.Request.URL.Path != oauthStateCookiePath {
+				return e.Next()
+			}
+			return skipLog.Func(e)
+		},
+	}, &hook.Handler[*core.RequestEvent]{
 		Id:       "pbauthSameTabRedirect_" + cfg.collectionName(),
 		Priority: apis.DefaultRateLimitMiddlewarePriority + 1,
 		Func: func(e *core.RequestEvent) error {
-			if e.Request.URL.Path != "/api/oauth2-redirect" {
+			if e.Request.URL.Path != oauthStateCookiePath {
 				return e.Next()
 			}
 			return handleSameTabOAuthRedirect(e)
@@ -96,7 +110,7 @@ func registerRedirectRoutes(se *core.ServeEvent, cfg Config) {
 
 	se.Router.GET(prefix+"/oauth/{provider}/start", func(e *core.RequestEvent) error {
 		return handleOAuthStart(e, cfg)
-	})
+	}).Bind(skipLog)
 
 	se.Router.POST(prefix+"/oauth/exchange", func(e *core.RequestEvent) error {
 		return handleOAuthExchange(e, cfg, dispatchInternal())
@@ -384,7 +398,7 @@ func takePendingTicket(app core.App, ticket string) (pendingOAuthTicket, bool) {
 }
 
 func sanitizeReturnTo(raw string) string {
-	if raw == "" || strings.TrimSpace(raw) != raw {
+	if raw == "" || len(raw) > maxReturnToLen || strings.TrimSpace(raw) != raw {
 		return "/"
 	}
 	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, `/\`) {
