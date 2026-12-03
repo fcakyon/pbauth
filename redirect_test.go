@@ -545,10 +545,10 @@ func TestSameTabOAuthStaysOutOfActivityLogAndCapsReturnTo(t *testing.T) {
 		return rec
 	}
 
-	start := serve("/api/auth/oauth/google/start?login_hint=lin%40gmail.com&return_to="+url.QueryEscape("/"+strings.Repeat("a", 2048)), nil)
+	start := serve("/api/auth/oauth/google/start?login_hint=lin%40gmail.com&return_to="+url.QueryEscape("/signin?next="+strings.Repeat("a", 2048)), nil)
 	loc, _ := url.Parse(start.Header().Get("Location"))
 	callback := serve("/api/oauth2-redirect?code=g-log-1&state="+url.QueryEscape(loc.Query().Get("state")), findStateCookie(start))
-	if back, _ := url.Parse(callback.Header().Get("Location")); callback.Code != http.StatusSeeOther || back.Path != "/" {
+	if back, _ := url.Parse(callback.Header().Get("Location")); callback.Code != http.StatusSeeOther || back.Path != "/signin" || back.RawQuery != "" {
 		t.Errorf("a return path over the cap: %d %.40s", callback.Code, callback.Header().Get("Location"))
 	}
 	serve("/api/collections/users/auth-methods", nil)

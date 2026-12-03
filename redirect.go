@@ -33,7 +33,7 @@ const (
 	appleNameStorePrefix = "@redirect_name_"
 	oauthTxTTL           = 10 * time.Minute
 	oauthTicketTTL       = 60 * time.Second
-	// A start keeps its return path in memory for oauthTxTTL, so a long one falls back to "/".
+	// A start keeps its return_to in memory for oauthTxTTL, so a longer one keeps only its path.
 	maxReturnToLen = 2048
 )
 
@@ -398,7 +398,7 @@ func takePendingTicket(app core.App, ticket string) (pendingOAuthTicket, bool) {
 }
 
 func sanitizeReturnTo(raw string) string {
-	if raw == "" || len(raw) > maxReturnToLen || strings.TrimSpace(raw) != raw {
+	if raw == "" || strings.TrimSpace(raw) != raw {
 		return "/"
 	}
 	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, `/\`) {
@@ -429,7 +429,14 @@ func sanitizeReturnTo(raw string) string {
 	if u.Fragment != "" {
 		out += "#" + u.Fragment
 	}
-	return out
+	if len(out) <= maxReturnToLen {
+		return out
+	}
+	// Keep the path, which is usually the sign-in page that finishes the return.
+	if len(path) <= maxReturnToLen {
+		return path
+	}
+	return "/"
 }
 
 func normalizeOAuthMode(raw string) string {
