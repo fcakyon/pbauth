@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="980" height="440" viewBox="0 0 980 440" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="608" viewBox="0 0 980 608" role="img" aria-labelledby="title desc">
 <title id="title">What pbauth adds to PocketBase</title>
-<desc id="desc">PocketBase with pbauth compared with PocketBase alone. Sign-in in the same tab: pbauth yes, PocketBase Popup. Two Google accounts on one user: pbauth yes, PocketBase One per provider. Hugging Face and ChatGPT sign-in: pbauth yes, PocketBase DIY. Apple client secret renewal: pbauth Automatic, PocketBase Manual. React sign-in and account screens: pbauth yes, PocketBase no. 1-click sign-in with the last account: pbauth yes, PocketBase no.</desc>
+<desc id="desc">PocketBase with pbauth compared with PocketBase alone. Sign-in in the same tab: pbauth yes, PocketBase Popup. Two Google accounts on one user: pbauth yes, PocketBase One per provider. Hugging Face and ChatGPT sign-in: pbauth yes, PocketBase DIY. Apple client secret renewal: pbauth Automatic, PocketBase Manual. React sign-in and account screens: pbauth yes, PocketBase no. 1-click sign-in with the last account: pbauth yes, PocketBase no. 6-digit email OTP verify and reset: pbauth yes, PocketBase Links only. Built-in UI and email localization with RTL: pbauth yes, PocketBase no. OAuth 2.1 and MCP authorization server: pbauth yes, PocketBase no.</desc>
 <style>
 text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif }
 .bg { fill: #ffffff }
@@ -39,8 +39,8 @@ text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto S
 .rule { stroke: #1a1e23 }
 }
 </style>
-<rect x="0.5" y="0.5" width="979" height="439" rx="16" class="bg"/>
-<rect x="450" y="12" width="220" height="416" rx="10" class="col"/>
+<rect x="0.5" y="0.5" width="979" height="607" rx="16" class="bg"/>
+<rect x="450" y="12" width="220" height="584" rx="10" class="col"/>
 <defs><linearGradient id="fm-mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#4338ca"/></linearGradient></defs>
 <g transform="translate(510 34) scale(0.4375)"><rect width="64" height="64" rx="16" fill="url(#fm-mark)"/><path d="M32 14a10 10 0 0 1 5 18.7L39.5 50h-15L27 32.7A10 10 0 0 1 32 14Z" fill="#ffffff"/></g>
 <text x="548" y="58" class="head headus">pbauth</text>
@@ -58,4 +58,10 @@ text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto S
 <text x="40" y="354" class="feat">React sign-in and account screens</text><path d="M549 347l7 7 15-15" class="check"/><path d="M791 348h18" class="dash"/>
 <line x1="32" x2="940" y1="376" y2="376" class="rule"/>
 <text x="40" y="410" class="feat">1-click sign-in with the last account</text><path d="M549 403l7 7 15-15" class="check"/><path d="M791 404h18" class="dash"/>
+<line x1="32" x2="940" y1="432" y2="432" class="rule"/>
+<text x="40" y="466" class="feat">6-digit email OTP verify and reset</text><path d="M549 459l7 7 15-15" class="check"/><text x="800" y="466" text-anchor="middle" class="cell">Links only</text>
+<line x1="32" x2="940" y1="488" y2="488" class="rule"/>
+<text x="40" y="522" class="feat">Built-in UI and email localization (RTL)</text><path d="M549 515l7 7 15-15" class="check"/><path d="M791 516h18" class="dash"/>
+<line x1="32" x2="940" y1="544" y2="544" class="rule"/>
+<text x="40" y="578" class="feat">OAuth 2.1 and MCP authorization server</text><path d="M549 571l7 7 15-15" class="check"/><path d="M791 572h18" class="dash"/>
 </svg>

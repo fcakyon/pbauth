@@ -1,5 +1,16 @@
 import { ClientResponseError, getTokenPayload, type RecordModel } from "pocketbase";
-import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { errorMessage, fieldCode, localizedRedirectError } from "./errors";
 import { formatMessage, renderRichMessage, usePBAuthLocale, type PBAuthLocaleProps } from "./i18n";
 import { ProviderLogo } from "./ProviderLogo";
@@ -21,6 +32,7 @@ export type AuthPhase =
   | "otp-verify";
 
 type Message = { kind: "error" | "success"; text: string } | null;
+type InvalidTarget = "otp" | "password" | "both" | null;
 type Load = { kind: "loading" } | { kind: "ready"; value: PublicMethods } | { kind: "failed"; error: unknown };
 
 const RESEND_COOLDOWN_SECONDS = 30;
@@ -61,6 +73,20 @@ const tokenEmail = (token?: string): string => {
 
 function sanitizeDigits(raw: string, length: number): string {
   return raw.replace(/\D+/g, "").slice(0, length);
+}
+
+function otpErrorTarget(error: unknown, view: AuthPhase, hasSignupPassword: boolean): InvalidTarget {
+  if (error instanceof ClientResponseError) {
+    if (error.status === 0 || error.status === 429) return null;
+    const data = error.response?.data as Record<string, unknown> | undefined;
+    if (view === "reset-otp" && data?.password) return "password";
+    const msg = String(error.response?.message ?? "").toLowerCase();
+    if (msg.includes("too many attempts") || msg.includes("too many requests") || msg.includes("not authorized")) {
+      return null;
+    }
+    if (view === "verify-otp" && !hasSignupPassword && msg.includes("or password")) return "both";
+  }
+  return "otp";
 }
 
 /** AuthCard is a compact drop-in card for social sign-in, 6-digit OTP verification/reset, and PocketBase email flows. */
@@ -114,6 +140,7 @@ export function AuthCard({
   );
   const redirect = useRef<Promise<RedirectResult>>(null);
   const [message, setMessage] = useState<Message>(null);
+  const [invalidTarget, setInvalidTarget] = useState<InvalidTarget>(null);
   const [verified, setVerified] = useState<"pending" | "done" | "failed">("pending");
   const confirmed = useRef("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -178,7 +205,8 @@ export function AuthCard({
   const resolved = methods ?? (load.kind === "ready" ? load.value : null);
   const verifyMode = resolved?.verification_mode ?? "otp";
   const resetMode = resolved?.password_reset_mode ?? "otp";
-  const otpLength = resolved?.otp_length ?? 6;
+  const otpLength = Math.max(1, resolved?.otp_length ?? 6);
+  const currentOtp = otpCode.slice(0, otpLength);
   const effectiveMinPasswordLength = minPasswordLength ?? resolved?.min_password_length ?? 8;
   const enabled = pbKeyed(resolved?.providers);
   const social = PROVIDER_IDS.filter((p) => enabled[PROVIDER_META[p].pb]);
@@ -191,11 +219,16 @@ export function AuthCard({
   else if ((phase === "otp-request" || phase === "otp-verify") && !otpLoginOn) view = "sign-in";
   else if (phase === "sign-in" && !emailOn && otpLoginOn) view = "otp-request";
 
+  useEffect(() => {
+    setOtpCode((prev) => (prev.length > otpLength ? prev.slice(0, otpLength) : prev));
+  }, [otpLength]);
+
   const move = (next: AuthPhase, note: Message = null) => {
     focusHeading.current = true;
     setPhase(next);
     setPassword("");
     setOtpCode("");
+    setInvalidTarget(null);
     if (next !== "verify-otp") {
       setSignupPassword("");
     }
@@ -209,12 +242,15 @@ export function AuthCard({
   const run = async (
     work: () => Promise<void>,
     describe: (error: unknown) => string = (err) => errorMessage(err, m, effectiveMinPasswordLength),
+    onError?: (error: unknown) => void,
   ) => {
     setBusy(true);
     setMessage(null);
+    setInvalidTarget(null);
     try {
       await work();
     } catch (error) {
+      onError?.(error);
       setMessage({ kind: "error", text: describe(error) });
     } finally {
       setBusy(false);
@@ -311,12 +347,16 @@ export function AuthCard({
             : errorMessage(error, m, effectiveMinPasswordLength),
       );
     } else if (view === "verify-otp") {
-      void run(async () => {
-        const pw = signupPassword || password;
-        const auth = await client.confirmEmailVerificationOTP(otpId, otpCode, pw);
-        setSignupPassword("");
-        onAuthenticated(auth.record);
-      });
+      void run(
+        async () => {
+          const pw = signupPassword || password;
+          const auth = await client.confirmEmailVerificationOTP(otpId, currentOtp, pw);
+          setSignupPassword("");
+          onAuthenticated(auth.record);
+        },
+        undefined,
+        (error) => setInvalidTarget(otpErrorTarget(error, "verify-otp", !!signupPassword)),
+      );
     } else if (view === "forgot") {
       void run(async () => {
         if (resetMode === "link") {
@@ -330,10 +370,14 @@ export function AuthCard({
         }
       });
     } else if (view === "reset-otp") {
-      void run(async () => {
-        const auth = await client.confirmPasswordResetOTP(otpId, otpCode, password);
-        onAuthenticated(auth.record);
-      });
+      void run(
+        async () => {
+          const auth = await client.confirmPasswordResetOTP(otpId, currentOtp, password);
+          onAuthenticated(auth.record);
+        },
+        undefined,
+        (error) => setInvalidTarget(otpErrorTarget(error, "reset-otp", false)),
+      );
     } else if (view === "reset" && resetToken) {
       void run(async () => {
         await client.confirmPasswordReset(resetToken, password);
@@ -353,10 +397,14 @@ export function AuthCard({
         move("otp-verify");
       });
     } else if (view === "otp-verify") {
-      void run(async () => {
-        const auth = await client.signInWithOTP(otpId, otpCode);
-        onAuthenticated(auth.record);
-      });
+      void run(
+        async () => {
+          const auth = await client.signInWithOTP(otpId, currentOtp);
+          onAuthenticated(auth.record);
+        },
+        undefined,
+        (error) => setInvalidTarget(otpErrorTarget(error, "otp-verify", false)),
+      );
     }
   };
 
@@ -370,20 +418,10 @@ export function AuthCard({
     run(async () => {
       const res = await work();
       setOtpId(res.otpId);
+      setOtpCode("");
       setCooldown(RESEND_COOLDOWN_SECONDS);
       setMessage({ kind: "success", text: m.resentCodeStatus });
     });
-
-  const resendOTPButton = (work: () => Promise<{ otpId: string }>) => (
-    <button
-      type="button"
-      className="pbauth-button pbauth-button--secondary"
-      disabled={busy || cooldown > 0}
-      onClick={() => void resendOTP(work)}
-    >
-      {cooldown > 0 ? formatMessage(m.resendCodeWaitButton, { seconds: cooldown }) : m.resendCodeButton}
-    </button>
-  );
 
   const socialBlock =
     (view === "sign-in" || view === "sign-up" || (view === "otp-request" && !emailOn)) && social.length ? (
@@ -425,12 +463,21 @@ export function AuthCard({
     </div>
   );
 
+  const errorId = message?.kind === "error" ? `${id}-error` : undefined;
+  const otpInvalid = invalidTarget === "otp" || invalidTarget === "both";
+  const passwordInvalid = invalidTarget === "password" || invalidTarget === "both";
+
   const passwordField = (labelText: string, trailing?: ReactNode, fieldId = `${id}-password`, autoComp?: string) => (
     <PasswordField
       id={fieldId}
       label={labelText}
       value={password}
-      onChange={setPassword}
+      invalid={passwordInvalid}
+      errorId={errorId}
+      onChange={(next) => {
+        setPassword(next);
+        setInvalidTarget((prev) => (prev === "both" ? "otp" : prev === "password" ? null : prev));
+      }}
       autoComplete={autoComp ?? (view === "sign-in" ? "current-password" : "new-password")}
       minLength={view === "sign-in" ? undefined : effectiveMinPasswordLength}
       help={
@@ -442,20 +489,29 @@ export function AuthCard({
     />
   );
 
-  const otpField = (
+  const otpField = (showLabel = false) => (
     <OTPCodeField
       id={`${id}-otp`}
       label={m.otpCodeLabel}
-      placeholder={m.otpCodePlaceholder}
+      showLabel={showLabel}
+      invalid={otpInvalid}
       help={formatMessage(m.otpCodeHelp, { length: otpLength })}
+      describedBy={otpInvalid ? errorId : undefined}
       length={otpLength}
-      value={otpCode}
-      onChange={setOtpCode}
+      value={currentOtp}
+      onChange={(next) => {
+        setOtpCode(next);
+        setInvalidTarget((prev) => (prev === "both" ? "password" : prev === "otp" ? null : prev));
+      }}
     />
   );
 
   const alert = message ? (
-    <p className={`pbauth-alert pbauth-alert--${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>
+    <p
+      id={errorId}
+      className={`pbauth-alert pbauth-alert--${message.kind}`}
+      role={message.kind === "error" ? "alert" : "status"}
+    >
       {message.text}
     </p>
   ) : null;
@@ -485,10 +541,29 @@ export function AuthCard({
       </button>
     ) : null;
 
-  const back = (
-    <button type="button" className="pbauth-button pbauth-button--secondary" onClick={() => move("sign-in")}>
+  const backButton = (
+    <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("sign-in")}>
       {m.backToSignIn}
     </button>
+  );
+
+  const back = <p className="pbauth-switch">{backButton}</p>;
+
+  const otpFooter = (work: () => Promise<{ otpId: string }>) => (
+    <div className="pbauth-otp-footer">
+      <button
+        type="button"
+        className="pbauth-link pbauth-link--small"
+        disabled={busy || cooldown > 0}
+        onClick={() => void resendOTP(work)}
+      >
+        {cooldown > 0 ? formatMessage(m.resendCodeWaitButton, { seconds: cooldown }) : m.resendCodeButton}
+      </button>
+      <span className="pbauth-otp-footer__dot" aria-hidden="true">
+        ·
+      </span>
+      {backButton}
+    </div>
   );
 
   const emailStrong = (
@@ -566,12 +641,11 @@ export function AuthCard({
         length: otpLength,
         email: emailStrong,
       }),
-      icon: <Badge icon="mail" />,
     };
     body = (
       <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy}>
-          {otpField}
+          {otpField(false)}
           {isVerify && !signupPassword
             ? passwordField(m.password, undefined, `${id}-verify-pw`, "current-password")
             : null}
@@ -580,8 +654,7 @@ export function AuthCard({
             {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
             {isVerify ? m.verifyCodeButton : m.signInWithCodeButton}
           </button>
-          {resendOTPButton(() => (isVerify ? client.requestEmailVerificationOTP(email) : client.requestOTP(email)))}
-          {back}
+          {otpFooter(() => (isVerify ? client.requestEmailVerificationOTP(email) : client.requestOTP(email)))}
         </fieldset>
       </form>
     );
@@ -589,20 +662,18 @@ export function AuthCard({
     header = {
       title: m.otpResetTitle,
       subtitle: renderRichMessage(m.otpResetSubtitle, { length: otpLength, email: emailStrong }),
-      icon: <Badge icon="mail" />,
     };
     body = (
       <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy}>
-          {otpField}
+          {otpField(true)}
           {passwordField(m.newPassword)}
           {alert}
           <button type="submit" className="pbauth-button pbauth-button--primary">
             {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
             {m.savePasswordButton}
           </button>
-          {resendOTPButton(() => client.requestPasswordResetOTP(email))}
-          {back}
+          {otpFooter(() => client.requestPasswordResetOTP(email))}
         </fieldset>
       </form>
     );
@@ -646,9 +717,11 @@ export function AuthCard({
               {m.sendSignInCodeButton}
             </button>
             {emailOn ? (
-              <button type="button" className="pbauth-button pbauth-button--secondary" onClick={() => move("sign-in")}>
-                {m.signInWithPasswordLink}
-              </button>
+              <p className="pbauth-switch">
+                <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("sign-in")}>
+                  {m.signInWithPasswordLink}
+                </button>
+              </p>
             ) : null}
           </fieldset>
         </form>
@@ -768,6 +841,8 @@ export function AuthCard({
       );
   }
 
+  const showLegal = !!legal && (view === "sign-in" || view === "sign-up" || view === "otp-request");
+
   return (
     <section
       className="pbauth pbauth-card"
@@ -785,7 +860,7 @@ export function AuthCard({
         {header.subtitle ? <p className="pbauth-card__subtitle">{header.subtitle}</p> : null}
       </header>
       <div className="pbauth-card__body">{body}</div>
-      {legal ? <footer className="pbauth-card__legal">{legal}</footer> : null}
+      {showLegal ? <footer className="pbauth-card__legal">{legal}</footer> : null}
     </section>
   );
 }
@@ -793,56 +868,196 @@ export function AuthCard({
 function OTPCodeField({
   id,
   label,
-  placeholder,
+  showLabel,
+  invalid,
   help,
+  describedBy,
   length,
   value,
   onChange,
 }: {
   id: string;
   label: string;
-  placeholder: string;
-  help: string;
+  showLabel: boolean;
+  invalid?: boolean;
+  help?: string;
+  describedBy?: string;
   length: number;
   value: string;
   onChange: (value: string) => void;
 }): ReactNode {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const slotsRef = useRef<HTMLDivElement>(null);
+  const pointerFocusRef = useRef(false);
+  const pendingCaretRef = useRef<number | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [selection, setSelection] = useState<[number, number]>([0, 0]);
+
+  const updateSelection = (start: number, end = start) =>
+    setSelection((prev) => (prev[0] === start && prev[1] === end ? prev : [start, end]));
+
+  const syncSelection = () => {
+    const input = inputRef.current;
+    if (!input) return;
+    const rawStart = input.selectionStart ?? value.length;
+    const rawEnd = input.selectionEnd ?? rawStart;
+    const start = Math.max(0, Math.min(rawStart, value.length));
+    const end = Math.max(start, Math.min(rawEnd, value.length));
+    updateSelection(start, end);
+  };
+
+  useEffect(() => {
+    const pending = pendingCaretRef.current;
+    const input = inputRef.current;
+    if (pending === null || !input) return;
+    pendingCaretRef.current = null;
+    const pos = Math.max(0, Math.min(pending, value.length));
+    if (typeof input.setSelectionRange === "function") {
+      input.setSelectionRange(pos, pos);
+    }
+  }, [value]);
+
+  const commit = (next: string, nextCaret: number) => {
+    const clamped = Math.max(0, Math.min(nextCaret, next.length));
+    pendingCaretRef.current = clamped;
+    updateSelection(clamped);
+    onChange(next);
+  };
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const raw = event.target.value;
+    const rawCaret = event.target.selectionStart ?? raw.length;
+    if (
+      value.length === length &&
+      raw.length === value.length + 1 &&
+      rawCaret >= 1 &&
+      rawCaret <= length &&
+      /^\d$/.test(raw[rawCaret - 1]) &&
+      raw.slice(0, rawCaret - 1) + raw.slice(rawCaret) === value
+    ) {
+      const pos = rawCaret - 1;
+      commit(value.slice(0, pos) + raw[pos] + value.slice(pos + 1), pos + 1);
+      return;
+    }
+    const next = sanitizeDigits(raw, length);
+    const caret = sanitizeDigits(raw.slice(0, rawCaret), length).length;
+    commit(next, caret);
+  };
+
   const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
     const pasted = event.clipboardData.getData("text");
     const cleaned = sanitizeDigits(pasted, length);
     if (cleaned) {
       event.preventDefault();
-      onChange(cleaned);
+      commit(cleaned, cleaned.length);
     }
   };
+
+  const handleClick = (event: MouseEvent<HTMLInputElement>) => {
+    const input = inputRef.current;
+    const slotsEl = slotsRef.current;
+    const pointer = pointerFocusRef.current;
+    pointerFocusRef.current = false;
+    if (!input || !slotsEl || (!pointer && event.detail === 0)) {
+      syncSelection();
+      return;
+    }
+    const selLen = Math.abs((input.selectionEnd ?? 0) - (input.selectionStart ?? 0));
+    if (selLen > 0 && !(pointer && selLen === value.length)) {
+      syncSelection();
+      return;
+    }
+    const cells = slotsEl.querySelectorAll<HTMLElement>(".pbauth-otp__slot");
+    let target = value.length;
+    for (let i = 0; i < cells.length; i++) {
+      const rect = cells[i].getBoundingClientRect();
+      if (rect.width > 0 && event.clientX <= rect.right) {
+        target = Math.min(i, value.length);
+        break;
+      }
+    }
+    if (typeof input.setSelectionRange === "function") {
+      input.setSelectionRange(target, target);
+    }
+    updateSelection(target);
+  };
+
+  const rawStart = Math.max(0, Math.min(selection[0], value.length));
+  const rawEnd = Math.max(rawStart, Math.min(selection[1], value.length));
+  const hasRange = focused && rawEnd > rawStart;
+  const activeIndex = !hasRange ? Math.min(rawStart, length - 1) : -1;
+  const helpId = help ? `${id}-help` : "";
+  const ariaDescribedBy = [helpId, describedBy].filter(Boolean).join(" ") || undefined;
+
   return (
     <div className="pbauth-field">
-      <div className="pbauth-field__row">
-        <label className="pbauth-label" htmlFor={id}>
-          {label}
-        </label>
+      <label className={showLabel ? "pbauth-label" : "pbauth-sr-only"} htmlFor={id}>
+        {label}
+      </label>
+      {help ? (
+        <span id={helpId} className="pbauth-sr-only">
+          {help}
+        </span>
+      ) : null}
+      <div className="pbauth-otp" data-length={length} data-invalid={invalid || undefined} dir="ltr">
+        <input
+          ref={inputRef}
+          id={id}
+          className="pbauth-otp__input"
+          name="one-time-code"
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]*"
+          dir="ltr"
+          minLength={length}
+          required
+          value={value}
+          aria-invalid={invalid || undefined}
+          aria-describedby={ariaDescribedBy}
+          onMouseDown={() => {
+            pointerFocusRef.current = true;
+          }}
+          onFocus={() => {
+            setFocused(true);
+            syncSelection();
+            if (!pointerFocusRef.current) {
+              queueMicrotask(() => {
+                if (document.activeElement === inputRef.current) syncSelection();
+              });
+            }
+          }}
+          onBlur={() => {
+            pointerFocusRef.current = false;
+            setFocused(false);
+          }}
+          onSelect={syncSelection}
+          onKeyUp={syncSelection}
+          onClick={handleClick}
+          onChange={handleChange}
+          onPaste={handlePaste}
+        />
+        <div ref={slotsRef} className="pbauth-otp__slots" aria-hidden="true">
+          {Array.from({ length }, (_, idx) => {
+            const digit = value[idx] ?? "";
+            const isSelected = hasRange && idx >= rawStart && idx < rawEnd;
+            const isActive = focused && !hasRange && idx === activeIndex;
+            return (
+              <Fragment key={idx}>
+                {length === 6 && idx === 3 ? <span className="pbauth-otp__sep" /> : null}
+                <span
+                  className="pbauth-otp__slot"
+                  data-filled={digit ? "true" : undefined}
+                  data-selected={isSelected ? "true" : undefined}
+                  data-active={isActive ? "true" : undefined}
+                >
+                  {digit || (isActive ? <span className="pbauth-otp__caret" /> : null)}
+                </span>
+              </Fragment>
+            );
+          })}
+        </div>
       </div>
-      <input
-        id={id}
-        className="pbauth-input pbauth-input--otp"
-        name="one-time-code"
-        type="text"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="[0-9]*"
-        dir="ltr"
-        minLength={length}
-        maxLength={length}
-        placeholder={placeholder.slice(0, length)}
-        required
-        value={value}
-        aria-describedby={`${id}-help`}
-        onChange={(event) => onChange(sanitizeDigits(event.target.value, length))}
-        onPaste={handlePaste}
-      />
-      <p className="pbauth-field__help" id={`${id}-help`}>
-        {help}
-      </p>
     </div>
   );
 }
@@ -851,6 +1066,8 @@ function PasswordField({
   id,
   label,
   value,
+  invalid,
+  errorId,
   onChange,
   autoComplete,
   minLength,
@@ -862,6 +1079,8 @@ function PasswordField({
   id: string;
   label: string;
   value: string;
+  invalid?: boolean;
+  errorId?: string;
   onChange: (value: string) => void;
   autoComplete: string;
   minLength?: number;
@@ -871,6 +1090,8 @@ function PasswordField({
   hideLabel: string;
 }): ReactNode {
   const [visible, setVisible] = useState(false);
+  const describedBy =
+    [help ? `${id}-help` : "", invalid && errorId ? errorId : ""].filter(Boolean).join(" ") || undefined;
   return (
     <div className="pbauth-field">
       <div className="pbauth-field__row">
@@ -889,7 +1110,8 @@ function PasswordField({
           minLength={minLength}
           required
           value={value}
-          aria-describedby={help ? `${id}-help` : undefined}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           onChange={(event) => onChange(event.target.value)}
         />
         <button

@@ -1,0 +1,169 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "../pbauth.css";
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  --accent: oklch(0.546 0.215 262.88);
+  --accent-foreground: oklch(0.99 0 0);
+  --focus: oklch(0.546 0.215 262.88);
+  --background: oklch(0.992 0.002 250);
+  --foreground: oklch(0.165 0.014 258);
+  --surface: oklch(1 0 0);
+  --surface-foreground: oklch(0.165 0.014 258);
+  --surface-secondary: oklch(0.972 0.004 255);
+  --border: oklch(0.915 0.007 255);
+  --separator: oklch(0.92 0.006 255);
+  --muted: oklch(0.505 0.016 258);
+}
+
+.dark,
+[data-theme="dark"] {
+  --accent: oklch(0.685 0.169 254.6);
+  --accent-foreground: oklch(0.12 0.015 260);
+  --focus: oklch(0.685 0.169 254.6);
+  --background: oklch(0.138 0.011 260);
+  --foreground: oklch(0.96 0.004 260);
+  --surface: oklch(0.176 0.012 260);
+  --surface-foreground: oklch(0.96 0.004 260);
+  --surface-secondary: oklch(0.215 0.014 260);
+  --border: oklch(0.265 0.013 260);
+  --separator: oklch(0.24 0.012 260);
+  --muted: oklch(0.69 0.012 260);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+
+body {
+  margin: 0;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.pb-stage-grid {
+  background-image: radial-gradient(color-mix(in oklab, var(--foreground) 12%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+  mask-image: radial-gradient(ellipse 75% 75% at 50% 45%, #000 35%, transparent 100%);
+}
+
+.pb-stage-glow {
+  background: radial-gradient(
+    circle at 55% 42%,
+    oklch(0.58 0.21 260 / 0.16),
+    oklch(0.58 0.21 260 / 0.05) 45%,
+    transparent 74%
+  );
+  animation: pb-glow 9s ease-in-out infinite;
+}
+
+.dark .pb-stage-glow {
+  background: radial-gradient(
+    circle at 55% 42%,
+    oklch(0.62 0.2 256 / 0.26),
+    oklch(0.52 0.18 265 / 0.08) 48%,
+    transparent 76%
+  );
+}
+
+@keyframes pb-glow {
+  0%,
+  100% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes pb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pb-rise-1 {
+  animation: pb-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pb-rise-2 {
+  animation: pb-rise 480ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+}
+
+.pb-rise-3 {
+  animation: pb-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.pb-panel-enter {
+  animation: pb-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pb-bar-fill {
+  transition: width 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pb-card-hover {
+  transition:
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+
+.pb-card-hover:hover {
+  border-color: color-mix(in oklab, var(--accent) 42%, var(--border));
+  transform: translateY(-1px);
+}
+
+.pbauth-stage-slot .pbauth-card {
+  max-inline-size: 100%;
+  inline-size: 100%;
+}
+
+.pb-tabs .tabs__tab {
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .pb-tabs .tabs__tab {
+    width: auto;
+    flex: 1 0 auto;
+    padding-inline: 0.5rem;
+    font-size: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .pb-stage-glow,
+  .pb-rise-1,
+  .pb-rise-2,
+  .pb-rise-3,
+  .pb-panel-enter {
+    animation: none;
+  }
+  .pb-bar-fill,
+  .pb-card-hover {
+    transition: none;
+  }
+  .pb-card-hover:hover {
+    transform: none;
+  }
+}
