@@ -13,9 +13,10 @@
 </defs>
 <rect width="1200" height="630" fill="#0b0e12"/>
 <rect width="1200" height="630" fill="url(#glow)"/>
-<text x="70" y="170.5" font-size="84" font-weight="700" fill="#f4f4f5" letter-spacing="-2">Live</text>
-<text x="70" y="259.5" font-size="84" font-weight="700" fill="#f4f4f5" letter-spacing="-2">Demo</text>
-<text x="72" y="317.5" font-size="34" fill="#c4c4cc">Try it in your browser</text>
+<use href="#key" x="72" y="42" width="56" height="56"/>
+<text x="70" y="174" font-size="84" font-weight="700" fill="#f4f4f5" letter-spacing="-2">Live</text>
+<text x="70" y="263" font-size="84" font-weight="700" fill="#f4f4f5" letter-spacing="-2">Demo</text>
+<text x="72" y="319" font-size="34" fill="#c4c4cc">Try it in your browser</text>
 <rect x="73" y="364.5" width="318" height="54" rx="12" fill="#13161b" stroke="#3a3f44" stroke-width="2"/>
 <text x="102" y="400.9" font-size="26" fill="#c4c4cc" text-anchor="middle">1</text>
 <text x="154" y="400.9" font-size="26" fill="#c4c4cc" text-anchor="middle">2</text>

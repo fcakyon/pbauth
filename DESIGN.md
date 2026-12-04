@@ -57,7 +57,7 @@ colors:
 
 ## Typography
 
-The component library loads no web fonts. It uses the system sans and mono stacks, so host apps download no extra font files.
+The component library (`pocketbase-auth`) loads no web fonts and uses system sans and mono stacks so host apps download no extra font files. The docs and landing site (`pbauth.akyonlabs.com`) pair `Plus Jakarta Sans` with `JetBrains Mono` while falling back to the system stack.
 
 ```yaml
 typography:
@@ -119,7 +119,7 @@ spacing:
 
 - **Card**: `max-inline-size: 400px`, 28 px top padding and 24 px on the other sides, and a 20 px gap between the header, the sign-in sections and the footer.
 - **Provider grids without orphan rows** (1 to 6 providers): container queries on `.pbauth-social` set the columns. 2 providers use `repeat(2, 1fr)`, 3 and 6 use `repeat(3, 1fr)`, 4 drop from one row to 2 × 2 at 280 px or less, and 5 drop from one row to 3 + 2 at 300 px or less (the top three span 2 columns each, the bottom two span 3).
-- **Docs site**: 1140 px max width, a sticky 60 px header, horizontal scroll inside wide SVG figures and no page-level horizontal scroll down to 390 px.
+- **Docs site & HeroUI landing**: 1140 px max width, a sticky 60 px header, asymmetric split hero + interactive HeroUI v3 (`@heroui/react`, Tailwind CSS v4) component stage built via `devDependencies` only so `pocketbase-auth` stays dependency-free, horizontal scroll inside wide SVG figures, and zero page-level overflow down to 390 px.
 
 ## Elevation & Depth
 
@@ -145,12 +145,13 @@ rounded:
 
 State changes animate in 150 ms, and the loading spinner turns once every 700 ms.
 
-| Token | Duration | Delay | Timing function |
-| --- | --- | --- | --- |
-| `state-change` | `150ms` | `0ms` | `ease` |
-| `spinner` | `700ms` | `0ms` | `linear` |
+| Token          | Duration | Delay | Timing function |
+| -------------- | -------- | ----- | --------------- |
+| `state-change` | `150ms`  | `0ms` | `ease`          |
+| `spinner`      | `700ms`  | `0ms` | `linear`        |
 
 - Focus rings are a 2 px `--pbauth-focus` outline with a 2 px offset, inset by 4 px inside `.pbauth-password__toggle`. Text inputs add a 3 px translucent halo.
+- **HeroUI motion**: landing page animations run on CSS transforms and opacity (`pb-rise`, `pb-glow`, `pb-bar-fill`) with no extra runtime animation dependency, and disable under `@media (prefers-reduced-motion: reduce)`.
 
 ## Voice & Content Strategy
 
@@ -175,12 +176,12 @@ Link a third-party product the first time it's mentioned (PocketBase to `pocketb
 
 ### Memory comparison chart
 
-`docs/assets/ram-comparison.svg` compares PocketBase with pbauth, Better Auth and Supabase on idle RAM for 1 app, idle RAM for 5 apps and the services each one runs. It appears in the README and at the top of `docs/benchmarks.md`, and it replaces the old comparison tables:
+`docs/assets/ram-comparison.svg` and the landing stack comparison chart compare PocketBase with pbauth, Better Auth and Supabase on idle RAM for 1 app, idle RAM for 5 apps and the services each one runs:
 
 - **One block per metric**: the metric name, then the gain in link blue under it (`40–80× less than Supabase`), then one bar per stack.
 - **Own linear scale per metric**: the 6 px pbauth bar beside the full-width Supabase bar is the point. A log scale makes them look close.
-- **Logos instead of colors**: each bar starts with the official Simple Icons logo at 20 px (Supabase in its brand green `#3FCF8E`, the monochrome marks in text ink), and a legend with the same logos sits under the title.
-- **Bars**: pbauth in link blue, Better Auth in light gray, Supabase in dark gray. A range draws its low end solid and the rest at 35% opacity. Counts (services to run) draw one 28 px block per service.
+- **Brand cobalt + official logos**: pbauth uses brand cobalt blue (`#2563eb` / `#3b82f6` / `#7cb4ff`), never green. Each row embeds official logos (`PBAuthMark` + PocketBase, Better Auth, and `#3FCF8E` Supabase).
+- **Bars**: pbauth in cobalt blue, Better Auth in slate gray, Supabase in dark gray. A range draws its low end solid and the rest at 35% opacity. Counts (services to run) draw one 28 px block per service.
 - **Footnote**: name the row that was measured and the rows that are estimates.
 
 ### Feature matrix
@@ -195,7 +196,7 @@ Docs pages show the real components, not mockups. `docs/assets/screenshots/*.web
 
 - Render 1200 × 630 PNGs under 150 KB with `rsvg-convert`. Lead with real UI and official provider logos, not paragraphs of text.
 - **Home** (`/og-image.png`): the left column has the keyhole mark, the title at 68 px or larger and the subtitle at 32 px or larger. The right side shows a zoomed `<AuthCard />` with the remembered Google row, the 3 × 2 provider grid and the email field.
-- **Per-page cards** (`/og/{providers,linking,ui,benchmarks,demo}.png`): provider logos flowing to PocketBase (`providers`), a `<LinkedAccounts />` screen (`linking`), overlapping light and dark `<AuthCard />` cards (`ui`), three memory bars (`benchmarks`) and the `<AuthCard />` playground (`demo`).
+- **Per-page cards** (`/og/{providers,linking,ui,oauth,benchmarks,demo}.png`): provider logos flowing to PocketBase (`providers`), a `<LinkedAccounts />` screen with keyhole mark (`linking`), overlapping light and dark `<AuthCard />` cards with `OTP, RTL and dark mode` (`ui`), OAuth consent for Claude (`oauth`), cobalt-blue memory bars paired with official PocketBase, Better Auth, and Supabase marks (`benchmarks`), and the `<AuthCard />` playground (`demo`).
 - **Phone check**: look at every OG PNG scaled to 360 px wide. Keep text at 26 px or more on the SVG canvas, don't wrap the whole image in a bordered card, and leave out URL and license footers.
 
 ## Components
@@ -295,6 +296,10 @@ components:
 ### Provider logos
 
 - Official SVG logos live in `web/src/logos/` (`google`, `microsoft`, `github`, `apple`, `huggingface`, `chatgpt`) and render at 18 × 18 px inside `.pbauth-logo`. The monochrome marks (`github`, `apple`, `chatgpt`) ship both colors, and `.pbauth-logo__light` and `.pbauth-logo__dark` show the one that matches the theme.
+
+### OTP slots
+
+- Email OTP verification and reset inputs use 6 discrete `3 + 3` slots overlaid on a single native `one-time-code` `<input>` with quiet inline resend and back links.
 
 ### AI client logos and OAuth consent
 

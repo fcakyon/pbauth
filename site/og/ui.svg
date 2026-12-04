@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title">
-<title id="title">pbauth React UI: overlapping light and dark AuthCards with the remembered 1-click Google row and a balanced 3 by 2 provider grid</title>
+<title id="title">pbauth React UI: light and dark AuthCards with OTP, RTL locales, and official provider logos</title>
 <style>text { font-family: 'Noto Sans', 'Liberation Sans', 'DejaVu Sans', Arial, sans-serif; }</style>
 <defs>
 <radialGradient id="glow" cx="860" cy="330" r="470" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1d4ed8" stop-opacity="0.26"/><stop offset="1" stop-color="#1d4ed8" stop-opacity="0"/></radialGradient>
@@ -16,8 +16,9 @@
 </defs>
 <rect width="1200" height="630" fill="#0b0e12"/>
 <rect width="1200" height="630" fill="url(#glow)"/>
-<text x="70" y="300.5" font-size="84" font-weight="700" fill="#f4f4f5" letter-spacing="-2">React UI</text>
-<text x="72" y="358.5" font-size="34" fill="#c4c4cc">Light and dark</text>
+<use href="#key" x="72" y="160" width="60" height="60"/>
+<text x="70" y="310.5" font-size="84" font-weight="700" fill="#f4f4f5" letter-spacing="-2">React UI</text>
+<text x="72" y="368.5" font-size="34" fill="#c4c4cc">OTP, RTL and dark mode</text>
 <rect x="480" y="44" width="500" height="326" rx="24" fill="#ffffff"/>
 <rect x="509" y="73" width="442" height="66" rx="12" fill="#ffffff" stroke="#d1d5db" stroke-width="2"/>
 <use href="#google" x="526" y="89" width="34" height="34"/>

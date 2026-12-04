@@ -1,25 +1,31 @@
-# <img src="https://pbauth.akyonlabs.com/docs/assets/pbauth.svg" width="32" height="32" align="absmiddle" alt=""> pbauth
+# <img src="https://pbauth.akyonlabs.com/docs/assets/pbauth.svg" width="32" height="32" align="absmiddle" alt=""> pocketbase-auth
 
-React sign-in and account components for [PocketBase](https://pocketbase.io) apps. Visitors sign in with Google, Microsoft, GitHub, Apple, Hugging Face, ChatGPT or email, and they can link more than one login to the same account.
+React sign-in, One-Time Password (OTP), account linking, and OAuth 2.1 consent components for [PocketBase](https://pocketbase.io) apps backed by the [pbauth Go plugin](https://github.com/fcakyon/pbauth).
 
-[![Sign-in card in light and dark themes, beside the linked accounts list](https://pbauth.akyonlabs.com/docs/assets/ui-preview.svg)](https://pbauth.akyonlabs.com/demo/)
+[![AuthCard in light and dark themes beside LinkedAccounts](https://pbauth.akyonlabs.com/docs/assets/ui-preview.svg)](https://pbauth.akyonlabs.com/demo/)
 
-The components talk to the [pbauth Go plugin](https://github.com/fcakyon/pbauth) running inside your PocketBase server. [Try the playground](https://pbauth.akyonlabs.com/demo/) · [Read the docs](https://pbauth.akyonlabs.com/docs/ui/)
+[Try the live playground](https://pbauth.akyonlabs.com/demo/) · [Read the UI docs](https://pbauth.akyonlabs.com/docs/ui/)
+
+## Install and render
+
+Install `pocketbase-auth` beside `pocketbase`, import the stylesheet once, and pass one client instance to the components.
 
 ```bash
 npm install pocketbase-auth pocketbase
 ```
+
+The snippet below creates one client and renders `AuthCard` on sign-in and `LinkedAccounts` in settings:
 
 ```tsx
 import PocketBase from "pocketbase";
 import "pocketbase-auth/pbauth.css";
 import { AuthCard, LinkedAccounts, createPBAuthClient } from "pocketbase-auth";
 
-const pb = new PocketBase(window.location.origin);
-const client = createPBAuthClient(pb);
+const client = createPBAuthClient(new PocketBase(window.location.origin));
 
 export function SignInPage() {
-  return <AuthCard client={client} onAuthenticated={() => location.assign("/")} />;
+  const done = () => location.assign("/");
+  return <AuthCard client={client} onAuthenticated={done} />;
 }
 
 export function AccountSettingsPage() {
@@ -27,23 +33,28 @@ export function AccountSettingsPage() {
 }
 ```
 
-`AuthCard` finishes the sign-in when the provider sends the visitor back, so render it on the page they return to. [Where the sign-in returns](https://pbauth.akyonlabs.com/docs/ui/#where-the-sign-in-returns) covers dialogs and custom sign-in UI.
+Render `AuthCard` on the URL the provider returns to so it finishes the same-tab redirect. See [where the sign-in returns](https://pbauth.akyonlabs.com/docs/ui/#where-the-sign-in-returns) for dialog setups and custom forms.
 
-## Email OTP and localization
+## Package entry points
 
-`AuthCard` defaults to 6-digit email OTP verification and password reset (`"otp"` mode), keeps `?verify=` and `?reset=` link tokens working, and optionally renders passwordless OTP sign-in when `methods.otp_login` is enabled.
+Import only the subpaths your application renders so unused locales and OAuth screens stay out of your bundle:
 
-Built-in English (`en`) ships in the main entry. Import non-English packs (`tr`, `ar` with `dir="rtl"`, `es`, `fr`, `de`) tree-shakeably when needed:
+| Import path                  | Contents                                                                    | Docs                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `pocketbase-auth`            | `AuthCard`, `LinkedAccounts`, `SocialSignIn`, `PBAuthProvider`, `en` locale | [React UI](https://pbauth.akyonlabs.com/docs/ui/)                                         |
+| `pocketbase-auth/locales/*`  | Tree-shakeable packs for `en`, `tr`, `ar` RTL, `es`, `fr`, and `de`         | [Localization and RTL](https://pbauth.akyonlabs.com/docs/ui/#localize-and-mirror-for-rtl) |
+| `pocketbase-auth/oauth`      | `OAuthConsentCard`, `ConnectedApps`, `MCPSetupCard`, `createPBOAuthClient`  | [OAuth 2.1 and MCP UI](https://pbauth.akyonlabs.com/docs/oauth/#react-components)         |
+| `pocketbase-auth/pbauth.css` | Shared light, dark, OTP, and Right-to-Left (RTL) styles                     | [Theming](https://pbauth.akyonlabs.com/docs/ui/#theme-the-components)                     |
+
+## Localize with tree-shakeable packs
+
+Wrap your tree in `PBAuthProvider` with any built-in pack or partial message override. Missing keys fall back to English:
 
 ```tsx
-import "pocketbase-auth/pbauth.css";
-import { AuthCard, PBAuthProvider, registerLocale } from "pocketbase-auth";
-import tr from "pocketbase-auth/locales/tr";
+import { AuthCard, PBAuthProvider } from "pocketbase-auth";
 import ar from "pocketbase-auth/locales/ar";
 
-registerLocale(tr);
-
-export function App() {
+export function ArabicSignIn() {
   return (
     <PBAuthProvider locale={ar} messages={{ signInTitle: "تسجيل الدخول" }}>
       <AuthCard client={client} onAuthenticated={() => location.assign("/")} />
@@ -52,35 +63,28 @@ export function App() {
 }
 ```
 
-## OAuth 2.1 and MCP components (`pocketbase-auth/oauth`)
+See [localize and mirror for RTL](https://pbauth.akyonlabs.com/docs/ui/#localize-and-mirror-for-rtl) for `registerLocale`, PocketBase validation error mapping, and `en`/`tr`/`ar`/`es`/`fr`/`de` pack imports.
 
-Import `"pocketbase-auth/oauth"` and `"pocketbase-auth/pbauth.css"` for authorization consent, grant management, and MCP client onboarding. Login-only apps importing `"pocketbase-auth"` do not bundle this subpath.
+## Add OAuth 2.1 consent and MCP setup
+
+Apps exposing a PocketBase OAuth 2.1 or Model Context Protocol (MCP) server can render consent, active grant revocation, and client onboarding cards from `pocketbase-auth/oauth`:
 
 ```tsx
-import PocketBase from "pocketbase";
-import "pocketbase-auth/pbauth.css";
-import { ConnectedApps, MCPSetupCard, OAuthConsentCard, createPBOAuthClient } from "pocketbase-auth/oauth";
+import { ConnectedApps, MCPSetupCard } from "pocketbase-auth/oauth";
+import { OAuthConsentCard, createPBOAuthClient } from "pocketbase-auth/oauth";
 
-const pb = new PocketBase(window.location.origin);
-const oauthClient = createPBOAuthClient(pb);
+const oauth = createPBOAuthClient(pb);
 
-export function AuthorizePage() {
-  return <OAuthConsentCard client={oauthClient} appName="Acme" />;
-}
+export const AuthorizePage = () => <OAuthConsentCard client={oauth} />;
 
-export function SettingsIntegrationsPage() {
-  return (
-    <>
-      <MCPSetupCard
-        mcpUrl="https://api.example.com/mcp"
-        serverName="Acme"
-        docsHref="/docs/mcp/"
-        onCopy={(key, client) => console.log(key, client)}
-      />
-      <ConnectedApps client={oauthClient} hideWhenEmpty onGrantsLoaded={(grants) => console.log(grants.length)} />
-    </>
-  );
-}
+export const IntegrationsPage = () => (
+  <>
+    <MCPSetupCard mcpUrl="https://api.your_app.example/mcp" serverName="Acme" />
+    <ConnectedApps client={oauth} hideWhenEmpty />
+  </>
+);
 ```
 
-`OAuthConsentCard` supports `renderSignIn` to swap out the default inline `AuthCard`, `appIcon` or `brand` to pair your app with the client's logo, and `showScopeCodes` to list raw scope names, `ConnectedApps` supports `hideWhenEmpty` and `onGrantsLoaded`, and `MCPSetupCard` supports `onCopy`, `docsHref`, and `docsLabel`.
+`OAuthConsentCard` supports `renderSignIn` to swap out the default inline `AuthCard`, `appIcon` or `brand` to pair your app with the client’s logo, and `showScopeCodes` to list raw scope names. `ConnectedApps` supports `hideWhenEmpty` and `onGrantsLoaded`, and `MCPSetupCard` supports `onCopy`, `docsHref`, and `docsLabel`.
+
+See [run an OAuth 2.1 and MCP server](https://pbauth.akyonlabs.com/docs/oauth/) for Go server setup, CIMD host verification badges, and client copy callbacks.

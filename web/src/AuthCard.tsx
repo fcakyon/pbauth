@@ -1,5 +1,14 @@
 import { ClientResponseError, getTokenPayload, type RecordModel } from "pocketbase";
-import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { errorMessage, fieldCode, localizedRedirectError } from "./errors";
 import { formatMessage, renderRichMessage, usePBAuthLocale, type PBAuthLocaleProps } from "./i18n";
 import { ProviderLogo } from "./ProviderLogo";
@@ -377,7 +386,7 @@ export function AuthCard({
   const resendOTPButton = (work: () => Promise<{ otpId: string }>) => (
     <button
       type="button"
-      className="pbauth-button pbauth-button--secondary"
+      className="pbauth-link pbauth-link--small"
       disabled={busy || cooldown > 0}
       onClick={() => void resendOTP(work)}
     >
@@ -442,12 +451,12 @@ export function AuthCard({
     />
   );
 
-  const otpField = (
+  const otpField = (showLabel = false) => (
     <OTPCodeField
       id={`${id}-otp`}
       label={m.otpCodeLabel}
-      placeholder={m.otpCodePlaceholder}
-      help={formatMessage(m.otpCodeHelp, { length: otpLength })}
+      showLabel={showLabel}
+      invalid={message?.kind === "error"}
       length={otpLength}
       value={otpCode}
       onChange={setOtpCode}
@@ -486,9 +495,23 @@ export function AuthCard({
     ) : null;
 
   const back = (
-    <button type="button" className="pbauth-button pbauth-button--secondary" onClick={() => move("sign-in")}>
-      {m.backToSignIn}
-    </button>
+    <p className="pbauth-switch">
+      <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("sign-in")}>
+        {m.backToSignIn}
+      </button>
+    </p>
+  );
+
+  const otpFooter = (work: () => Promise<{ otpId: string }>) => (
+    <div className="pbauth-otp-footer">
+      {resendOTPButton(work)}
+      <span className="pbauth-otp-footer__dot" aria-hidden="true">
+        ·
+      </span>
+      <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("sign-in")}>
+        {m.backToSignIn}
+      </button>
+    </div>
   );
 
   const emailStrong = (
@@ -566,12 +589,11 @@ export function AuthCard({
         length: otpLength,
         email: emailStrong,
       }),
-      icon: <Badge icon="mail" />,
     };
     body = (
       <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy}>
-          {otpField}
+          {otpField(false)}
           {isVerify && !signupPassword
             ? passwordField(m.password, undefined, `${id}-verify-pw`, "current-password")
             : null}
@@ -580,8 +602,7 @@ export function AuthCard({
             {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
             {isVerify ? m.verifyCodeButton : m.signInWithCodeButton}
           </button>
-          {resendOTPButton(() => (isVerify ? client.requestEmailVerificationOTP(email) : client.requestOTP(email)))}
-          {back}
+          {otpFooter(() => (isVerify ? client.requestEmailVerificationOTP(email) : client.requestOTP(email)))}
         </fieldset>
       </form>
     );
@@ -589,20 +610,18 @@ export function AuthCard({
     header = {
       title: m.otpResetTitle,
       subtitle: renderRichMessage(m.otpResetSubtitle, { length: otpLength, email: emailStrong }),
-      icon: <Badge icon="mail" />,
     };
     body = (
       <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy}>
-          {otpField}
+          {otpField(true)}
           {passwordField(m.newPassword)}
           {alert}
           <button type="submit" className="pbauth-button pbauth-button--primary">
             {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
             {m.savePasswordButton}
           </button>
-          {resendOTPButton(() => client.requestPasswordResetOTP(email))}
-          {back}
+          {otpFooter(() => client.requestPasswordResetOTP(email))}
         </fieldset>
       </form>
     );
@@ -646,9 +665,11 @@ export function AuthCard({
               {m.sendSignInCodeButton}
             </button>
             {emailOn ? (
-              <button type="button" className="pbauth-button pbauth-button--secondary" onClick={() => move("sign-in")}>
-                {m.signInWithPasswordLink}
-              </button>
+              <p className="pbauth-switch">
+                <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("sign-in")}>
+                  {m.signInWithPasswordLink}
+                </button>
+              </p>
             ) : null}
           </fieldset>
         </form>
@@ -768,6 +789,8 @@ export function AuthCard({
       );
   }
 
+  const showLegal = !!legal && (view === "sign-in" || view === "sign-up" || view === "otp-request");
+
   return (
     <section
       className="pbauth pbauth-card"
@@ -785,7 +808,7 @@ export function AuthCard({
         {header.subtitle ? <p className="pbauth-card__subtitle">{header.subtitle}</p> : null}
       </header>
       <div className="pbauth-card__body">{body}</div>
-      {legal ? <footer className="pbauth-card__legal">{legal}</footer> : null}
+      {showLegal ? <footer className="pbauth-card__legal">{legal}</footer> : null}
     </section>
   );
 }
@@ -793,20 +816,21 @@ export function AuthCard({
 function OTPCodeField({
   id,
   label,
-  placeholder,
-  help,
+  showLabel,
+  invalid,
   length,
   value,
   onChange,
 }: {
   id: string;
   label: string;
-  placeholder: string;
-  help: string;
+  showLabel: boolean;
+  invalid?: boolean;
   length: number;
   value: string;
   onChange: (value: string) => void;
 }): ReactNode {
+  const [focused, setFocused] = useState(false);
   const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
     const pasted = event.clipboardData.getData("text");
     const cleaned = sanitizeDigits(pasted, length);
@@ -815,34 +839,57 @@ function OTPCodeField({
       onChange(cleaned);
     }
   };
+  const activeIndex = Math.min(value.length, length - 1);
   return (
     <div className="pbauth-field">
-      <div className="pbauth-field__row">
-        <label className="pbauth-label" htmlFor={id}>
-          {label}
-        </label>
-      </div>
-      <input
-        id={id}
-        className="pbauth-input pbauth-input--otp"
-        name="one-time-code"
-        type="text"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="[0-9]*"
+      <label className={showLabel ? "pbauth-label" : "pbauth-sr-only"} htmlFor={id}>
+        {label}
+      </label>
+      <div
+        className="pbauth-otp"
+        data-length={length}
+        data-focused={focused || undefined}
+        data-invalid={invalid || undefined}
         dir="ltr"
-        minLength={length}
-        maxLength={length}
-        placeholder={placeholder.slice(0, length)}
-        required
-        value={value}
-        aria-describedby={`${id}-help`}
-        onChange={(event) => onChange(sanitizeDigits(event.target.value, length))}
-        onPaste={handlePaste}
-      />
-      <p className="pbauth-field__help" id={`${id}-help`}>
-        {help}
-      </p>
+      >
+        <input
+          id={id}
+          className="pbauth-otp__input"
+          name="one-time-code"
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]*"
+          dir="ltr"
+          minLength={length}
+          maxLength={length}
+          required
+          value={value}
+          aria-invalid={invalid || undefined}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onChange={(event) => onChange(sanitizeDigits(event.target.value, length))}
+          onPaste={handlePaste}
+        />
+        <div className="pbauth-otp__slots" aria-hidden="true">
+          {Array.from({ length }, (_, idx) => {
+            const digit = value[idx] ?? "";
+            const isActive = focused && idx === activeIndex;
+            return (
+              <Fragment key={idx}>
+                {length === 6 && idx === 3 ? <span className="pbauth-otp__sep" /> : null}
+                <span
+                  className="pbauth-otp__slot"
+                  data-filled={digit ? "true" : undefined}
+                  data-active={isActive ? "true" : undefined}
+                >
+                  {digit || (isActive ? <span className="pbauth-otp__caret" /> : null)}
+                </span>
+              </Fragment>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

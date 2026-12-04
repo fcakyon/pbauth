@@ -16,31 +16,38 @@ const TODAY = new Date().toISOString().slice(0, 10);
 const DOCS = [
   {
     slug: "providers",
-    title: "Set up sign-in providers",
+    title: "Sign-in providers",
     nav: "Providers",
     description:
-      "Turn on Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT sign-in and email login for PocketBase with environment variables.",
+      "Enable Google, Microsoft, GitHub, Apple, Hugging Face, ChatGPT, and email OTP in PocketBase via env vars.",
   },
   {
     slug: "linking",
-    title: "Link several sign-ins to one account",
+    title: "Account linking",
     nav: "Account linking",
     description:
-      "How pbauth links several Google, GitHub or Apple accounts to one PocketBase user with ownership proofs, and why it never links by matching email.",
+      "Link multiple Google, GitHub, or Apple logins to one PocketBase account with proofs and lifecycle hooks.",
   },
   {
     slug: "ui",
-    title: "React components",
+    title: "React UI components",
     nav: "React UI",
     description:
-      "Install AuthCard and LinkedAccounts from npm, connect them to PocketBase and choose where a sign-in returns.",
+      "Drop-in AuthCard, 6-digit OTP slots, LinkedAccounts, and 6 built-in locales with Arabic RTL for PocketBase.",
+  },
+  {
+    slug: "oauth",
+    title: "OAuth 2.1 and MCP",
+    nav: "OAuth 2.1 & MCP",
+    description:
+      "Turn PocketBase into an OAuth 2.1 and MCP server with consent UI, grant revocation, and AI client setup.",
   },
   {
     slug: "benchmarks",
-    title: "Idle memory for self-hosted auth",
+    title: "Idle RAM benchmarks",
     nav: "Benchmarks",
     description:
-      "Measured Linux RAM for PocketBase with pbauth (37.2 MiB per app, 185.6 MiB for five) beside typical Better Auth and self-hosted Supabase footprints.",
+      "Measured Linux RAM for PocketBase with pbauth (37.2 MiB per app) beside Better Auth and self-hosted Supabase.",
   },
 ];
 
@@ -246,6 +253,10 @@ const ICON_LINKS = `<link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">`;
+const FONT_LINKS = `<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">`;
+const THEME_SCRIPT = `<script>try{var t=localStorage.getItem("${THEME_KEY}");var d=t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches);if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;document.documentElement.classList.toggle("dark",d)}catch(e){}</script>`;
 const THEME_ICONS = `<svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
 
 // OG_CARDS maps each share card PNG to its SVG master. The master's <title> doubles as the image alt text.
@@ -297,9 +308,10 @@ function page({ path, title, description, type, ld, og, noindex, body, nav }) {
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0e12" media="(prefers-color-scheme: dark)">
-<script>try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+${THEME_SCRIPT}
 ${headMeta({ path, title, description, type, ld, og, noindex })}
 ${ICON_LINKS}
+${FONT_LINKS}
 <link rel="stylesheet" href="/site.css">
 </head>
 <body>
@@ -338,201 +350,90 @@ ${body}
 
 // ---------- landing page ----------
 
-const PROVIDERS = ["google", "microsoft", "github", "apple", "huggingface", "chatgpt"];
-const PROVIDER_NAMES = { google: "Google", microsoft: "Microsoft", github: "GitHub", apple: "Apple", huggingface: "Hugging Face", chatgpt: "ChatGPT" };
-const MONO = new Set(["github", "apple", "chatgpt"]);
+async function landing() {
+  const distLanding = join(ROOT, "web", "dist-landing");
+  const distSsr = join(ROOT, "web", "dist-landing-ssr", "entry-server.js");
+  if (!existsSync(join(distLanding, "landing.html")) || !existsSync(distSsr)) {
+    throw new Error("web/dist-landing is missing. Run `npm run build` in web/ first.");
+  }
+  cpSync(join(distLanding, "assets"), join(OUT, "landing", "assets"), { recursive: true });
 
-// providerMark inlines a logo from web/src/logos. Mono marks draw both variants and CSS shows the one for the theme.
-function providerMark(id) {
-  const file = (name) => read(`web/src/logos/${name}.svg`).trim();
-  if (!MONO.has(id)) return `<span class="mark">${file(id)}</span>`;
-  return `<span class="mark">${file(`${id}-light`).replace("<svg ", '<svg class="on-light" ')}${file(`${id}-dark`).replace("<svg ", '<svg class="on-dark" ')}</span>`;
-}
+  const builtHtml = readFileSync(join(distLanding, "landing.html"), "utf8");
+  const assetStyles = [...builtHtml.matchAll(/<link\b[^>]*href="\/landing\/assets\/[^"]+\.css"[^>]*>/g)].map((m) => m[0]).join("\n");
+  const assetScripts = [...builtHtml.matchAll(/<script\b[^>]*src="\/landing\/assets\/[^"]+\.js"[^>]*><\/script>/g)]
+    .map((m) => m[0])
+    .join("\n");
+  const { renderLanding } = await import(distSsr);
+  const body = renderLanding();
 
-const QUICKSTART = [
-  {
-    id: "go",
-    label: "Go backend",
-    lang: "go",
-    intro: "Add pbauth to a PocketBase app. Provider credentials load from environment variables.",
-    code: `// go get github.com/fcakyon/pbauth
-app := pocketbase.New()
-pbauth.RegisterMigrations()
-pbauth.Register(app, pbauth.Config{
-	EmailAuth:          pbauth.EmailAuthFromEnv(),
-	ExposeMethodsRoute: true,
-})
-if err := app.Start(); err != nil {
-	log.Fatal(err)
-}`,
-  },
-  {
-    id: "react",
-    label: "React UI",
-    lang: "tsx",
-    intro: "Drop in the sign-in card and the linked accounts list. Sign-in runs in the same tab by default.",
-    code: `import PocketBase from "pocketbase";
-import "pocketbase-auth/pbauth.css";
-import { AuthCard, LinkedAccounts, createPBAuthClient } from "pocketbase-auth";
-
-const client = createPBAuthClient(new PocketBase("/"));
-
-export const SignIn = () => (
-  <AuthCard client={client} onAuthenticated={() => location.assign("/")} />
-);
-
-export const Settings = () => <LinkedAccounts client={client} />;`,
-  },
-  {
-    id: "agent",
-    label: "Agent plugin",
-    lang: "bash",
-    intro: "Give your coding agent the pbauth integration skill and its zero-credential OAuth check.",
-    code: `# Codex and other skills-compatible agents
-npx skills add fcakyon/pbauth
-
-# Claude Code and Antigravity read the manifests at the repo root:
-#   .claude-plugin/plugin.json and plugin.json -> skills/pbauth/SKILL.md`,
-  },
-];
-
-const STACKS = [
-  {
-    name: "PocketBase + pbauth",
-    us: true,
-    kind: "Measured VmRSS on Linux",
-    one: ["37.2 MiB", "one 24.2 MiB Go binary, embedded SQLite"],
-    five: ["185.6 MiB", "5 processes and 5 SQLite DBs, about 37 MiB each"],
-  },
-  {
-    name: "Better Auth + Postgres",
-    kind: "Typical estimate",
-    one: ["130–300 MiB", "Node.js and Postgres, 80–150 MiB on SQLite"],
-    five: ["450–900 MiB", "5 Node apps and shared Postgres, 0.7–1.5 GB isolated"],
-  },
-  {
-    name: "Supabase self-hosted",
-    kind: "Typical estimate",
-    one: ["1.5–3 GB", "idle Docker stack, docs list a 4 GB minimum"],
-    five: ["7.5–15+ GB", "5 isolated Docker stacks"],
-  },
-];
-
-function landing() {
-  const tabs = QUICKSTART.map(
-    (q, n) =>
-      `<button type="button" role="tab" id="tab-${q.id}" aria-controls="panel-${q.id}" aria-selected="${n === 0}" tabindex="${n === 0 ? 0 : -1}">${q.label}</button>`,
-  ).join("");
-  const panels = QUICKSTART.map(
-    (q, n) =>
-      `<div role="tabpanel" id="panel-${q.id}" aria-labelledby="tab-${q.id}" tabindex="0"${n === 0 ? "" : " hidden"}><p class="muted">${esc(q.intro)}</p><div class="code"><div class="code__bar"><span>${q.lang}</span><button type="button" class="copy" data-copy>Copy</button></div><pre><code>${esc(q.code)}</code></pre></div></div>`,
-  ).join("");
-  const cards = STACKS.map(
-    (s) => `<article class="stack${s.us ? " stack--us" : ""}">
-  <h3>${esc(s.name)}</h3>
-  <p class="stack__kind">${esc(s.kind)}</p>
-  <p class="stack__value" data-one="${esc(s.one[0])}" data-five="${esc(s.five[0])}">${esc(s.one[0])}</p>
-  <p class="stack__note" data-one="${esc(s.one[1])}" data-five="${esc(s.five[1])}">${esc(s.one[1])}</p>
-</article>`,
-  ).join("\n");
-  const docCards = DOCS.map(
-    (d) => `<a class="doc-card" href="/docs/${d.slug}/"><h3>${esc(d.nav)}</h3><p>${esc(d.description)}</p></a>`,
-  ).join("\n");
-  const body = `<section class="hero wrap">
-  <p class="eyebrow">PocketBase auth · Go and React</p>
-  <h1>Sign-in for PocketBase that stays small.</h1>
-  <p class="lede">Six OAuth2 providers, email and password auth, remembered 1-click sign-in and proof-verified account linking, compiled into your PocketBase Go binary, with drop-in React components.</p>
-  <div class="cta">
-    <a class="button button--primary" href="/demo/">Try the live demo</a>
-    <a class="button" href="/docs/providers/">Read the docs</a>
-  </div>
-  <ul class="providers" aria-label="Supported providers">${PROVIDERS.map((id) => `<li>${providerMark(id)}<span>${PROVIDER_NAMES[id]}</span></li>`).join("")}</ul>
-  <dl class="stats">
-    <div><dt>Idle RAM per app</dt><dd>37.2 MiB</dd><dd class="stats__note">measured VmRSS on Linux</dd></div>
-    <div><dt>Five isolated apps</dt><dd>185.6 MiB</dd><dd class="stats__note">5 processes, 5 SQLite DBs</dd></div>
-    <div><dt>Runtime</dt><dd>1 Go binary</dd><dd class="stats__note">24.2 MiB, no external database</dd></div>
-  </dl>
-</section>
-
-<section class="wrap section">
-  ${figure("ui-preview.svg", "AuthCard in light and dark with the remembered 1-click sign-in, beside LinkedAccounts.")}
-</section>
-
-<section class="wrap section" aria-labelledby="quickstart">
-  <h2 id="quickstart">Quickstart</h2>
-  <div class="tabs">
-    <div class="tabs__list" role="tablist" aria-label="Quickstart">${tabs}</div>
-    ${panels}
-  </div>
-</section>
-
-<section class="wrap section" aria-labelledby="footprint">
-  <div class="section__head">
-    <h2 id="footprint">Idle memory by stack</h2>
-    <div class="segmented" role="radiogroup" aria-label="Number of apps">
-      <button type="button" role="radio" aria-checked="true" data-apps="one">1 app</button>
-      <button type="button" role="radio" aria-checked="false" data-apps="five">5 apps</button>
-    </div>
-  </div>
-  <p class="muted">Only PocketBase with pbauth was measured on Linux. The other figures are estimates.</p>
-  <div class="stacks" aria-live="polite">
-${cards}
-  </div>
-  <p><a href="/docs/benchmarks/">How the numbers were measured →</a></p>
-</section>
-
-<section class="wrap section" aria-labelledby="flow">
-  <h2 id="flow">How sign-in works</h2>
-  <ul class="points">
-    <li><strong>Same tab by default.</strong> No popup to block. PKCE S256, an HttpOnly state cookie and a 60 second single-use ticket bring the user back to the page they started on.</li>
-    <li><strong>One person, one record.</strong> Several Google or GitHub accounts link to one <code>users</code> record, never by matching email alone.</li>
-    <li><strong>Popup when you need it.</strong> <code>flow: "popup"</code> keeps PocketBase’s popup flow.</li>
-  </ul>
-  ${figure("auth-flow.svg")}
-</section>
-
-<section class="wrap section" aria-labelledby="docs">
-  <h2 id="docs">Documentation</h2>
-  <div class="doc-grid">
-${docCards}
-  </div>
-</section>`;
   const description =
-    "pbauth adds Google, Microsoft, GitHub, Apple, Hugging Face and ChatGPT sign-in, email auth and account linking to PocketBase, with React components.";
+    "Drop-in OAuth, 6-digit OTP, RTL locales, and MCP consent for PocketBase in one Go binary. 37 MiB idle.";
   const og = ogCard("og-image.png");
-  return page({
-    path: "/",
-    title: "pbauth: OAuth2, email auth and linking for PocketBase",
-    description,
-    og,
-    ld: {
-      "@context": "https://schema.org",
-      "@graph": [
-        {
-          "@type": "SoftwareApplication",
-          name: "pbauth",
-          url: `${ORIGIN}/`,
-          description,
-          image: og.url,
-          applicationCategory: "DeveloperApplication",
-          operatingSystem: "Linux, macOS, Windows",
-          softwareRequirements: "PocketBase Go framework",
-          offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-        },
-        {
-          "@type": "SoftwareSourceCode",
-          name: "pbauth",
-          url: `${ORIGIN}/`,
-          codeRepository: REPO,
-          programmingLanguage: ["Go", "TypeScript"],
-          runtimePlatform: "PocketBase",
-          license: "https://opensource.org/licenses/MIT",
-          description,
-        },
-      ],
-    },
-    body,
-  });
+  const ld = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        name: "pbauth",
+        url: `${ORIGIN}/`,
+      },
+      {
+        "@type": "Organization",
+        name: "Akyon Labs",
+        url: `${ORIGIN}/`,
+        logo: `${ORIGIN}/icon-512.png`,
+        sameAs: [REPO],
+      },
+      {
+        "@type": "SoftwareApplication",
+        name: "pbauth",
+        url: `${ORIGIN}/`,
+        description,
+        image: og.url,
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: "Linux, macOS, Windows",
+        softwareRequirements: "PocketBase Go framework",
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        name: "pbauth",
+        url: `${ORIGIN}/`,
+        codeRepository: REPO,
+        programmingLanguage: ["Go", "TypeScript"],
+        runtimePlatform: "PocketBase",
+        license: "https://opensource.org/licenses/MIT",
+        description,
+      },
+    ],
+  };
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0e12" media="(prefers-color-scheme: dark)">
+${THEME_SCRIPT}
+${headMeta({
+  path: "/",
+  title: "pbauth: Auth, OTP, and MCP for PocketBase",
+  description,
+  ld,
+  og,
+})}
+${ICON_LINKS}
+${FONT_LINKS}
+${assetStyles}
+</head>
+<body>
+<div id="root">${body}</div>
+${assetScripts}
+</body>
+</html>
+`;
 }
 
 // ---------- docs pages ----------
@@ -600,11 +501,11 @@ function demo() {
   if (!existsSync(join(dist, "index.html"))) throw new Error("web/dist-demo is missing. Run `npm run build` in web/ first.");
   cpSync(dist, join(OUT, "demo"), { recursive: true });
   const description =
-    "Try pbauth's React sign-in card and linked accounts list in your browser: 1 to 6 providers, remembered 1-click sign-in, 6-digit OTP & link email flows, 6 locales (including Arabic RTL), and dark mode.";
+    "Test AuthCard, 6-digit OTP, Arabic RTL, OAuth consent, and MCP setup live in your browser.";
   const og = ogCard("og/demo.png");
   const head = headMeta({
     path: "/demo/",
-    title: "pbauth demo: React sign-in playground for PocketBase",
+    title: "Live React playground · pbauth",
     description,
     og,
     ld: {
@@ -623,7 +524,10 @@ function demo() {
   });
   const index = readFileSync(join(dist, "index.html"), "utf8");
   if (!/<title>[^<]*<\/title>/.test(index)) throw new Error("web/dist-demo/index.html has no <title> to replace.");
-  write("demo/index.html", index.replace(/<title>[^<]*<\/title>/, `${head}\n${ICON_LINKS}`));
+  const withHead = index.replace(/<title>[^<]*<\/title>/, `${head}\n${ICON_LINKS}`);
+  const srHeading =
+    '<div id="root"><h1 style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">pbauth live React playground</h1></div>';
+  write("demo/index.html", withHead.replace('<div id="root"></div>', srHeading));
 }
 
 // ---------- 404 ----------
@@ -709,24 +613,28 @@ function images() {
 // ---------- llms.txt, sitemap and robots ----------
 
 function llms() {
-  const readme = read("README.md").replace(/^[\s\S]*?\n(?=## )/, "");
   return `# pbauth
 
-> Multi-provider OAuth2 (Google, Microsoft, GitHub, Apple, Hugging Face, ChatGPT), email and password auth, remembered 1-click sign-in and proof-verified multi-account linking for PocketBase Go backends, with React components. Sign-in runs in the same tab with PKCE S256 by default, and each app idles at about 37 MiB of RAM.
+> Multi-provider OAuth2 (Google, Microsoft, GitHub, Apple, Hugging Face, ChatGPT), 6-digit email OTP verification and reset, 6 built-in locales (with Arabic RTL), OAuth 2.1 and MCP server support, and proof-verified account linking for PocketBase Go backends, with React components. Sign-in runs in the same tab with PKCE S256 by default, and each app idles at about 37.2 MiB of RAM.
 
 ## Docs
 
 ${DOCS.map((d) => `- [${d.title}](${ORIGIN}/docs/${d.slug}.md): ${d.description}`).join("\n")}
 
+## Packages & Guides
+
+- [README overview](${REPO}#readme): Go quickstart, feature matrix, and architecture summary.
+- [Go plugin package](${REPO}/tree/main): Register migrations, providers, SMTP OTP, and OAuth routes.
+- [OAuth 2.1 and MCP server](${REPO}/tree/main/oauth): CIMD client verification, DCR, Enterprise ID-JAG, and consent tokens.
+- [React UI package (web/)](${REPO}/tree/main/web): pocketbase-auth npm package with subpath OAuth and locale exports.
+- [Better Auth & Supabase benchmarks](${ORIGIN}/docs/benchmarks/): Idle Linux RAM measurements vs [Better Auth](https://better-auth.com/) and [Supabase](https://supabase.com/).
+
 ## Optional
 
-- [Live React playground](${ORIGIN}/demo/): AuthCard and LinkedAccounts with an in-memory client.
-- [Source code](${REPO}): the Go plugin github.com/fcakyon/pbauth and the React package pocketbase-auth on npm, built from web/.
-- [Agent skill](${REPO}/blob/main/skills/pbauth/SKILL.md): integration checklist and a zero-credential OAuth check script.
-
-## README
-
-${readme}`;
+- [Live React playground](${ORIGIN}/demo/): AuthCard, LinkedAccounts, OAuthConsentCard, and MCPSetupCard in your browser.
+- [Static landing page](${ORIGIN}/): HeroUI interactive overview and quickstart.
+- [Agent skill](${REPO}/blob/main/skills/pbauth/SKILL.md): integration checklist and zero-credential OAuth check script.
+`;
 }
 
 const sitemap = (paths) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -743,7 +651,7 @@ cpSync(join(import.meta.dirname, "site.css"), join(OUT, "site.css"));
 cpSync(join(import.meta.dirname, "site.js"), join(OUT, "site.js"));
 write("favicon.svg", `${MARK}\n`);
 cpSync(join(ROOT, "docs", "assets"), join(OUT, "docs", "assets"), { recursive: true });
-write("index.html", landing());
+write("index.html", await landing());
 for (const doc of DOCS) {
   write(`docs/${doc.slug}/index.html`, docPage(doc));
   const source = join(ROOT, "docs", `${doc.slug}.md`);

@@ -479,10 +479,14 @@ describe("AuthCard", () => {
     expect(client.requestEmailVerificationOTP).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
 
-    // Paste formatted code strips non-digits
+    // Segmented 6-slot OTP renders 6 cells + separator, and paste formatted code populates slots
+    const slots = document.querySelectorAll(".pbauth-otp__slot");
+    expect(slots).toHaveLength(6);
+    expect(document.querySelectorAll(".pbauth-otp__sep")).toHaveLength(1);
     const otpInput = screen.getByLabelText("Verification code") as HTMLInputElement;
     fireEvent.paste(otpInput, { clipboardData: { getData: () => "123-456" } });
     expect(otpInput.value).toBe("123456");
+    expect([...slots].map((s) => s.textContent).join("")).toBe("123456");
 
     fireEvent.click(screen.getByRole("button", { name: "Verify and continue" }));
     await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));

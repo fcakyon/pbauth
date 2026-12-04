@@ -2,6 +2,8 @@
 web/node_modules/
 web/dist/
 web/dist-demo/
+web/dist-landing/
+web/dist-landing-ssr/
 web/LICENSE
 site/dist/
 

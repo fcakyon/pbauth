@@ -4,27 +4,35 @@
 
 <h1 align="center">pbauth</h1>
 
-<p align="center">Let people sign in to your <a href="https://pocketbase.io">PocketBase</a> app with Google, GitHub, or email.<br>They can link another login and keep the same account.</p>
+<p align="center">Sign-in, 6-digit email verification, and account linking for <a href="https://pocketbase.io">PocketBase</a> apps.<br>Add social login, localized interfaces, and an OAuth 2.1 authorization server in one Go binary.</p>
 
-<p align="center">It comes as a PocketBase plugin written in Go and a React component library for your sign-in and account pages.</p>
+<p align="center">pbauth ships as a PocketBase Go plugin and a modular React component library.</p>
 
-[![React sign-in in light and dark themes, alongside linked Google and GitHub accounts](docs/assets/ui-preview.svg)](https://pbauth.akyonlabs.com/demo/)
+[![AuthCard in light and dark themes beside LinkedAccounts](docs/assets/ui-preview.svg)](https://pbauth.akyonlabs.com/demo/)
 
-<p align="center"><a href="https://pbauth.akyonlabs.com/demo/">Try the playground</a> · <a href="https://pbauth.akyonlabs.com/docs/providers/">Read the docs</a></p>
+<p align="center"><a href="https://pbauth.akyonlabs.com/demo/">Try the live playground</a> · <a href="https://pbauth.akyonlabs.com/docs/providers/">Read the docs</a></p>
 
 ## What pbauth adds to PocketBase
 
-![pbauth compared with PocketBase alone: same-tab sign-in instead of a popup, several accounts per provider instead of one, Hugging Face and ChatGPT sign-in, automatic Apple secret renewal, React sign-in and account screens, and 1-click sign-in with the last account](docs/assets/feature-matrix.svg)
+pbauth extends PocketBase with same-tab OAuth2, One-Time Password (OTP) email flows, Right-to-Left (RTL) localization, and proof-verified account linking.
 
-`v0.3.0` adds 6-digit email OTP verification and password reset by default (with optional passwordless OTP sign-in and `"link"` fallback mode), built-in UI and email localization (`en`, `tr`, `ar` RTL, `es`, `fr`, `de` plus custom overrides), and account lifecycle hooks (`OnBeforeOAuthCreate`, `OnAccountProof`, `OnAccountConnect`).
+![pbauth compared with PocketBase alone across 9 features including 6-digit OTP verify and reset, RTL localization, and an OAuth 2.1 and MCP server](docs/assets/feature-matrix.svg)
+
+| Capability              | Default behavior                                                                                          | Guide                                                                 |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 6-digit email OTP       | Verify signups and reset passwords with codes (`"link"` fallback and passwordless OTP sign-in supported)  | [Email and OTP](docs/providers.md#email-and-otp)                      |
+| Built-in localization   | Tree-shakeable UI and email packs for `en`, `tr`, `ar` (RTL), `es`, `fr`, and `de` with partial overrides | [Localize and mirror for RTL](docs/ui.md#localize-and-mirror-for-rtl) |
+| Account lifecycle hooks | Customize OAuth record creation, proof claims, and transactional account connections                      | [Configure the Go plugin](docs/providers.md#configure-the-go-plugin)  |
 
 ## PocketBase plugin
+
+Install the Go module and register its migrations and routes before starting PocketBase.
 
 ```bash
 go get github.com/fcakyon/pbauth
 ```
 
-Register the migrations and auth routes before you start PocketBase.
+Call `pbauth.RegisterMigrations()` and `pbauth.Register()` inside `main` to load providers and email settings from environment variables:
 
 ```go
 app := pocketbase.New()
@@ -33,29 +41,30 @@ pbauth.Register(app, pbauth.Config{
 	EmailAuth:          pbauth.EmailAuthFromEnv(),
 	ExposeMethodsRoute: true,
 })
-err := app.Start()
-if err != nil {
+if err := app.Start(); err != nil {
 	log.Fatal(err)
 }
 ```
 
-Set credentials for the providers you use and register `<PUBLIC_URL>/api/oauth2-redirect` as their callback. [Provider setup](docs/providers.md#social-providers) · [Configuration options](docs/providers.md#config-options)
+Register `https://your_app.example/api/oauth2-redirect` as the callback URL in each provider app. Read [set up sign-in providers](docs/providers.md) for provider credentials, and [link several sign-ins to one account](docs/linking.md) for proof-verified linking and account merging.
 
 ## React components
+
+Install the frontend package next to the PocketBase JavaScript SDK and import its stylesheet once.
 
 ```bash
 npm install pocketbase-auth pocketbase
 ```
 
-Use `AuthCard` on your sign-in page and `LinkedAccounts` in account settings. [Connect the components to PocketBase](docs/ui.md#client-setup).
+Render `AuthCard` on your sign-in route and `LinkedAccounts` inside account settings. Read [set up React components](docs/ui.md) for OTP screens, return-page patterns, dark mode tokens, and RTL localization.
 
 ## OAuth 2.1 server and MCP
 
-Add an OAuth 2.1 authorization server (`github.com/fcakyon/pbauth/oauth`) and React consent, grant management, and MCP onboarding UI (`pocketbase-auth/oauth`) inside the same PocketBase binary.
+Add a built-in OAuth 2.1 authorization server for Model Context Protocol (MCP) clients and external apps inside the same PocketBase process.
 
 ```go
 oauth.RegisterMigrations()
-oauthSrv := oauth.Register(app, oauth.Config{
+oauth.Register(app, oauth.Config{
 	Auth:         pbCfg,
 	ResourcePath: "/mcp",
 	Scopes: []oauth.Scope{
@@ -64,23 +73,25 @@ oauthSrv := oauth.Register(app, oauth.Config{
 })
 ```
 
-Includes Protected Resource Metadata (RFC 9728), SSRF-safe CIMD + DCR, PKCE `S256`, HMAC refresh token rotation, optional SEP-990 ID-JAG (`EnterpriseAuth`), and SEP-2127 server cards. [OAuth 2.1 and MCP guide](docs/oauth.md).
+The server includes Protected Resource Metadata (RFC 9728), Client ID Metadata Documents (CIMD), Dynamic Client Registration (DCR), Proof Key for Code Exchange (PKCE) `S256`, rotating refresh tokens, optional SEP-990 ID-JAG (`EnterpriseAuth`), and SEP-2127 server cards. Read [run an OAuth 2.1 and MCP server](docs/oauth.md) for server setup and the `pocketbase-auth/oauth` UI.
 
 ## Self-hosting
 
-pbauth runs inside PocketBase, a single Go binary with its own SQLite database. No Postgres, no Node.js server, no extra containers.
+pbauth runs inside a single PocketBase Go executable backed by embedded SQLite, removing Node.js runtimes, external Postgres servers, and Docker orchestration.
 
-[![Self-hosting cost: idle RAM for 1 app is 37 MiB with pbauth, 130 to 300 MiB with Better Auth and 1.5 to 3 GB with Supabase. For 5 apps it is 186 MiB, 450 to 900 MiB and 7.5 to 15 GB. pbauth runs 1 process, Better Auth needs Node.js and Postgres, Supabase runs 7 or more containers](docs/assets/ram-comparison.svg)](docs/benchmarks.md)
+[![Measured idle RAM on Linux: 37.2 MiB for 1 app and 185.6 MiB for 5 apps with pbauth, compared with Better Auth and self-hosted Supabase](docs/assets/ram-comparison.svg)](docs/benchmarks.md)
 
-Compared with [Better Auth](https://www.better-auth.com) and [Supabase](https://supabase.com). [How we measured](docs/benchmarks.md).
+Compare measurements against [Better Auth](https://better-auth.com) and [Supabase](https://supabase.com) in [idle memory for self-hosted auth](docs/benchmarks.md).
 
-## Repository
+## Repository layout
 
-| Location                         | Contents                                                                              |
-| -------------------------------- | ------------------------------------------------------------------------------------- |
-| Root                             | PocketBase plugin, Go module `github.com/fcakyon/pbauth`, and its tests               |
-| [oauth/](oauth/)                 | OAuth 2.1 authorization server, CIMD, DCR, ID-JAG and MCP middleware (`pbauth/oauth`) |
-| [web/](web/)                     | React component library, published to npm as `pocketbase-auth`, and the playground    |
-| [mockidp/](mockidp/)             | Mock OAuth providers for Go tests                                                     |
-| [docs/](docs/) · [site/](site/)  | Guides, design assets and documentation site                                          |
-| [skills/pbauth/](skills/pbauth/) | Agent integration skill, install with `npx skills add fcakyon/pbauth`                 |
+Explore each directory in the repository depending on your stack:
+
+| Location                          | Contents                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------- |
+| Root                              | Go plugin module `github.com/fcakyon/pbauth` and test suite                                 |
+| [oauth/](oauth/)                  | OAuth 2.1 server, CIMD, DCR, ID-JAG, and MCP middleware (`pbauth/oauth`)                    |
+| [web/](web/)                      | React component library published as `pocketbase-auth` and playground                       |
+| [mockidp/](mockidp/)              | In-process mock OAuth2 and OIDC identity providers for Go tests                             |
+| [docs/](docs/) and [site/](site/) | Guides, captured screenshots, SVG figures, and static site generator                        |
+| [skills/pbauth/](skills/pbauth/)  | Coding agent skill and zero-credential OAuth audit script (`npx skills add fcakyon/pbauth`) |

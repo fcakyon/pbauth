@@ -1,10 +1,15 @@
 // site.js wires the theme switch, quickstart tabs, copy buttons and the 1 or 5 app comparison.
 const KEY = "pbauth-site-theme";
 const root = document.documentElement;
-const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+const isDark = () =>
+  root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
 
 const toggle = document.querySelector("[data-theme-toggle]");
-const label = () => toggle?.setAttribute("aria-label", isDark() ? "Switch to light theme" : "Switch to dark theme");
+const syncClass = () => root.classList.toggle("dark", isDark());
+const label = () => {
+  syncClass();
+  toggle?.setAttribute("aria-label", isDark() ? "Switch to light theme" : "Switch to dark theme");
+};
 label();
 toggle?.addEventListener("click", () => {
   root.dataset.theme = isDark() ? "light" : "dark";

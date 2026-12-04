@@ -8,5 +8,5 @@
     "outDir": "dist/types"
   },
   "include": ["src"],
-  "exclude": ["src/demo", "src/__tests__", "src/oauth/__tests__"]
+  "exclude": ["src/demo", "src/landing", "src/__tests__", "src/oauth/__tests__"]
 }

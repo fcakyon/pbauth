@@ -1,136 +1,122 @@
-# OAuth 2.1 server and MCP authorization
+# Run an OAuth 2.1 and MCP server
 
-`github.com/fcakyon/pbauth/oauth` adds an OAuth 2.1 authorization server, Protected Resource Metadata, Client ID Metadata Documents (CIMD), Dynamic Client Registration (DCR), optional Enterprise-Managed Authorization (SEP-990 ID-JAG), and bearer middleware directly inside your PocketBase binary. It uses only the Go standard library and dependencies already in `github.com/fcakyon/pbauth`.
+`github.com/fcakyon/pbauth/oauth` adds an OAuth 2.1 authorization server, Protected Resource Metadata, Client ID Metadata Documents (CIMD), Dynamic Client Registration (DCR), optional SEP-990 ID-JAG (`EnterpriseAuth`), and Model Context Protocol (MCP) middleware inside your PocketBase Go binary.
 
-The companion UI entry point `pocketbase-auth/oauth` exports React components for consent (`OAuthConsentCard`), grant revocation (`ConnectedApps`), and client onboarding (`MCPSetupCard`).
+## Set up the Go server
 
-## Quickstart
-
-Register the OAuth collections alongside `pbauth` migrations, mount the server on PocketBase `OnServe`, and protect your HTTP or MCP handler.
+Register the OAuth database migrations alongside `pbauth.RegisterMigrations()`, configure your resource path and scopes, and mount both the OAuth endpoints and protected MCP handler inside `app.OnServe()`.
 
 ```go
-package main
+app := pocketbase.New()
+pbauth.RegisterMigrations()
+oauth.RegisterMigrations()
 
-import (
-	"log"
-	"net/http"
-
-	"github.com/fcakyon/pbauth"
-	"github.com/fcakyon/pbauth/oauth"
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
-)
-
-func main() {
-	app := pocketbase.New()
-	pbauth.RegisterMigrations()
-	oauth.RegisterMigrations()
-
-	pbCfg := pbauth.Config{
-		EmailAuth:          pbauth.EmailAuthFromEnv(),
-		ExposeMethodsRoute: true,
-	}
-	pbauth.Register(app, pbCfg)
-
-	oauthSrv := oauth.NewServer(app, oauth.Config{
-		Auth:         pbCfg,
-		PublicURL:    "https://api.example.com",
-		ResourcePath: "/mcp",
-		ResourceName: "Acme MCP",
-		Scopes: []oauth.Scope{
-			{Name: "notes:read", Title: "Read notes", Description: "Search and read saved notes.", Default: true},
-			{Name: "notes:write", Title: "Write notes", Description: "Create and edit notes."},
-		},
-	})
-
-	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		if err := oauthSrv.Mount(se); err != nil {
-			return err
-		}
-		oauthSrv.MountProtectedHTTP(se.Router, "/mcp", mcpHandler)
-		return se.Next()
-	})
-
-	if err := app.Start(); err != nil {
-		log.Fatal(err)
-	}
+pbCfg := pbauth.Config{
+	EmailAuth: pbauth.EmailAuthFromEnv(), ExposeMethodsRoute: true,
 }
+pbauth.Register(app, pbCfg)
+
+oauthSrv := oauth.NewServer(app, oauth.Config{
+	Auth: pbCfg, PublicURL: "https://api.your_app.example",
+	ResourcePath: "/mcp", ResourceName: "Acme MCP",
+	Scopes: []oauth.Scope{
+		{Name: "notes:read", Title: "Read notes", Default: true},
+		{Name: "notes:write", Title: "Write notes"},
+	},
+})
+app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+	if err := oauthSrv.Mount(se); err != nil { return err }
+	oauthSrv.MountProtectedHTTP(se.Router, "/mcp", mcpHandler)
+	return se.Next()
+})
 ```
 
-You can also call `oauth.Register(app, cfg)` or hook `oauthSrv.ServeHook()` on `app.OnServe()` when you do not need custom route registration on the same hook. Call `oauthSrv.Cleanup()` from `app.Cron()` (or rely on the hourly job registered automatically by `NewServer` / `Register`) to prune expired codes, revoked grants, and redeemed JTIs.
+For setups without extra `OnServe` routes, call `oauth.Register(app, cfg)` or attach `oauthSrv.ServeHook()`. `NewServer` schedules hourly `oauthSrv.Cleanup()` pruning for expired codes, revoked grants, and redeemed JTIs.
 
 ## Endpoints and discovery metadata
 
-With the default `RoutePrefix: "/oauth"` and `ResourcePath: "/mcp"`, `Mount` registers:
+With default `RoutePrefix: "/oauth"` and `ResourcePath: "/mcp"`, `Mount` exposes discovery, authorization, grant, and revocation routes:
 
-| Endpoint                                    | Purpose                                                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `/.well-known/oauth-protected-resource`     | RFC 9728 Protected Resource Metadata for root resource                                            |
-| `/.well-known/oauth-protected-resource/mcp` | RFC 9728 Protected Resource Metadata (and each path in `ResourceAliases`)                         |
-| `/.well-known/oauth-authorization-server`   | RFC 8414 Authorization Server Metadata (`client_id_metadata_document_supported: true`)            |
-| `/.well-known/openid-configuration`         | Identical OAuth 2.1 discovery document for OpenID Discovery clients                               |
-| `POST /oauth/register`                      | RFC 7591 Dynamic Client Registration (when `EnableDCR` is true, rate-limited per IP)              |
-| `GET /oauth/request`                        | Pre-validates authorize parameters before login and returns resolved client + scope metadata      |
-| `POST /oauth/consent`                       | Authenticated consent endpoint returning `redirect_to` with `code`, `state`, and `iss` (RFC 9207) |
-| `POST /oauth/token`                         | Exchanges `authorization_code`, `refresh_token`, or `urn:ietf:params:oauth:grant-type:jwt-bearer` |
-| `POST /oauth/revoke`                        | RFC 7009 token revocation (always returns HTTP `200`)                                             |
-| `GET /oauth/grants`                         | Lists active non-expired grants for the authenticated PocketBase user                             |
-| `DELETE /oauth/grants/{id}`                 | Revokes a single user-owned grant and clears matching active tokens                               |
+| Endpoint                                    | Purpose                                                                             |
+| ------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `/.well-known/oauth-protected-resource`     | RFC 9728 metadata for the root resource                                             |
+| `/.well-known/oauth-protected-resource/mcp` | RFC 9728 metadata for `ResourcePath` and each `ResourceAliases` entry               |
+| `/.well-known/oauth-authorization-server`   | RFC 8414 metadata advertising `client_id_metadata_document_supported: true`         |
+| `/.well-known/openid-configuration`         | OpenID Discovery alias of the OAuth 2.1 server metadata                             |
+| `POST /oauth/register`                      | RFC 7591 Dynamic Client Registration (rate-limited when `EnableDCR` is enabled)     |
+| `GET /oauth/request`                        | Pre-validates authorize parameters before login and resolves client metadata        |
+| `POST /oauth/consent`                       | Authenticated approval endpoint returning `redirect_to`, `code`, `state`, and `iss` |
+| `POST /oauth/token`                         | Issues tokens for `authorization_code`, `refresh_token`, and `jwt-bearer` grants    |
+| `POST /oauth/revoke`                        | RFC 7009 token revocation (returns HTTP `200`)                                      |
+| `GET /oauth/grants`                         | Lists active non-expired grants owned by the authenticated user                     |
+| `DELETE /oauth/grants/{id}`                 | Revokes one user-owned grant and clears its active tokens                           |
 
-## Client registration: CIMD, predefined clients, and DCR
+## Client registration and lookup
 
-HTTPS URL `client_id` values trigger a live SSRF-safe CIMD fetch first (`fetchCIMD` validates exact `doc.ClientID == clientID`, HTTPS/non-root paths without dot segments, 64 KiB payload cap, 5s timeout, zero redirects, no proxy, and connect-time IP filtering blocking loopback unless `AllowLoopbackCIMDHTTP` is set, RFC 1918, link-local, multicast, CGNAT `100.64.0.0/10`, `0.0.0.0/8`, benchmarking, reserved, and NAT64 ranges after unmapping IPv4-mapped IPv6).
+pbauth resolves `client_id` values across live CIMD metadata documents, bundled MCP defaults, and DCR registrations in a fixed order:
 
-- `PredefinedClients` (defaulting to `oauth.DefaultMCPClients()` when `nil`) never shadows live CIMD fetches. It serves as an offline/network-failure fallback (`ErrCIMDUnavailable`) for known URL `client_id` values and as the primary lookup for non-URL aliases.
-- `oauth.DefaultMCPClients()` includes Claude, Claude Code, and ChatGPT with loopback callbacks including IPv6 `http://[::1]/callback`.
-- Loopback redirect matching follows RFC 8252 Section 7.3 for `localhost`, `127.0.0.1`, and `::1`, ignoring ephemeral port differences even when a fixed port was registered.
-- Dynamic Client Registration (`EnableDCR`) defaults to enabled and accepts HTTPS or loopback HTTP redirects up to `MaxDCRRedirectURIs` (default `5`).
+| Lookup path                 | When it runs                                             | Security rules                                                                               |
+| --------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Live CIMD fetch             | HTTPS URL `client_id` with non-root path                 | Exact `client_id` match, `64 KB` cap, `5s` timeout, zero redirects, SSRF private-IP blocking |
+| `PredefinedClients`         | Non-URL aliases or offline `ErrCIMDUnavailable` fallback | Defaults to `oauth.DefaultMCPClients()` (`Claude`, `Claude Code`, `ChatGPT`)                 |
+| Dynamic Client Registration | Clients created via `POST /oauth/register`               | HTTPS or loopback redirects capped by `MaxDCRRedirectURIs` (default `5`)                     |
 
-## Tokens, scopes, rotation, and consent security
+Loopback redirects for `localhost`, `127.0.0.1`, and `::1` follow RFC 8252 Section 7.3 and permit ephemeral ports even when a fixed port was registered. To test CIMD against a local test fixture, set `AllowLoopbackCIMDHTTP: true`.
 
-- PKCE `S256` (`code_challenge` and `code_verifier`) is mandatory on every authorization code flow.
-- `redirect_uri` is bound on the issued authorization code and optional on `POST /oauth/token` (exact-matched when supplied).
-- Generic OIDC/offline scopes (`openid`, `profile`, `email`, `offline_access`) are ignored unless explicitly declared in `Config.Scopes`, falling back to configured default scopes so clients requesting broad defaults do not silently drop or degrade scopes.
-- Access tokens use `<TokenPrefix>at_...` (`pbo_` by default), codes use `<TokenPrefix>ac_...`, and refresh tokens use `<TokenPrefix>rt_...`. All values are stored as SHA-256 hashes or HMAC digests in PocketBase collections with `nil` API rules.
-- Every refresh token exchange rotates both access and refresh tokens with a 60s `RefreshReplayGrace` window for safe retries and a 32-entry history ring that revokes the entire grant on replay reuse.
-- `POST /oauth/consent` checks `expected_user_id` against the authenticated PocketBase session and includes `iss` (RFC 9207) on authorization responses and error redirects.
-- Use `oauth.ConsentPageHeaders()` middleware on your SPA/consent page route to apply `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `Cache-Control: no-store`, and `X-Robots-Tag: noindex, nofollow`.
+## Tokens, scopes, and consent security
 
-## SEP-2127 Server Card and AI catalog
+Every authorization, rotation, and consent response enforces strict cryptographic and origin controls:
 
-Set `Config.ServerCard` to serve static pre-connection metadata at `<ResourcePath>/server-card` and `/.well-known/ai-catalog.json`:
+- **Mandatory PKCE**: `code_challenge` (`S256`) is verified on every authorization code flow with `redirect_uri` bound on the code
+- **Default scope fallback**: Generic scopes (`openid`, `profile`, `email`, `offline_access`) are ignored unless declared in `Config.Scopes`, falling back to configured default scopes
+- **Hashed storage**: Access tokens (`your_token_prefix` + `at_…`), codes (`ac_…`), and refresh tokens (`rt_…`) are stored hashed in collections with `nil` API rules (`"pbo_"` prefix by default)
+- **Replay-safe rotation**: Refresh token exchanges rotate both tokens with a `60s` retry grace window (`RefreshReplayGrace`) and a 32-entry history ring that revokes the grant on replay
+- **Bound consent checks**: `POST /oauth/consent` checks `expected_user_id` against the session and returns `iss` (RFC 9207)
+- **Frame protection**: Attach `oauth.ConsentPageHeaders()` on your consent route to set `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Cache-Control: no-store`, and `X-Robots-Tag: noindex, nofollow`
+
+## Publish a SEP-2127 server card
+
+Set `Config.ServerCard` to serve pre-connection MCP metadata at `your_resource_path/server-card` and `/.well-known/ai-catalog.json`:
 
 ```go
 ServerCard: &oauth.ServerCard{
 	Name:        "com.example/notes-mcp",
 	Title:       "Acme Notes",
 	Description: "Read and manage Acme Notes from any MCP client.",
-	Version:     "0.2.0",
-	WebsiteURL:  "https://example.com",
+	Version:     "0.3.0",
+	WebsiteURL:  "https://your_app.example",
 	Remotes: []oauth.ServerCardRemote{
-		{Type: "streamable-http", URL: "https://api.example.com/mcp"},
+		{Type: "streamable-http", URL: "https://api.your_app.example/mcp"},
 	},
 }
 ```
 
-## Enterprise-Managed Authorization (SEP-990 ID-JAG)
+## Accept Enterprise ID-JAG assertions
 
-Provide `Config.EnterpriseAuth` to exchange external identity provider ID-JAG assertions (`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`) for resource-scoped `pbo_at_...` access tokens:
+Configure `Config.EnterpriseAuth` to exchange external identity provider `oauth-id-jag+jwt` assertions for scoped access tokens:
 
 ```go
 EnterpriseAuth: &oauth.EnterpriseConfig{
-	TrustedIssuerResolver: oauth.SingleTenantIssuer("https://idp.example.com", "notes:read"),
-	ResolveSubject: func(ctx context.Context, tx core.App, claims oauth.SubjectClaims) (*core.Record, error) {
-		return tx.FindAuthRecordByEmail("users", claims.Email)
+	TrustedIssuerResolver: oauth.SingleTenantIssuer(
+		"https://idp.your_app.example", "notes:read",
+	),
+	ResolveSubject: func(
+		ctx context.Context, tx core.App, c oauth.SubjectClaims,
+	) (*core.Record, error) {
+		return tx.FindAuthRecordByEmail("users", c.Email)
 	},
 }
 ```
 
-Verification checks `typ == "oauth-id-jag+jwt"`, trusted issuer allowlist, `aud` matching the server `Issuer()`, `resource` matching configured resource URLs, HTTPS issuer discovery and SSRF-safe JWKS signature verification (RSA >= 2048 and EC P-256), `exp`/`iat`/`nbf` bounds (`MaxAssertionLifetime` 300s default, `ClockSkew` 30s default), atomic `(iss, jti)` replay prevention inside the token transaction, active `IsAuthorizedUser` status, and non-auto-provisioning subject lookup.
+Token exchange enforces these checks before issuing an access token:
 
-## Protecting MCP and HTTP handlers
+- **JWT claims and signature**: Verifies `typ == "oauth-id-jag+jwt"`, trusted `iss`, matching `aud` and `resource`, RSA (`>= 2048`) or EC P-256 keys from SSRF-safe JWKS discovery, `300s` lifetime, and `30s` clock skew
+- **Atomic replay defense**: Stores `(iss, jti)` inside the token transaction so assertions execute once
+- **Active local account**: Verifies `IsAuthorizedUser` and looks up existing records without auto-provisioning
 
-Use `MountProtectedHTTP` on PocketBase routers or `ProtectedMiddleware` on standard `http.Handler` chains:
+## Protect MCP and HTTP handlers
+
+Wrap PocketBase routes with `MountProtectedHTTP` (or standard handlers with `ProtectedMiddleware`) to validate scopes, origins, and rate limits:
 
 ```go
 oauthSrv.MountProtectedHTTP(se.Router, "/mcp", mcpHandler,
@@ -139,53 +125,63 @@ oauthSrv.MountProtectedHTTP(se.Router, "/mcp", mcpHandler,
 )
 ```
 
-- `ProtectedMiddleware` enforces exact `Origin` allowlists (defaulting to `Issuer()`), `Host` header validation (supporting loopback hostnames when `PublicURL` is loopback), cloned `POST` `Accept` normalization adding `application/json` and `text/event-stream`, Bearer authentication BEFORE method checks (emitting RFC 9728 `WWW-Authenticate` `Bearer resource_metadata=...` challenges on `401` and `403`), required scopes, and per-grant rate limiting (`429` + `Retry-After: 60`).
-- Read the verified caller inside downstream handlers with `oauth.TokenInfoFromContext(r.Context())`, enforce per-tool scopes with `oauth.RequireScopes(ctx, "notes:write")`, and verify active viewer links against grant revocation via `oauthSrv.HasActiveGrant(userID, tokenID)`. On PocketBase routes, `MountProtectedHTTP` also sets `e.Auth` to the resolved user record.
-- Pass `Config.ExtraTokenVerifier` to also accept existing first-party bearer credentials such as PocketBase auth JWTs alongside `pbo_at_...` tokens.
+Read token metadata inside handlers via `oauth.TokenInfoFromContext(r.Context())`, enforce per-tool scopes with `oauth.RequireScopes(ctx, "notes:write")`, and accept existing JWTs alongside OAuth tokens via `Config.ExtraTokenVerifier`:
 
-## Custom collection names
+| Middleware layer            | Behavior                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Origin and Host validation  | Enforces exact `Origin` allowlists (default `Issuer()`) and loopback host matching                                 |
+| Accept header normalization | Clones `POST` requests to include `application/json` and `text/event-stream`                                       |
+| Bearer auth and scopes      | Validates tokens before HTTP method checks and sets `WWW-Authenticate` `Bearer resource_metadata=…` on `401`/`403` |
+| Per-grant rate limiter      | Caps requests per grant and returns `429` with `Retry-After: 60`                                                   |
 
-Apps with existing OAuth tables can override the default `pb_oauth_clients`, `pb_oauth_codes`, `pb_oauth_tokens`, and `pb_oauth_jtis` names in both migrations and server config:
+## Override collection names
+
+Pass `oauth.CollectionNames` to both `RegisterMigrations` and `oauth.Config` when your database already has conflicting collection names:
 
 ```go
 names := oauth.CollectionNames{
-	Clients: "mcp_oauth_clients",
-	Codes:   "mcp_oauth_codes",
-	Tokens:  "mcp_oauth_tokens",
-	JTIs:    "mcp_oauth_jtis",
-	Users:   "users",
+	Clients: "mcp_oauth_clients", Codes: "mcp_oauth_codes",
+	Tokens: "mcp_oauth_tokens", JTIs: "mcp_oauth_jtis",
+	Users: "users",
 }
 oauth.RegisterMigrations(names)
 oauth.Register(app, oauth.Config{Collections: names})
 ```
 
-## React components (`pocketbase-auth/oauth`)
+## React components
 
-Import `"pocketbase-auth/oauth"` and `"pocketbase-auth/pbauth.css"`. Apps that only use `"pocketbase-auth"` do not bundle the OAuth consent or MCP setup UI.
+Import `pocketbase-auth/oauth` and `pbauth.css` to render authorization consent, grant management, and MCP onboarding UIs without bundling them into login-only pages.
+
+| Consent screen (`OAuthConsentCard`)                                                                                           | Connected apps (`ConnectedApps`)                                                                                                                             | MCP client onboarding (`MCPSetupCard`)                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| ![OAuth consent card pairing Claude and the host app mark for verified host claude.ai](assets/screenshots/oauth-consent.webp) | ![Connected apps card listing Claude, Codex, and unverified Notes Sync with granted scopes and Revoke buttons](assets/screenshots/oauth-connected-apps.webp) | ![MCP setup card showing copyable endpoint URL, 8 client tabs, and Claude setup action](assets/screenshots/oauth-mcp-setup.webp) |
+
+Use the three exported components to cover your authorize and integration settings routes:
 
 ```tsx
 import PocketBase from "pocketbase";
 import "pocketbase-auth/pbauth.css";
-import { ConnectedApps, MCPSetupCard, OAuthConsentCard, createPBOAuthClient } from "pocketbase-auth/oauth";
+import { ConnectedApps, MCPSetupCard } from "pocketbase-auth/oauth";
+import { OAuthConsentCard, createPBOAuthClient } from "pocketbase-auth/oauth";
 
 const pb = new PocketBase(window.location.origin);
-const oauthClient = createPBOAuthClient(pb);
+const oauth = createPBOAuthClient(pb);
+const mcpUrl = "https://api.your_app.example/mcp";
 
-export function AuthorizePage() {
-    return <OAuthConsentCard client={oauthClient} appName="Acme" />;
-}
+export const AuthorizePage = () => <OAuthConsentCard client={oauth} />;
 
-export function SettingsIntegrationsPage() {
-    return (
-        <>
-            <MCPSetupCard mcpUrl="https://api.example.com/mcp" serverName="Acme MCP" />
-            <ConnectedApps client={oauthClient} />
-        </>
-    );
-}
+export const IntegrationsPage = () => (
+    <>
+        <MCPSetupCard mcpUrl={mcpUrl} serverName="Acme" />
+        <ConnectedApps client={oauth} hideWhenEmpty />
+    </>
+);
 ```
 
-- `OAuthConsentCard` pre-validates query parameters via `GET /oauth/request` before login and renders `AuthCard` inline (or a custom `renderSignIn` component) when signed out. Signed in, it pairs the client's official logo with your app (`appIcon` for a mark tile, or `brand` for a mark or full lockup), names the verified client host (`claude.ai`, `claude.com`, `chatgpt.com`, `openai.com`) with a check, lists permission titles and descriptions (`scopeLabels` override supported), and offers the account switcher, Allow and Cancel, and collapsible technical details with `expected_user_id` protection and `safeHttpUrl` redirect validation. Raw scope names stay in Technical details unless `showScopeCodes` is set. A remote redirect host appears for unverified clients, or when it belongs to another vendor than the verified client host (claude.ai and claude.com count as one vendor, as do chatgpt.com and openai.com), so loopback callbacks from CLIs stay out of the way. `appIcon` also brands the loading, error and inline sign-in cards. `clientIcon` replaces the detected logo.
-- `ConnectedApps` loads `GET /oauth/grants`, notifies `onGrantsLoaded`, optionally hides empty state via `hideWhenEmpty`, retries failed loads, shows each client's logo, verified host and granted scopes, and revokes grants via `DELETE /oauth/grants/{id}` (treating `404` as already revoked).
-- `MCPSetupCard` renders a copyable MCP server URL, optional header docs link (`docsHref` and `docsLabel`), copy analytics hook (`onCopy`), loopback HTTPS warning when applicable, direct connectors for Claude and ChatGPT, and keyboard-accessible setup snippets for Claude Code, Codex CLI, VS Code, Cursor, Gemini CLI, and T3 Code, each tab carrying the client's logo.
-- `ClientLogo` draws the official mark for a `VerifiedClientKind` (`claude`, `claude-code`, `chatgpt`, `codex`, `cursor`, `vscode`, `gemini`, `t3-code`) inline, with a neutral mark for `generic`. `resolveVerifiedClient` assigns a brand kind only from a verified client ID host or the predefined `claude-connector` and `chatgpt-connector` IDs, never from `client_name` alone, so a dynamically registered app named "Codex" keeps the neutral mark. On a verified host the name picks Codex over ChatGPT and Claude Code over Claude.
+Each component pairs with [AuthCard](ui.md#authcard) and supports [shared localization and RTL props](ui.md#localize-and-mirror-for-rtl):
+
+| Component              | Key capabilities                                                                                                                                                                                            | Notable props                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `<OAuthConsentCard />` | Pre-validates `/oauth/request`, renders inline `AuthCard` when signed out, assigns verified client logos only from verified hosts or predefined connector IDs, switches accounts, checks `expected_user_id` | `appName`, `appIcon`, `clientIcon`, `brand`, `showScopeCodes`, `scopeLabels`, `renderSignIn`, `authCardProps`, `onRedirect` |
+| `<ConnectedApps />`    | Loads `GET /oauth/grants`, shows client logos and verified hosts, displays scope tags and last-used dates, and revokes tokens via `DELETE /oauth/grants/{id}` (`404` idempotent)                            | `scopeLabels`, `hideWhenEmpty`, `onGrantsLoaded`, `onRevoke`                                                                |
+| `<MCPSetupCard />`     | Copyable MCP URL, deep links for Claude and ChatGPT, and setup snippets for Claude Code, Codex CLI, VS Code, Cursor, Gemini CLI, and T3 Code                                                                | `mcpUrl`, `serverName`, `defaultClient`, `onCopy`, `docsHref`, `docsLabel`                                                  |
