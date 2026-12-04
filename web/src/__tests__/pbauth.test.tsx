@@ -661,6 +661,100 @@ describe("AuthCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hesap oluştur" }));
     expect((await screen.findByRole("alert")).textContent).toBe(tr.messages.emailAlreadyExists);
   });
+
+  it("supports OTP selection tracking, slot overwrite, formatted change, resend clear, error scoping, 8-digit length, and RTL dir", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = fakeClient({
+      requestOTP: vi.fn().mockResolvedValueOnce({ otpId: "otp-a" }).mockResolvedValueOnce({ otpId: "otp-b" }),
+      signInWithOTP: vi
+        .fn()
+        .mockRejectedValueOnce(
+          new ClientResponseError({ status: 400, response: { message: "Invalid or expired code." } }),
+        ),
+      confirmPasswordResetOTP: vi.fn().mockRejectedValueOnce(
+        new ClientResponseError({
+          status: 400,
+          response: { data: { password: { code: "validation_max_text_constraint", message: "Too long" } } },
+        }),
+      ),
+    });
+    const { container, unmount } = render(
+      <AuthCard client={client} methods={{ ...METHODS, otp_login: true }} onAuthenticated={() => {}} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with a one-time code" }));
+    type("Email", "otp@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send sign-in code" }));
+    await screen.findByRole("heading", { name: "Enter sign-in code" });
+
+    const otpInput = screen.getByLabelText("Verification code") as HTMLInputElement;
+    expect(otpInput.getAttribute("aria-describedby")).toBe(`${otpInput.id}-help`);
+    expect(document.getElementById(`${otpInput.id}-help`)?.textContent).toBe("Enter the 6-digit code from your email.");
+
+    // Selection tracks to the focused middle slot
+    fireEvent.focus(otpInput);
+    fireEvent.change(otpInput, { target: { value: "123456", selectionStart: 6 } });
+    otpInput.setSelectionRange(2, 2);
+    fireEvent.select(otpInput);
+    expect(container.querySelectorAll(".pbauth-otp__slot")[2]?.getAttribute("data-active")).toBe("true");
+
+    // Single-digit overwrite replaces the middle slot rather than hitting a maxLength wall
+    fireEvent.change(otpInput, { target: { value: "1293456", selectionStart: 3 } });
+    expect(otpInput.value).toBe("129456");
+
+    // Non-paste formatted value does not lose the 6th digit
+    fireEvent.change(otpInput, { target: { value: "654-321", selectionStart: 7 } });
+    expect(otpInput.value).toBe("654321");
+
+    // Failed submit flags OTP invalid and links alert via aria-describedby, then resend clears stale digits
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with code" }));
+    const alert = await screen.findByRole("alert");
+    expect(otpInput.getAttribute("aria-invalid")).toBe("true");
+    expect(otpInput.getAttribute("aria-describedby")).toContain(alert.id);
+    expect(container.querySelector(".pbauth-otp")?.getAttribute("data-invalid")).toBe("true");
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    fireEvent.click(screen.getByRole("button", { name: "Resend code" }));
+    await screen.findByText("We sent a new verification code.");
+    expect(otpInput.value).toBe("");
+    vi.useRealTimers();
+    unmount();
+
+    // Reset password error targets PasswordField rather than turning OTP slots red
+    const { container: resetContainer, unmount: unmountReset } = render(
+      <AuthCard client={client} methods={METHODS} initialPhase="forgot" onAuthenticated={() => {}} />,
+    );
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset code" }));
+    await screen.findByRole("heading", { name: "Reset your password" });
+    type("Verification code", "123456");
+    type("New password", "pw");
+    fireEvent.click(screen.getByRole("button", { name: "Save password" }));
+    await screen.findByRole("alert");
+    expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBeNull();
+    expect(resetContainer.querySelector(".pbauth-otp")?.getAttribute("data-invalid")).toBeNull();
+    expect(screen.getByLabelText("New password").getAttribute("aria-invalid")).toBe("true");
+    unmountReset();
+
+    // 8-digit OTP inside Arabic RTL isolates slots as LTR without the 3+3 separator
+    const rtlClient = fakeClient({ requestOTP: vi.fn(async () => ({ otpId: "otp-ar" })) });
+    const { container: rtlContainer } = render(
+      <PBAuthProvider locale={ar}>
+        <AuthCard
+          client={rtlClient}
+          methods={{ ...METHODS, email_password: false, otp_login: true, otp_length: 8 }}
+          onAuthenticated={() => {}}
+        />
+      </PBAuthProvider>,
+    );
+    type(ar.messages.email, "rtl@example.com");
+    fireEvent.click(screen.getByRole("button", { name: ar.messages.sendSignInCodeButton }));
+    await screen.findByRole("heading", { name: ar.messages.otpLoginVerifyTitle });
+    expect(rtlContainer.querySelector(".pbauth-card")?.getAttribute("dir")).toBe("rtl");
+    expect(rtlContainer.querySelector(".pbauth-otp")?.getAttribute("dir")).toBe("ltr");
+    expect(rtlContainer.querySelectorAll(".pbauth-otp__slot")).toHaveLength(8);
+    expect(rtlContainer.querySelectorAll(".pbauth-otp__sep")).toHaveLength(0);
+  });
 });
 
 describe("LinkedAccounts", () => {

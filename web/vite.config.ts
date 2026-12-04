@@ -27,7 +27,14 @@ export default defineConfig(({ mode }) => {
     return {
       plugins: [react()],
       ssr: {
-        noExternal: [/^@heroui\//, /^react-aria/, /^@react-aria\//, /^@react-stately\//, "tailwind-variants"],
+        noExternal: [
+          /^@heroui\//,
+          /^react-aria/,
+          /^@react-aria\//,
+          /^react-stately/,
+          /^@react-stately\//,
+          "tailwind-variants",
+        ],
       },
       build: {
         outDir: "dist-landing-ssr",

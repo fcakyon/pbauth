@@ -70,6 +70,7 @@ Every prop aside from `client` and `onAuthenticated` is optional:
 | `rememberedStyle`                        | `"inline"`             | Places the saved account `"inline"`, `"collapsed"`, or `"off"`        |
 | `returnTo`                               | current path and query | Same-site destination after provider redirect                         |
 | `initialPhase`                           | `"sign-in"`            | Opens `"sign-in"`, `"sign-up"`, `"forgot"`, or `"otp-request"`        |
+| `initialEmail`                           | none                   | Prefills the email field before user input                            |
 | `verifyToken`, `resetToken`              | none                   | Confirms a verification link or opens new-password entry              |
 | `minPasswordLength`                      | from `/methods` or `8` | Minimum accepted password length                                      |
 | `methods`                                | fetched automatically  | Preloaded `PublicMethods` object to skip initial fetch                |

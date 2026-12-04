@@ -379,8 +379,26 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--pbauth-focus) 22%, transparent);
 }
 
+.pbauth-otp__slot[data-selected="true"] {
+  border-color: var(--pbauth-focus);
+  background: color-mix(in srgb, var(--pbauth-focus) 12%, var(--pbauth-field));
+}
+
 .pbauth-otp[data-invalid="true"] .pbauth-otp__slot {
   border-color: var(--pbauth-error);
+}
+
+.pbauth-otp__input:disabled {
+  cursor: not-allowed;
+}
+
+.pbauth-otp__input:disabled + .pbauth-otp__slots .pbauth-otp__slot {
+  opacity: 0.65;
+  box-shadow: none;
+}
+
+.pbauth-otp__input:disabled + .pbauth-otp__slots .pbauth-otp__caret {
+  display: none;
 }
 
 .pbauth-otp__caret {

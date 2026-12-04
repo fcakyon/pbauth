@@ -26,8 +26,8 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Install librsvg for OpenGraph PNG export
-        run: sudo apt-get update && sudo apt-get install -y librsvg2-bin
+      - name: Install librsvg and Noto Sans for OpenGraph PNG export
+        run: sudo apt-get update && sudo apt-get install -y librsvg2-bin fonts-noto-core
       - working-directory: web
         run: |
           npm ci

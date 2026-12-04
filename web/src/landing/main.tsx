@@ -10,7 +10,7 @@ if (container) {
       <LandingApp />
     </StrictMode>
   );
-  if (container.innerHTML.trim().length > 0) {
+  if (container.firstElementChild !== null) {
     hydrateRoot(container, tree);
   } else {
     createRoot(container).render(tree);

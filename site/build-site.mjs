@@ -98,8 +98,11 @@ function inlineSvg(name) {
   });
 }
 
-const figure = (name, caption) =>
-  `<figure class="figure"><div class="figure-scroll">${inlineSvg(name)}</div>${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}</figure>`;
+const figure = (name, caption, link) => {
+  const svg = inlineSvg(name);
+  const content = link ? `<a href="${link.href}"${link.external ? ' rel="noopener"' : ""}>${svg}</a>` : svg;
+  return `<figure class="figure"><div class="figure-scroll">${content}</div>${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}</figure>`;
+};
 
 // ---------- Markdown ----------
 
@@ -233,9 +236,20 @@ function markdown(md, from) {
       i++;
     }
     const text = para.join(" ");
-    const image = text.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
-    const asset = image && resolveLink(image[2], from).match(/^\/docs\/assets\/([\w-]+\.svg)$/);
-    html.push(asset ? figure(asset[1], image[1]) : `<p>${inline(text, from)}</p>`);
+    const linkedImage = text.match(/^\[!\[([^\]]*)\]\(([^)\s]+)\)\]\(([^)\s]+)\)$/);
+    const match = linkedImage ?? text.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+    const asset = match && resolveLink(match[2], from).match(/^\/docs\/assets\/([\w-]+\.svg)$/);
+    if (asset) {
+      const link = linkedImage
+        ? (() => {
+            const href = resolveLink(linkedImage[3], from);
+            return { href, external: /^https?:/.test(href) };
+          })()
+        : undefined;
+      html.push(figure(asset[1], match[1], link));
+    } else {
+      html.push(`<p>${inline(text, from)}</p>`);
+    }
   }
   return { html: html.join("\n"), title, headings };
 }
@@ -256,7 +270,7 @@ const ICON_LINKS = `<link rel="icon" href="/favicon.ico" sizes="32x32">
 const FONT_LINKS = `<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">`;
-const THEME_SCRIPT = `<script>try{var t=localStorage.getItem("${THEME_KEY}");var d=t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches);if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;document.documentElement.classList.toggle("dark",d)}catch(e){}</script>`;
+const THEME_SCRIPT = `<script>try{var t;try{t=localStorage.getItem("${THEME_KEY}")}catch(e){}var d=t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches);if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;document.documentElement.classList.toggle("dark",d)}catch(e){}</script>`;
 const THEME_ICONS = `<svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
 
 // OG_CARDS maps each share card PNG to its SVG master. The master's <title> doubles as the image alt text.
@@ -299,7 +313,7 @@ function headMeta({ path, title, description, type = "website", ld, og, noindex 
 ${jsonLd(ld)}`;
 }
 
-function page({ path, title, description, type, ld, og, noindex, body, nav }) {
+function htmlShell({ head, styles = "", body, scripts = "" }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -309,13 +323,24 @@ function page({ path, title, description, type, ld, og, noindex, body, nav }) {
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0e12" media="(prefers-color-scheme: dark)">
 ${THEME_SCRIPT}
-${headMeta({ path, title, description, type, ld, og, noindex })}
+${head}
 ${ICON_LINKS}
 ${FONT_LINKS}
-<link rel="stylesheet" href="/site.css">
+${styles}
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+${body}
+${scripts}
+</body>
+</html>
+`;
+}
+
+function page({ path, title, description, type, ld, og, noindex, body, nav }) {
+  return htmlShell({
+    head: headMeta({ path, title, description, type, ld, og, noindex }),
+    styles: '<link rel="stylesheet" href="/site.css">',
+    body: `<a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="top__inner">
     <a class="logo" href="/" aria-label="pbauth home">${ICON}<span>pbauth</span></a>
@@ -341,11 +366,9 @@ ${body}
       <a href="${REPO}" rel="noopener">Source</a>
     </nav>
   </div>
-</footer>
-<script src="/site.js" defer></script>
-</body>
-</html>
-`;
+</footer>`,
+    scripts: '<script src="/site.js" defer></script>',
+  });
 }
 
 // ---------- landing page ----------
@@ -359,10 +382,17 @@ async function landing() {
   cpSync(join(distLanding, "assets"), join(OUT, "landing", "assets"), { recursive: true });
 
   const builtHtml = readFileSync(join(distLanding, "landing.html"), "utf8");
-  const assetStyles = [...builtHtml.matchAll(/<link\b[^>]*href="\/landing\/assets\/[^"]+\.css"[^>]*>/g)].map((m) => m[0]).join("\n");
+  const assetStyles = [
+    ...builtHtml.matchAll(/<link\b[^>]*rel="(?:stylesheet|modulepreload)"[^>]*href="\/landing\/assets\/[^"]+"[^>]*>/g),
+  ]
+    .map((m) => m[0])
+    .join("\n");
   const assetScripts = [...builtHtml.matchAll(/<script\b[^>]*src="\/landing\/assets\/[^"]+\.js"[^>]*><\/script>/g)]
     .map((m) => m[0])
     .join("\n");
+  if (!assetStyles || !assetScripts) {
+    throw new Error("web/dist-landing/landing.html did not emit expected /landing/assets CSS and JS bundles.");
+  }
   const { renderLanding } = await import(distSsr);
   const body = renderLanding();
 
@@ -408,32 +438,18 @@ async function landing() {
     ],
   };
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b0e12" media="(prefers-color-scheme: dark)">
-${THEME_SCRIPT}
-${headMeta({
-  path: "/",
-  title: "pbauth: Auth, OTP, and MCP for PocketBase",
-  description,
-  ld,
-  og,
-})}
-${ICON_LINKS}
-${FONT_LINKS}
-${assetStyles}
-</head>
-<body>
-<div id="root">${body}</div>
-${assetScripts}
-</body>
-</html>
-`;
+  return htmlShell({
+    head: headMeta({
+      path: "/",
+      title: "pbauth: Auth, OTP, and MCP for PocketBase",
+      description,
+      ld,
+      og,
+    }),
+    styles: assetStyles,
+    body: `<div id="root">${body}</div>`,
+    scripts: assetScripts,
+  });
 }
 
 // ---------- docs pages ----------
@@ -524,10 +540,10 @@ function demo() {
   });
   const index = readFileSync(join(dist, "index.html"), "utf8");
   if (!/<title>[^<]*<\/title>/.test(index)) throw new Error("web/dist-demo/index.html has no <title> to replace.");
-  const withHead = index.replace(/<title>[^<]*<\/title>/, `${head}\n${ICON_LINKS}`);
+  const withHead = index.replace(/<title>[^<]*<\/title>/, () => `${head}\n${ICON_LINKS}`);
   const srHeading =
     '<div id="root"><h1 style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">pbauth live React playground</h1></div>';
-  write("demo/index.html", withHead.replace('<div id="root"></div>', srHeading));
+  write("demo/index.html", withHead.replace('<div id="root"></div>', () => srHeading));
 }
 
 // ---------- 404 ----------

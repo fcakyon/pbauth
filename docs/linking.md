@@ -34,10 +34,10 @@ Connect and unlink lifecycle behavior attaches to four server hooks configured i
 
 ## Combine accounts owned by someone else
 
-Connecting a social account that already belongs to another record returns `409 Conflict` unless `Config.OnMerge` is registered:
+Connecting a social account that already belongs to another record fails (`409 Conflict` when `Config.OnMerge` is `nil`, or `400 Bad Request` until confirmed with `merge: true`):
 
-1. `LinkedAccounts` passes the `409` conflict payload to its `onMergeConflict` callback so your UI can confirm the merge.
-2. Once confirmed, the client obtains a second ownership proof for one of the current user’s existing logins.
+1. `LinkedAccounts` detects the ownership mismatch from `proof.owner` and passes `{ proof, accounts, confirmWith }` to its `onMergeConflict` callback so your UI can confirm the merge.
+2. Once confirmed, `confirmWith` obtains a second ownership proof for one of the current user’s existing logins.
 3. Calling `/api/auth/accounts/connect` with `merge: true` and both proofs executes `OnMerge(tx, current, other)` inside one database transaction and moves the external link cleanly.
 
 ## Remove a linked account

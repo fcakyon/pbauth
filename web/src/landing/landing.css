@@ -135,14 +135,12 @@ body {
   inline-size: 100%;
 }
 
-.pb-stage-tabs .tabs__tab,
-.pb-quickstart-tabs .tabs__tab {
+.pb-tabs .tabs__tab {
   white-space: nowrap;
 }
 
 @media (max-width: 639px) {
-  .pb-stage-tabs .tabs__tab,
-  .pb-quickstart-tabs .tabs__tab {
+  .pb-tabs .tabs__tab {
     width: auto;
     flex: 1 0 auto;
     padding-inline: 0.5rem;

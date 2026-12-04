@@ -2,22 +2,14 @@ import { Button, Card, Chip, Link, Tabs, buttonVariants } from "@heroui/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AuthCard } from "../AuthCard";
 import { formatMessage } from "../i18n";
-import { ar, de, en, es, fr, tr } from "../i18n/locales";
-import appleDark from "../logos/apple-dark.svg?raw";
-import appleLight from "../logos/apple-light.svg?raw";
-import chatgptDark from "../logos/chatgpt-dark.svg?raw";
-import chatgptLight from "../logos/chatgpt-light.svg?raw";
-import githubDark from "../logos/github-dark.svg?raw";
-import githubLight from "../logos/github-light.svg?raw";
-import googleLogo from "../logos/google.svg?raw";
-import huggingfaceLogo from "../logos/huggingface.svg?raw";
-import microsoftLogo from "../logos/microsoft.svg?raw";
+import { BUILTIN_LOCALES, ar } from "../i18n/locales";
+import { ProviderLogo } from "../ProviderLogo";
+import { PROVIDER_IDS, PROVIDER_META } from "../providers";
 import { ClientLogo } from "../oauth/ClientLogo";
 import { MCPSetupCard } from "../oauth/MCPSetupCard";
 import { OAuthConsentCard } from "../oauth/OAuthConsentCard";
 import type { VerifiedClientKind } from "../oauth/verifiedClient";
 import type { PublicMethods } from "../types";
-import type { PBAuthLocalePack } from "../i18n/types";
 import { createDemoClient, createDemoOAuthClient, DEMO_OAUTH_REQUESTS, type DemoSettings } from "../demo/fakeClient";
 import { BetterAuthLogo, CopyIcon, MoonIcon, PBAuthMark, PocketBaseLogo, SunIcon, SupabaseLogo } from "./BrandMarks";
 
@@ -37,21 +29,10 @@ const DEMO_METHODS: PublicMethods = {
   min_password_length: 8,
 };
 
-type ProviderChipSpec = {
-  id: string;
-  label: string;
-  lightSvg: string;
-  darkSvg?: string;
+const DEMO_SETTINGS: DemoSettings = {
+  methods: DEMO_METHODS,
+  conflictNext: () => false,
 };
-
-const PROVIDERS: readonly ProviderChipSpec[] = [
-  { id: "google", label: "Google", lightSvg: googleLogo },
-  { id: "microsoft", label: "Microsoft", lightSvg: microsoftLogo },
-  { id: "github", label: "GitHub", lightSvg: githubLight, darkSvg: githubDark },
-  { id: "apple", label: "Apple", lightSvg: appleLight, darkSvg: appleDark },
-  { id: "huggingface", label: "Hugging Face", lightSvg: huggingfaceLogo },
-  { id: "chatgpt", label: "ChatGPT", lightSvg: chatgptLight, darkSvg: chatgptDark },
-];
 
 const AI_CLIENTS: readonly {
   id: VerifiedClientKind;
@@ -64,17 +45,6 @@ const AI_CLIENTS: readonly {
   { id: "cursor", label: "Cursor" },
   { id: "t3-code", label: "T3 Code" },
 ];
-
-type LocaleCode = "en" | "tr" | "ar" | "es" | "fr" | "de";
-
-const LOCALE_PACKS: Record<LocaleCode, { label: string; pack: PBAuthLocalePack }> = {
-  en: { label: "EN", pack: en },
-  tr: { label: "TR", pack: tr },
-  ar: { label: "AR · RTL", pack: ar },
-  es: { label: "ES", pack: es },
-  fr: { label: "FR", pack: fr },
-  de: { label: "DE", pack: de },
-};
 
 const INSTALL_CMDS: Record<"go" | "npm", { cmd: string; note: string }> = {
   go: {
@@ -126,13 +96,17 @@ export const Accounts = () => <LinkedAccounts client={client} />;`,
     label: "OAuth & MCP",
     lang: "server.go",
     caption: "Turn PocketBase into an OAuth 2.1 + MCP server for Claude, ChatGPT, Codex, and T3 Code.",
-    code: `srv, _ := oauth.Register(app, oauth.Config{
+    code: `oauth.RegisterMigrations()
+oauthSrv := oauth.NewServer(app, oauth.Config{
+\tAuth:         pbCfg,
 \tResourceName: "Acme Notes",
-\tDefaultScope: "notes:read",
-\tAllowDynamicClientRegistration: true,
+\tScopes:       []oauth.Scope{{Name: "notes:read", Default: true}},
 })
 app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-\tse.Router.GET("/mcp", srv.RequireScope("notes:read")(mcpHandler))
+\tif err := oauthSrv.Mount(se); err != nil {
+\t\treturn err
+\t}
+\toauthSrv.MountProtectedHTTP(se.Router, "/mcp", mcpHandler, oauth.WithRequiredScopes("notes:read"))
 \treturn se.Next()
 })`,
   },
@@ -226,21 +200,28 @@ export function LandingApp(): ReactNode {
   const [dark, setDark] = useState(false);
   const [installMode, setInstallMode] = useState<"go" | "npm">("go");
   const [copiedId, setCopiedId] = useState<string>("");
-  const [stageTab, setStageTab] = useState<string>("sign-in");
-  const [bentoLocale, setBentoLocale] = useState<LocaleCode>("ar");
-  const [quickstartTab, setQuickstartTab] = useState<string>("go");
+  const [bentoLocale, setBentoLocale] = useState<string>("ar");
   const [ramApps, setRamApps] = useState<"one" | "five">("one");
   const [authNotice, setAuthNotice] = useState<string>("");
 
   useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
     const syncTheme = () => {
       const root = document.documentElement;
-      const stored = root.dataset.theme;
-      const isDarkNow = stored ? stored === "dark" : root.classList.contains("dark");
+      let stored = root.dataset.theme;
+      if (!stored) {
+        try {
+          stored = localStorage.getItem(THEME_KEY) ?? undefined;
+        } catch {
+          // Storage may be disabled in private browsing sessions.
+        }
+        if (stored === "light" || stored === "dark") root.dataset.theme = stored;
+      }
+      const isDarkNow = stored ? stored === "dark" : root.classList.contains("dark") || media.matches;
+      root.classList.toggle("dark", isDarkNow);
       setDark(isDarkNow);
     };
     syncTheme();
-    const media = matchMedia("(prefers-color-scheme: dark)");
     const onMedia = () => {
       if (!document.documentElement.dataset.theme) {
         const next = media.matches;
@@ -276,22 +257,15 @@ export function LandingApp(): ReactNode {
     }
   };
 
-  const demoSettings = useMemo<DemoSettings>(
-    () => ({
-      methods: DEMO_METHODS,
-      conflictNext: () => false,
-    }),
-    [],
-  );
   const pbClient = useMemo(() => {
-    const client = createDemoClient(() => demoSettings);
+    const client = createDemoClient(() => DEMO_SETTINGS);
     client.saveRememberedLogin({ email: "ada.lovelace@gmail.com", provider: "google" });
     return client;
-  }, [demoSettings]);
-  const otpClient = useMemo(() => createDemoClient(() => demoSettings), [demoSettings]);
+  }, []);
+  const otpClient = useMemo(() => createDemoClient(() => DEMO_SETTINGS), []);
   const oauthClient = useMemo(() => createDemoOAuthClient(pbClient, () => DEMO_OAUTH_REQUESTS.claude), [pbClient]);
 
-  const activeLocalePack = LOCALE_PACKS[bentoLocale].pack;
+  const activeLocalePack = BUILTIN_LOCALES.find((pack) => pack.code === bentoLocale) ?? ar;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -366,6 +340,7 @@ export function LandingApp(): ReactNode {
                       <button
                         key={kind}
                         type="button"
+                        aria-pressed={installMode === kind}
                         onClick={() => setInstallMode(kind)}
                         className={`rounded-md px-2.5 py-0.5 text-xs font-medium transition-colors cursor-pointer ${
                           installMode === kind ? "bg-(--accent)/12 text-(--accent)" : "text-muted hover:text-foreground"
@@ -394,33 +369,18 @@ export function LandingApp(): ReactNode {
                 </div>
               </div>
 
-              <ul className="pb-rise-3 mt-6 flex flex-wrap items-center gap-2" aria-label="Built-in OAuth2 providers">
-                {PROVIDERS.map((p) => (
+              <ul
+                className="pb-rise-3 mt-6 flex flex-wrap items-center gap-2"
+                data-pbauth-theme="auto"
+                aria-label="Built-in OAuth2 providers"
+              >
+                {PROVIDER_IDS.map((id) => (
                   <li
-                    key={p.id}
+                    key={id}
                     className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs"
                   >
-                    {p.darkSvg ? (
-                      <>
-                        <span
-                          className="inline-grid size-4 place-items-center dark:hidden"
-                          aria-hidden="true"
-                          dangerouslySetInnerHTML={{ __html: p.lightSvg }}
-                        />
-                        <span
-                          className="hidden size-4 place-items-center dark:inline-grid"
-                          aria-hidden="true"
-                          dangerouslySetInnerHTML={{ __html: p.darkSvg }}
-                        />
-                      </>
-                    ) : (
-                      <span
-                        className="inline-grid size-4 place-items-center"
-                        aria-hidden="true"
-                        dangerouslySetInnerHTML={{ __html: p.lightSvg }}
-                      />
-                    )}
-                    <span>{p.label}</span>
+                    <ProviderLogo provider={id} size={16} />
+                    <span>{PROVIDER_META[id].label}</span>
                   </li>
                 ))}
               </ul>
@@ -437,14 +397,7 @@ export function LandingApp(): ReactNode {
                   <div className="pb-stage-glow absolute -inset-8" />
                 </div>
 
-                <Tabs
-                  className="pb-stage-tabs"
-                  selectedKey={stageTab}
-                  onSelectionChange={(key) => {
-                    setAuthNotice("");
-                    setStageTab(String(key));
-                  }}
-                >
+                <Tabs className="pb-tabs" defaultSelectedKey="sign-in" onSelectionChange={() => setAuthNotice("")}>
                   <Tabs.ListContainer>
                     <Tabs.List aria-label="Interactive pbauth components" className="w-full justify-between">
                       <Tabs.Tab id="sign-in">
@@ -515,7 +468,11 @@ export function LandingApp(): ReactNode {
                           "notes:read": { title: "Read notes", description: "Search and read saved notes." },
                           "notes:write": { title: "Write notes", description: "Create and edit notes." },
                         }}
-                        onRedirect={(url) => setAuthNotice(`Approved redirect to ${new URL(url).hostname}`)}
+                        onRedirect={(url) => {
+                          const parsed = new URL(url);
+                          const denied = parsed.searchParams.get("error");
+                          setAuthNotice(`${denied ? "Denied" : "Approved"} redirect to ${parsed.hostname}`);
+                        }}
                       />
                     </div>
                   </Tabs.Panel>
@@ -615,7 +572,7 @@ export function LandingApp(): ReactNode {
                 <Card.Title>Proof-verified account linking</Card.Title>
                 <Card.Description>
                   Connect multiple Google, GitHub, or Apple logins to one PocketBase record using signed ownership
-                  proofs and explicit 409 conflict merges.
+                  proofs and explicit conflict merges.
                 </Card.Description>
               </Card.Header>
               <Card.Content>
@@ -633,18 +590,19 @@ export function LandingApp(): ReactNode {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Card.Title>6 locales built in, including Arabic RTL</Card.Title>
                   <div className="flex flex-wrap gap-1">
-                    {(Object.keys(LOCALE_PACKS) as LocaleCode[]).map((code) => (
+                    {BUILTIN_LOCALES.map((pack) => (
                       <button
-                        key={code}
+                        key={pack.code}
                         type="button"
-                        onClick={() => setBentoLocale(code)}
+                        aria-pressed={bentoLocale === pack.code}
+                        onClick={() => setBentoLocale(pack.code)}
                         className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                          bentoLocale === code
+                          bentoLocale === pack.code
                             ? "border-(--accent) bg-(--accent)/12 text-(--accent)"
                             : "border-border text-muted hover:text-foreground"
                         }`}
                       >
-                        {LOCALE_PACKS[code].label}
+                        {pack.dir === "rtl" ? `${pack.code.toUpperCase()} · RTL` : pack.code.toUpperCase()}
                       </button>
                     ))}
                   </div>
@@ -687,11 +645,7 @@ export function LandingApp(): ReactNode {
           </p>
 
           <div className="mt-5 min-w-0">
-            <Tabs
-              className="pb-quickstart-tabs"
-              selectedKey={quickstartTab}
-              onSelectionChange={(key) => setQuickstartTab(String(key))}
-            >
+            <Tabs className="pb-tabs" defaultSelectedKey="go">
               <Tabs.ListContainer>
                 <Tabs.List aria-label="Quickstart language tabs">
                   {QUICKSTART_TABS.map((t) => (

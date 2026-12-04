@@ -31,25 +31,25 @@ app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 })
 ```
 
-For setups without extra `OnServe` routes, call `oauth.Register(app, cfg)` or attach `oauthSrv.ServeHook()`. `NewServer` schedules hourly `oauthSrv.Cleanup()` pruning for expired codes, revoked grants, and redeemed JTIs.
+For setups without extra `OnServe` routes, call `oauth.Register(app, cfg)` or attach `oauthSrv.ServeHook()`. `Mount` (invoked by `Register` and `ServeHook`) schedules hourly `oauthSrv.Cleanup()` pruning for expired codes, revoked grants, and redeemed JTIs.
 
 ## Endpoints and discovery metadata
 
 With default `RoutePrefix: "/oauth"` and `ResourcePath: "/mcp"`, `Mount` exposes discovery, authorization, grant, and revocation routes:
 
-| Endpoint                                    | Purpose                                                                             |
-| ------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `/.well-known/oauth-protected-resource`     | RFC 9728 metadata for the root resource                                             |
-| `/.well-known/oauth-protected-resource/mcp` | RFC 9728 metadata for `ResourcePath` and each `ResourceAliases` entry               |
-| `/.well-known/oauth-authorization-server`   | RFC 8414 metadata advertising `client_id_metadata_document_supported: true`         |
-| `/.well-known/openid-configuration`         | OpenID Discovery alias of the OAuth 2.1 server metadata                             |
-| `POST /oauth/register`                      | RFC 7591 Dynamic Client Registration (rate-limited when `EnableDCR` is enabled)     |
-| `GET /oauth/request`                        | Pre-validates authorize parameters before login and resolves client metadata        |
-| `POST /oauth/consent`                       | Authenticated approval endpoint returning `redirect_to`, `code`, `state`, and `iss` |
-| `POST /oauth/token`                         | Issues tokens for `authorization_code`, `refresh_token`, and `jwt-bearer` grants    |
-| `POST /oauth/revoke`                        | RFC 7009 token revocation (returns HTTP `200`)                                      |
-| `GET /oauth/grants`                         | Lists active non-expired grants owned by the authenticated user                     |
-| `DELETE /oauth/grants/{id}`                 | Revokes one user-owned grant and clears its active tokens                           |
+| Endpoint                                    | Purpose                                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `/.well-known/oauth-protected-resource`     | RFC 9728 metadata for the root resource                                                           |
+| `/.well-known/oauth-protected-resource/mcp` | RFC 9728 metadata for `ResourcePath` and each `ResourceAliases` entry                             |
+| `/.well-known/oauth-authorization-server`   | RFC 8414 metadata advertising `client_id_metadata_document_supported: true`                       |
+| `/.well-known/openid-configuration`         | OpenID Discovery alias of the OAuth 2.1 server metadata                                           |
+| `POST /oauth/register`                      | RFC 7591 Dynamic Client Registration (rate-limited when `EnableDCR` is enabled)                   |
+| `GET /oauth/request`                        | Pre-validates authorize parameters before login and resolves client metadata                      |
+| `POST /oauth/consent`                       | Authenticated approval endpoint returning `redirect_to`, `code`, `state`, and `iss`               |
+| `POST /oauth/token`                         | Issues tokens for `authorization_code`, `refresh_token`, and `jwt-bearer` grants                  |
+| `POST /oauth/revoke`                        | RFC 7009 token revocation (returns HTTP `200`)                                                    |
+| `GET /oauth/grants`                         | Lists non-revoked grants owned by the authenticated user (expired grants are pruned after 7 days) |
+| `DELETE /oauth/grants/{id}`                 | Revokes one user-owned grant and clears its active tokens                                         |
 
 ## Client registration and lookup
 
