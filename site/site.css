@@ -565,22 +565,22 @@ td code {
 }
 
 .alert {
+  --alert-tone: var(--note);
   margin: 18px 0;
   padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-inline-start: 3px solid var(--note);
+  border: 1px solid color-mix(in srgb, var(--alert-tone) 26%, var(--border));
   border-radius: 10px;
-  background: var(--subtle);
+  background: color-mix(in srgb, var(--alert-tone) 7%, var(--subtle));
 }
 
 .alert--warning,
 .alert--caution {
-  border-inline-start-color: var(--warn);
+  --alert-tone: var(--warn);
 }
 
 .alert__title {
   margin: 0 0 4px;
-  color: var(--ink) !important;
+  color: var(--alert-tone) !important;
   font-size: 14px;
   font-weight: 600;
 }
