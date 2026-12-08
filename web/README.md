@@ -39,12 +39,12 @@ Render `AuthCard` on the URL the provider returns to so it finishes the same-tab
 
 Import only the subpaths your application renders so unused locales and OAuth screens stay out of your bundle:
 
-| Import path                  | Contents                                                                    | Docs                                                                                      |
-| ---------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `pocketbase-auth`            | `AuthCard`, `LinkedAccounts`, `SocialSignIn`, `PBAuthProvider`, `en` locale | [React UI](https://pbauth.akyonlabs.com/docs/ui/)                                         |
-| `pocketbase-auth/locales/*`  | Tree-shakeable packs for `en`, `tr`, `ar` RTL, `es`, `fr`, and `de`         | [Localization and RTL](https://pbauth.akyonlabs.com/docs/ui/#localize-and-mirror-for-rtl) |
-| `pocketbase-auth/oauth`      | `OAuthConsentCard`, `ConnectedApps`, `MCPSetupCard`, `createPBOAuthClient`  | [OAuth 2.1 and MCP UI](https://pbauth.akyonlabs.com/docs/oauth/#react-components)         |
-| `pocketbase-auth/pbauth.css` | Shared light, dark, OTP, and Right-to-Left (RTL) styles                     | [Theming](https://pbauth.akyonlabs.com/docs/ui/#theme-the-components)                     |
+| Import path                  | Contents                                                                                                    | Docs                                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `pocketbase-auth`            | `AuthCard`, `AuthPage`, `AuthFeaturePanel`, `LinkedAccounts`, `SocialSignIn`, `PBAuthProvider`, `en` locale | [React UI](https://pbauth.akyonlabs.com/docs/ui/)                                         |
+| `pocketbase-auth/locales/*`  | Tree-shakeable packs for `en`, `tr`, `ar` RTL, `es`, `fr`, and `de`                                         | [Localization and RTL](https://pbauth.akyonlabs.com/docs/ui/#localize-and-mirror-for-rtl) |
+| `pocketbase-auth/oauth`      | `OAuthConsentCard`, `ConnectedApps`, `MCPSetupCard`, `createPBOAuthClient`                                  | [OAuth 2.1 and MCP UI](https://pbauth.akyonlabs.com/docs/oauth/#react-components)         |
+| `pocketbase-auth/pbauth.css` | Shared light, dark, OTP, and Right-to-Left (RTL) styles                                                     | [Theming](https://pbauth.akyonlabs.com/docs/ui/#theme-the-components)                     |
 
 ## Localize with tree-shakeable packs
 

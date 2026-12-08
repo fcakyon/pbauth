@@ -338,6 +338,7 @@ describe("OAuthConsentCard", () => {
     expect(screen.getByText("Sign in to Acme to review permissions.")).toBeTruthy();
 
     fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "ada@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), { target: { value: "supersecret" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 

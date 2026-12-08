@@ -29,6 +29,7 @@ export type PBAuthMessages = {
   otpSignInSubtitle: string;
 
   // AuthCard actions & links
+  continueButton: string;
   signInButton: string;
   createAccountButton: string;
   forgotPasswordLink: string;
@@ -50,7 +51,9 @@ export type PBAuthMessages = {
   // Remembered login
   continueWithProvider: string;
   continueWithProviderAs: string;
+  continueAs: string;
   signInWithAnotherAccount: string;
+  useAnotherAccount: string;
   useSavedAccount: string;
   signInWithGroupLabel: string;
 

@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../demo/App";
 import {
   AuthCard,
+  AuthFeaturePanel,
+  AuthPage,
   createPBAuthClient,
   DEFAULT_PROOF_HEADER,
   formatMessage,
@@ -152,13 +154,22 @@ describe("SocialSignIn", () => {
     expect(onSelect).toHaveBeenCalledWith("google");
   });
 
-  it.each([1, 2, 3, 4, 5, 6])("lays out %i providers in their balanced grid", (n) => {
+  it.each([1, 2, 3, 4, 5, 6])("lays out %i providers in their compact single-row grid", (n) => {
     const { container } = render(
       <SocialSignIn providers={PROVIDER_IDS.slice(0, n)} layout="icons" onSelect={() => {}} />,
     );
     expect(container.querySelector(`.pbauth-social__grid[data-count='${n}']`)).not.toBeNull();
     expect(container.querySelector(n === 1 ? ".pbauth-social--labels" : ".pbauth-social--icons")).not.toBeNull();
-    expect(container.querySelectorAll(".pbauth-social__label")).toHaveLength(n === 1 ? 1 : 0);
+    const expectedLabels = n === 1 ? 1 : n <= 3 ? n : 0;
+    expect(container.querySelectorAll(".pbauth-social__label")).toHaveLength(expectedLabels);
+    if (n === 3) {
+      expect([...container.querySelectorAll(".pbauth-social__label")].map((el) => el.textContent)).toEqual([
+        "Google",
+        "Microsoft",
+        "GitHub",
+      ]);
+      expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
+    }
   });
 
   it("shows six logo tiles side by side with accessible names", () => {
@@ -188,17 +199,25 @@ describe("SocialSignIn", () => {
 });
 
 describe("AuthCard", () => {
-  it("fetches methods when none are given and signs in with email", async () => {
+  it("fetches methods when none are given and signs in with identifier-first email", async () => {
     const client = fakeClient();
     const onAuthenticated = vi.fn();
     render(<AuthCard client={client} onAuthenticated={onAuthenticated} />);
-    await screen.findByLabelText("Email");
+    const emailInput = (await screen.findByLabelText("Email")) as HTMLInputElement;
     expect(client.getMethods).toHaveBeenCalledOnce();
     expect(screen.getAllByRole("button", { name: /^Continue with/ })).toHaveLength(6);
+    expect(screen.queryByLabelText("Password")).toBeNull();
+
     type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    const pwInput = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(pwInput).toBe(document.activeElement);
+    expect(emailInput.readOnly).toBe(false);
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
     type("Password", "correct horse");
     fireEvent.click(screen.getByRole("button", { name: "Show password" }));
-    expect((screen.getByLabelText("Password") as HTMLInputElement).type).toBe("text");
+    expect(pwInput.type).toBe("text");
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
     expect(client.signInWithEmail).toHaveBeenCalledWith("ada@example.com", "correct horse");
@@ -212,6 +231,7 @@ describe("AuthCard", () => {
     });
     render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
     type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     type("Password", "nope nope");
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/don’t match/);
@@ -290,8 +310,9 @@ describe("AuthCard", () => {
     render(
       <AuthCard client={client} methods={{ ...METHODS, password_reset_mode: "link" }} onAuthenticated={() => {}} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
     await screen.findByRole("heading", { name: "Check your email" });
     expect(client.requestPasswordReset).toHaveBeenCalledWith("ada@example.com");
@@ -346,14 +367,23 @@ describe("AuthCard", () => {
     expect(container.querySelector(".pbauth-card__brand")!.textContent).toBe("Acme");
   });
 
-  it("offers the remembered sign-in as a 1-click button above every other option", () => {
+  it("offers the remembered sign-in as a solid hero button above every other option and lets visitors use another account", () => {
     const client = remembering({ email: "ada.lovelace@gmail.com", provider: "google" });
-    render(<AuthCard client={client} methods={METHODS} returnTo="/app" onAuthenticated={() => {}} />);
+    const { container } = render(
+      <AuthCard client={client} methods={METHODS} returnTo="/app" onAuthenticated={() => {}} />,
+    );
     const saved = screen.getByRole("button", { name: "Continue with Google as ada.lovelace@gmail.com" });
-    expect(within(saved).getByText("Last used")).toBeTruthy();
+    expect(saved.classList.contains("pbauth-remembered--hero")).toBe(true);
+    const badge = within(saved).getByText("Last used");
+    expect(saved.getAttribute("aria-describedby")).toBe(badge.id);
     expect(within(saved).getByText("ada.lovelace@gmail.com").title).toBe("ada.lovelace@gmail.com");
+    expect(screen.queryByText(/Not you\?/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Use another account" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue" }).classList.contains("pbauth-button--secondary")).toBe(true);
     expect(screen.getAllByRole("button", { name: /^Continue with \w[\w ]*$/ })).toHaveLength(6);
     expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(container.querySelector(".pbauth-card--banded .pbauth-card__footer")).not.toBeNull();
+
     fireEvent.click(saved);
     expect(client.signInWithProvider).toHaveBeenCalledWith("google", {
       emailHint: "ada.lovelace@gmail.com",
@@ -362,6 +392,26 @@ describe("AuthCard", () => {
     expect(
       screen.getAllByRole("button", { name: /^Continue with/ }).every((b) => (b as HTMLButtonElement).disabled),
     ).toBe(true);
+
+    cleanup();
+
+    // Google (selectAccount: true) clears remembered login and launches the chooser without emailHint.
+    const googleClient = remembering({ email: "ada@gmail.com", provider: "google" });
+    render(<AuthCard client={googleClient} methods={METHODS} returnTo="/app" onAuthenticated={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    expect(googleClient.saveRememberedLogin).toHaveBeenCalledWith(null);
+    expect(googleClient.signInWithProvider).toHaveBeenCalledWith("google", { returnTo: "/app" });
+
+    cleanup();
+
+    // GitHub (selectAccount: false) clears the hero and promotes email Continue back to primary.
+    const githubClient = remembering({ email: "ada@github.com", provider: "github" });
+    render(<AuthCard client={githubClient} methods={METHODS} onAuthenticated={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    expect(githubClient.saveRememberedLogin).toHaveBeenCalledWith(null);
+    expect(githubClient.signInWithProvider).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /as ada@github\.com/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue" }).classList.contains("pbauth-button--primary")).toBe(true);
   });
 
   it("collapses to the remembered sign-in and switches to the other options and back", () => {
@@ -394,7 +444,7 @@ describe("AuthCard", () => {
     expect(screen.queryByRole("button", { name: /as ada@gmail\.com/ })).toBeNull();
   });
 
-  it("prefills a remembered email login and marks it last used", () => {
+  it("opens a remembered email login on step 2 with an editable field and corner last-used badge", () => {
     render(
       <AuthCard
         client={remembering({ email: "ada@example.com", provider: "email" })}
@@ -402,9 +452,22 @@ describe("AuthCard", () => {
         onAuthenticated={() => {}}
       />,
     );
-    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("ada@example.com");
-    expect(screen.getByText("Last used")).toBeTruthy();
+    const emailInput = screen.getByLabelText("Email") as HTMLInputElement;
+    expect(emailInput.value).toBe("ada@example.com");
+    expect(emailInput.readOnly).toBe(false);
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    const badge = screen.getByText("Last used");
+    expect(badge.classList.contains("pbauth-badge--corner")).toBe(true);
+    expect(emailInput.getAttribute("aria-describedby")).toBe(badge.id);
     expect(screen.queryByRole("button", { name: /as ada@example\.com/ })).toBeNull();
+    expect(
+      emailInput.compareDocumentPosition(screen.getByRole("group", { name: "Sign in with" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    type("Email", "other@example.com");
+    expect(screen.queryByText("Last used")).toBeNull();
   });
 
   it("shows the message of a redirect that came back with an error", async () => {
@@ -506,6 +569,7 @@ describe("AuthCard", () => {
     render(<AuthCard client={client} methods={METHODS} onAuthenticated={onAuthenticated} />);
 
     type("Email", "unverified@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     type("Password", "supersecret");
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
@@ -524,8 +588,9 @@ describe("AuthCard", () => {
       <AuthCard client={client} methods={{ ...METHODS, min_password_length: 10 }} onAuthenticated={onAuthenticated} />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     fireEvent.click(screen.getByRole("button", { name: "Send reset code" }));
 
     await screen.findByRole("heading", { name: "Reset your password" });
@@ -546,9 +611,10 @@ describe("AuthCard", () => {
       <AuthCard client={client} methods={{ ...METHODS, otp_login: true }} onAuthenticated={onAuthenticated} />,
     );
 
+    type("Email", "otp@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign in with a one-time code" }));
     await screen.findByRole("heading", { name: "Sign in with a code" });
-    type("Email", "otp@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send sign-in code" }));
     await screen.findByRole("heading", { name: "Enter sign-in code" });
     type("Verification code", "998877");
@@ -616,6 +682,7 @@ describe("AuthCard", () => {
 
     // Trigger 429 rate-limit localized error
     type("البريد الإلكتروني", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: ar.messages.continueButton }));
     type("كلمة المرور", "supersecret");
     fireEvent.click(screen.getByRole("button", { name: "تسجيل الدخول" }));
     expect((await screen.findByRole("alert")).textContent).toBe(ar.messages.rateLimitedError);
@@ -682,8 +749,9 @@ describe("AuthCard", () => {
       <AuthCard client={client} methods={{ ...METHODS, otp_login: true }} onAuthenticated={() => {}} />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign in with a one-time code" }));
     type("Email", "otp@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with a one-time code" }));
     fireEvent.click(screen.getByRole("button", { name: "Send sign-in code" }));
     await screen.findByRole("heading", { name: "Enter sign-in code" });
 
@@ -754,6 +822,44 @@ describe("AuthCard", () => {
     expect(rtlContainer.querySelector(".pbauth-otp")?.getAttribute("dir")).toBe("ltr");
     expect(rtlContainer.querySelectorAll(".pbauth-otp__slot")).toHaveLength(8);
     expect(rtlContainer.querySelectorAll(".pbauth-otp__sep")).toHaveLength(0);
+  });
+});
+
+describe("AuthPage", () => {
+  it("renders split page with feature panel and page-level legal, and omits split class without aside", () => {
+    const { container, rerender } = render(
+      <AuthPage
+        theme="light"
+        legal={<p>Terms and Privacy</p>}
+        aside={
+          <AuthFeaturePanel
+            title="Every note,"
+            accentTitle="always in sync."
+            badge="Free for personal use"
+            features={[{ text: "Sync everywhere" }]}
+            trust="Encrypted at rest"
+          />
+        }
+      >
+        <AuthCard client={fakeClient()} methods={METHODS} onAuthenticated={() => {}} />
+      </AuthPage>,
+    );
+
+    const page = container.querySelector(".pbauth-page")!;
+    expect(page.classList.contains("pbauth-page--split")).toBe(true);
+    expect(screen.getByRole("complementary").textContent).toContain("always in sync.");
+    expect(screen.getByText("Free for personal use")).toBeTruthy();
+    expect(screen.getByText("Sync everywhere")).toBeTruthy();
+    expect(screen.getByText("Encrypted at rest")).toBeTruthy();
+    expect(screen.getByText("Terms and Privacy")).toBeTruthy();
+
+    rerender(
+      <AuthPage theme="dark">
+        <AuthCard client={fakeClient()} methods={METHODS} onAuthenticated={() => {}} />
+      </AuthPage>,
+    );
+    expect(container.querySelector(".pbauth-page")!.classList.contains("pbauth-page--split")).toBe(false);
+    expect(screen.queryByRole("complementary")).toBeNull();
   });
 });
 

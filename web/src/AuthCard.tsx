@@ -10,6 +10,7 @@ import {
   type FormEvent,
   type MouseEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import { errorMessage, fieldCode, localizedRedirectError } from "./errors";
 import { formatMessage, renderRichMessage, usePBAuthLocale, type PBAuthLocaleProps } from "./i18n";
@@ -119,10 +120,13 @@ export function AuthCard({
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [phase, setPhase] = useState<AuthPhase>(verifyToken ? "verify" : resetToken ? "reset" : initialPhase);
-  const [remembered] = useState(() => (rememberedStyle === "off" ? null : client.readRememberedLogin()));
+  const [remembered, setRemembered] = useState(() => (rememberedStyle === "off" ? null : client.readRememberedLogin()));
   const [email, setEmail] = useState(
     initialEmail ??
       (tokenEmail(verifyToken || resetToken) || (remembered?.provider === "email" ? remembered.email : "")),
+  );
+  const [emailStep, setEmailStep] = useState<1 | 2>(() =>
+    remembered?.provider === "email" || !!initialEmail || !!(verifyToken || resetToken) ? 2 : 1,
   );
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -145,6 +149,8 @@ export function AuthCard({
   const confirmed = useRef("");
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+  const focusPassword = useRef(false);
 
   useEffect(() => {
     if (methods) return;
@@ -223,9 +229,18 @@ export function AuthCard({
     setOtpCode((prev) => (prev.length > otpLength ? prev.slice(0, otpLength) : prev));
   }, [otpLength]);
 
-  const move = (next: AuthPhase, note: Message = null) => {
+  useEffect(() => {
+    if (!focusPassword.current || view !== "sign-in" || emailStep !== 2) return;
+    focusPassword.current = false;
+    passwordInputRef.current?.focus();
+  }, [view, emailStep]);
+
+  const move = (next: AuthPhase, note: Message = null, nextEmailStep?: 1 | 2) => {
     focusHeading.current = true;
     setPhase(next);
+    if (next === "sign-in") {
+      setEmailStep(nextEmailStep ?? (email.trim() || remembered?.provider === "email" ? 2 : 1));
+    }
     setPassword("");
     setOtpCode("");
     setInvalidTarget(null);
@@ -290,6 +305,13 @@ export function AuthCard({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (view === "sign-in") {
+      if (emailStep === 1) {
+        if (!email.trim()) return;
+        setMessage(null);
+        focusPassword.current = true;
+        setEmailStep(2);
+        return;
+      }
       void run(
         async () => {
           try {
@@ -387,7 +409,7 @@ export function AuthCard({
         setEmail(address);
         const signedIn = await client.signInWithEmail(address, password).catch(() => null);
         if (signedIn) onAuthenticated(signedIn.record);
-        else move("sign-in", savedMsg);
+        else move("sign-in", savedMsg, 2);
       });
     } else if (view === "otp-request") {
       void run(async () => {
@@ -437,29 +459,42 @@ export function AuthCard({
       />
     ) : null;
 
+  const orDivider = (
+    <div className="pbauth-divider" role="separator">
+      {m.or}
+    </div>
+  );
+
+  const showEmailLastUsed = saved?.provider === "email" && email === saved.email;
+  const emailLastUsedId = `${id}-email-last-used`;
+
   const emailField = (
     <div className="pbauth-field">
-      <div className="pbauth-field__row">
-        <label className="pbauth-label" htmlFor={`${id}-email`}>
-          {m.email}
-        </label>
-        {saved?.provider === "email" && email === saved.email ? (
-          <span className="pbauth-badge">{m.lastUsed}</span>
+      <label className="pbauth-label" htmlFor={`${id}-email`}>
+        {m.email}
+      </label>
+      <div className="pbauth-input-wrap">
+        <input
+          id={`${id}-email`}
+          className="pbauth-input"
+          name="email"
+          type="email"
+          autoComplete={view === "sign-up" ? "email" : "username"}
+          inputMode="email"
+          dir="ltr"
+          spellCheck={false}
+          placeholder={m.emailPlaceholder}
+          required
+          value={email}
+          aria-describedby={showEmailLastUsed ? emailLastUsedId : undefined}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        {showEmailLastUsed ? (
+          <span id={emailLastUsedId} className="pbauth-badge pbauth-badge--corner">
+            {m.lastUsed}
+          </span>
         ) : null}
       </div>
-      <input
-        id={`${id}-email`}
-        className="pbauth-input"
-        name="email"
-        type="email"
-        autoComplete={view === "sign-up" ? "email" : "username"}
-        inputMode="email"
-        dir="ltr"
-        placeholder={m.emailPlaceholder}
-        required
-        value={email}
-        onChange={(event) => setEmail(event.target.value)}
-      />
     </div>
   );
 
@@ -467,9 +502,16 @@ export function AuthCard({
   const otpInvalid = invalidTarget === "otp" || invalidTarget === "both";
   const passwordInvalid = invalidTarget === "password" || invalidTarget === "both";
 
-  const passwordField = (labelText: string, trailing?: ReactNode, fieldId = `${id}-password`, autoComp?: string) => (
+  const passwordField = (
+    labelText: string,
+    trailing?: ReactNode,
+    fieldId = `${id}-password`,
+    autoComp?: string,
+    inputRef?: Ref<HTMLInputElement>,
+  ) => (
     <PasswordField
       id={fieldId}
+      inputRef={inputRef}
       label={labelText}
       value={password}
       invalid={passwordInvalid}
@@ -516,29 +558,60 @@ export function AuthCard({
     </p>
   ) : null;
 
-  const rememberedButton =
-    saved && savedProvider ? (
-      <button
-        type="button"
-        className="pbauth-remembered"
-        aria-label={formatMessage(m.continueWithProviderAs, {
-          provider: PROVIDER_META[savedProvider].label,
-          email: saved.email,
-        })}
-        aria-busy={provider === "remembered" || undefined}
-        disabled={busy || !!provider}
-        onClick={() => signInWith(savedProvider, saved.email)}
-      >
-        {provider === "remembered" ? (
-          <span className="pbauth-spinner" aria-hidden="true" />
-        ) : (
-          <ProviderLogo provider={savedProvider} />
-        )}
-        <span className="pbauth-remembered__email" title={saved.email} translate="no" dir="ltr">
-          {saved.email}
-        </span>
-        <span className="pbauth-badge">{m.lastUsed}</span>
-      </button>
+  const switchAccount = () => {
+    const nextProvider = savedProvider;
+    client.saveRememberedLogin(null);
+    setRemembered(null);
+    if (nextProvider && PROVIDER_META[nextProvider].selectAccount) {
+      signInWith(nextProvider);
+    }
+  };
+
+  const lastUsedHeroId = `${id}-hero-last-used`;
+  const rememberedBlock =
+    saved && savedProvider && !(collapsed && others) ? (
+      <div className="pbauth-remembered-group">
+        <button
+          type="button"
+          className="pbauth-remembered pbauth-remembered--hero"
+          aria-label={formatMessage(m.continueWithProviderAs, {
+            provider: PROVIDER_META[savedProvider].label,
+            email: saved.email,
+          })}
+          aria-describedby={lastUsedHeroId}
+          aria-busy={provider === "remembered" || undefined}
+          disabled={busy || !!provider}
+          onClick={() => signInWith(savedProvider, saved.email)}
+        >
+          {provider === "remembered" ? (
+            <span className="pbauth-spinner" aria-hidden="true" />
+          ) : (
+            <ProviderLogo provider={savedProvider} />
+          )}
+          <span className="pbauth-remembered__text" aria-hidden="true">
+            {renderRichMessage(m.continueAs, {
+              email: (
+                <span className="pbauth-remembered__email" title={saved.email} translate="no" dir="ltr">
+                  {saved.email}
+                </span>
+              ),
+            })}
+          </span>
+          <span id={lastUsedHeroId} className="pbauth-badge pbauth-badge--corner">
+            {m.lastUsed}
+          </span>
+        </button>
+        <p className="pbauth-remembered-switch">
+          <button
+            type="button"
+            className="pbauth-link"
+            disabled={busy || !!provider}
+            onClick={collapsed ? () => setOthers(true) : switchAccount}
+          >
+            {collapsed ? m.signInWithAnotherAccount : m.useAnotherAccount}
+          </button>
+        </p>
+      </div>
     ) : null;
 
   const backButton = (
@@ -703,11 +776,7 @@ export function AuthCard({
     body = (
       <>
         {!emailOn ? socialBlock : null}
-        {!emailOn && socialBlock ? (
-          <div className="pbauth-divider" role="separator">
-            {m.or}
-          </div>
-        ) : null}
+        {!emailOn && socialBlock ? orDivider : null}
         <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
           <fieldset disabled={busy}>
             {emailField}
@@ -729,6 +798,61 @@ export function AuthCard({
     );
   } else {
     const signup = view === "sign-up";
+    const hasHero = !!rememberedBlock && !collapsed;
+    const renderEmailForm = () => {
+      if (!emailOn) return alert;
+      const forgotButton =
+        !signup && resolved?.password_reset ? (
+          <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("forgot")}>
+            {m.forgotPasswordLink}
+          </button>
+        ) : undefined;
+      return (
+        <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
+          <fieldset disabled={busy || !!provider}>
+            {emailField}
+            {signup ? (
+              <>
+                <div className="pbauth-field">
+                  <label className="pbauth-label" htmlFor={`${id}-name`}>
+                    {m.name} <span className="pbauth-label__hint">{m.optional}</span>
+                  </label>
+                  <input
+                    id={`${id}-name`}
+                    className="pbauth-input"
+                    name="name"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                </div>
+                {passwordField(m.password)}
+              </>
+            ) : emailStep === 2 ? (
+              <div className="pbauth-reveal">
+                {passwordField(m.password, forgotButton, `${id}-password`, "current-password", passwordInputRef)}
+              </div>
+            ) : null}
+            {alert}
+            <button
+              type="submit"
+              className={`pbauth-button pbauth-button--${!signup && emailStep === 1 && hasHero ? "secondary" : "primary"}`}
+            >
+              {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
+              {signup ? m.createAccountButton : emailStep === 2 ? m.signInButton : m.continueButton}
+            </button>
+            {!signup && emailStep === 2 && otpLoginOn ? (
+              <p className="pbauth-switch">
+                <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("otp-request")}>
+                  {m.useOneTimeCodeLink}
+                </button>
+              </p>
+            ) : null}
+          </fieldset>
+        </form>
+      );
+    };
+
     header = { title: signup ? m.signUpTitle : (title ?? m.signInTitle), subtitle: signup ? undefined : description };
     body =
       load.kind === "failed" && !methods ? (
@@ -756,72 +880,27 @@ export function AuthCard({
         <p className="pbauth-note pbauth-note--center">{m.noMethodsConfigured}</p>
       ) : collapsed && !others ? (
         <>
-          {rememberedButton}
+          {rememberedBlock}
           {alert}
-          <p className="pbauth-remembered-switch">
-            <button type="button" className="pbauth-link" onClick={() => setOthers(true)}>
-              {m.signInWithAnotherAccount}
-            </button>
-          </p>
+        </>
+      ) : saved?.provider === "email" ? (
+        <>
+          {renderEmailForm()}
+          {socialBlock ? orDivider : null}
+          {socialBlock}
+        </>
+      ) : hasHero ? (
+        <>
+          {rememberedBlock}
+          {socialBlock || emailOn ? orDivider : null}
+          {socialBlock}
+          {renderEmailForm()}
         </>
       ) : (
         <>
-          {collapsed ? null : rememberedButton}
-          {rememberedButton && !collapsed ? (
-            <div className="pbauth-divider" role="separator">
-              {m.or}
-            </div>
-          ) : null}
           {socialBlock}
-          {socialBlock && emailOn ? (
-            <div className="pbauth-divider" role="separator">
-              {m.or}
-            </div>
-          ) : null}
-          {emailOn ? (
-            <form className="pbauth-form" onSubmit={submit} aria-busy={busy}>
-              <fieldset disabled={busy || !!provider}>
-                {emailField}
-                {signup ? (
-                  <div className="pbauth-field">
-                    <label className="pbauth-label" htmlFor={`${id}-name`}>
-                      {m.name} <span className="pbauth-label__hint">{m.optional}</span>
-                    </label>
-                    <input
-                      id={`${id}-name`}
-                      className="pbauth-input"
-                      name="name"
-                      autoComplete="name"
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
-                    />
-                  </div>
-                ) : null}
-                {passwordField(
-                  m.password,
-                  !signup && resolved.password_reset ? (
-                    <button type="button" className="pbauth-link pbauth-link--small" onClick={() => move("forgot")}>
-                      {m.forgotPasswordLink}
-                    </button>
-                  ) : undefined,
-                )}
-                {alert}
-                <button type="submit" className="pbauth-button pbauth-button--primary">
-                  {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-                  {signup ? m.createAccountButton : m.signInButton}
-                </button>
-              </fieldset>
-            </form>
-          ) : (
-            alert
-          )}
-          {!signup && emailOn && otpLoginOn ? (
-            <p className="pbauth-switch">
-              <button type="button" className="pbauth-link" onClick={() => move("otp-request")}>
-                {m.useOneTimeCodeLink}
-              </button>
-            </p>
-          ) : null}
+          {socialBlock && emailOn ? orDivider : null}
+          {renderEmailForm()}
           {collapsed ? (
             <p className="pbauth-remembered-switch">
               <button type="button" className="pbauth-link" onClick={() => setOthers(false)}>
@@ -829,23 +908,19 @@ export function AuthCard({
               </button>
             </p>
           ) : null}
-          {emailOn && resolved.signup ? (
-            <p className="pbauth-switch">
-              {signup ? `${m.alreadyHaveAccount} ` : `${m.dontHaveAccount} `}
-              <button type="button" className="pbauth-link" onClick={() => move(signup ? "sign-in" : "sign-up")}>
-                {signup ? m.signInButton : m.createAccountButton}
-              </button>
-            </p>
-          ) : null}
         </>
       );
   }
 
-  const showLegal = !!legal && (view === "sign-in" || view === "sign-up" || view === "otp-request");
+  const isSignUp = view === "sign-up";
+  const showFooterSwitch =
+    !finishing && (view === "sign-in" || isSignUp) && emailOn && !!resolved?.signup && !(collapsed && !others);
+  const showLegal = !!legal && (view === "sign-in" || isSignUp || view === "otp-request");
+  const hasFooter = showFooterSwitch || showLegal;
 
   return (
     <section
-      className="pbauth pbauth-card"
+      className={`pbauth pbauth-card${hasFooter ? " pbauth-card--banded" : ""}`}
       data-pbauth-theme={theme}
       data-phase={view}
       dir={resolvedDir}
@@ -860,7 +935,19 @@ export function AuthCard({
         {header.subtitle ? <p className="pbauth-card__subtitle">{header.subtitle}</p> : null}
       </header>
       <div className="pbauth-card__body">{body}</div>
-      {showLegal ? <footer className="pbauth-card__legal">{legal}</footer> : null}
+      {hasFooter ? (
+        <footer className="pbauth-card__footer">
+          {showFooterSwitch ? (
+            <p className="pbauth-switch">
+              {isSignUp ? `${m.alreadyHaveAccount} ` : `${m.dontHaveAccount} `}
+              <button type="button" className="pbauth-link" onClick={() => move(isSignUp ? "sign-in" : "sign-up")}>
+                {isSignUp ? m.signInButton : m.createAccountButton}
+              </button>
+            </p>
+          ) : null}
+          {showLegal ? <div className="pbauth-card__legal">{legal}</div> : null}
+        </footer>
+      ) : null}
     </section>
   );
 }
@@ -1064,6 +1151,7 @@ function OTPCodeField({
 
 function PasswordField({
   id,
+  inputRef,
   label,
   value,
   invalid,
@@ -1077,6 +1165,7 @@ function PasswordField({
   hideLabel,
 }: {
   id: string;
+  inputRef?: Ref<HTMLInputElement>;
   label: string;
   value: string;
   invalid?: boolean;
@@ -1102,6 +1191,7 @@ function PasswordField({
       </div>
       <span className="pbauth-password">
         <input
+          ref={inputRef}
           id={id}
           className="pbauth-input"
           name="password"

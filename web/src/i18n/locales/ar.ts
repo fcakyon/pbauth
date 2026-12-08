@@ -28,6 +28,7 @@ export const ar: PBAuthLocalePack = {
     otpSignInTitle: "تسجيل الدخول برمز",
     otpSignInSubtitle: "أدخل بريدك الإلكتروني وسنرسل لك رمزاً لمرة واحدة.",
 
+    continueButton: "متابعة",
     signInButton: "تسجيل الدخول",
     createAccountButton: "إنشاء حساب",
     forgotPasswordLink: "هل نسيت كلمة المرور؟",
@@ -48,7 +49,9 @@ export const ar: PBAuthLocalePack = {
 
     continueWithProvider: "المتابعة باستخدام {provider}",
     continueWithProviderAs: "المتابعة باستخدام {provider} بصفتك {email}",
+    continueAs: "المتابعة بصفتك {email}",
     signInWithAnotherAccount: "تسجيل الدخول بحساب آخر",
+    useAnotherAccount: "استخدام حساب آخر",
     useSavedAccount: "استخدام الحساب المحفوظ",
     signInWithGroupLabel: "تسجيل الدخول عبر",
 

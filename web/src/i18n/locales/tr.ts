@@ -28,6 +28,7 @@ export const tr: PBAuthLocalePack = {
     otpSignInTitle: "Kod ile giriş yap",
     otpSignInSubtitle: "E-postanı gir; tek kullanımlık bir kod gönderelim.",
 
+    continueButton: "Devam et",
     signInButton: "Giriş yap",
     createAccountButton: "Hesap oluştur",
     forgotPasswordLink: "Şifremi unuttum?",
@@ -48,7 +49,9 @@ export const tr: PBAuthLocalePack = {
 
     continueWithProvider: "{provider} ile devam et",
     continueWithProviderAs: "{email} olarak {provider} ile devam et",
+    continueAs: "{email} olarak devam et",
     signInWithAnotherAccount: "Başka bir hesapla giriş yap",
+    useAnotherAccount: "Başka bir hesap kullan",
     useSavedAccount: "Kayıtlı hesabı kullan",
     signInWithGroupLabel: "Şununla giriş yap",
 

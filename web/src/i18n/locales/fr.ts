@@ -28,6 +28,7 @@ export const fr: PBAuthLocalePack = {
     otpSignInTitle: "Se connecter avec un code",
     otpSignInSubtitle: "Saisissez votre e-mail et nous vous enverrons un code à usage unique.",
 
+    continueButton: "Continuer",
     signInButton: "Se connecter",
     createAccountButton: "Créer un compte",
     forgotPasswordLink: "Mot de passe oublié ?",
@@ -48,7 +49,9 @@ export const fr: PBAuthLocalePack = {
 
     continueWithProvider: "Continuer avec {provider}",
     continueWithProviderAs: "Continuer avec {provider} en tant que {email}",
+    continueAs: "Continuer en tant que {email}",
     signInWithAnotherAccount: "Se connecter avec un autre compte",
+    useAnotherAccount: "Utiliser un autre compte",
     useSavedAccount: "Utiliser le compte enregistré",
     signInWithGroupLabel: "Se connecter avec",
 

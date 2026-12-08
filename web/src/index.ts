@@ -2,6 +2,13 @@ import "./pbauth.css";
 
 export { AuthCard, type AuthCardProps, type AuthPhase } from "./AuthCard";
 export {
+  AuthFeaturePanel,
+  AuthPage,
+  type AuthFeaturePanelProps,
+  type AuthPageFeature,
+  type AuthPageProps,
+} from "./AuthPage";
+export {
   createPBAuthClient,
   DEFAULT_COLLECTION,
   DEFAULT_PROOF_HEADER,

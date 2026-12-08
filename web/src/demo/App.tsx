@@ -3,6 +3,8 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import { ar, de, en, es, fr, tr } from "../i18n/locales";
 import {
   AuthCard,
+  AuthFeaturePanel,
+  AuthPage,
   LinkedAccounts,
   PBAuthProvider,
   PROVIDER_IDS,
@@ -22,10 +24,10 @@ import {
   type DemoSettings,
 } from "./fakeClient";
 
-type View = "auth" | "oauth";
+type View = "auth" | "page" | "oauth";
 type AppMark = "icon" | "lockup" | "none";
 type Preview = "sign-in" | "sign-up" | "forgot" | "verify" | "verify-expired" | "reset";
-type Remembered = "inline" | "collapsed" | "first";
+type Remembered = "inline" | "email" | "collapsed" | "first";
 type Frame = "desktop" | "mobile";
 type LocaleCode = "en" | "tr" | "ar" | "es" | "fr" | "de";
 type EmailFlags = Pick<
@@ -59,6 +61,7 @@ const LINKS: Option<Preview>[] = [
 
 const REMEMBERED: Option<Remembered>[] = [
   { id: "inline", label: "1-click + others" },
+  { id: "email", label: "Email last used" },
   { id: "collapsed", label: "1-click only" },
   { id: "first", label: "First visit" },
 ];
@@ -84,7 +87,8 @@ const THEMES: Option<Theme>[] = [
 ];
 
 const VIEWS: Option<View>[] = [
-  { id: "auth", label: "Sign-in" },
+  { id: "auth", label: "Cards" },
+  { id: "page", label: "Split page" },
   { id: "oauth", label: "OAuth & MCP" },
 ];
 const OAUTH_CLIENTS: Option<DemoOAuthClientKind>[] = [
@@ -105,15 +109,85 @@ const DEMO_SCOPE_LABELS = Object.fromEntries(
   ]),
 );
 
-/** DemoAppMark is the sample host app's mark in the OAuth previews. */
-function DemoAppMark(): ReactNode {
+/** DemoAppMark is the sample host app's mark in the OAuth and split-page previews. */
+function DemoAppMark({ large = false }: { large?: boolean }): ReactNode {
   return (
-    <svg className="demo__appmark" viewBox="0 0 24 24" aria-hidden="true">
+    <svg className={large ? "demo__pagemark" : "demo__appmark"} viewBox="0 0 24 24" aria-hidden="true">
       <rect width="24" height="24" rx="6" fill="#2563eb" />
       <path d="M7.5 8h9M7.5 12h9M7.5 16h5.5" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   );
 }
+
+const DEMO_VERIFY_TOKEN = demoToken({ email: "ada@example.com" });
+const DEMO_VERIFY_EXPIRED_TOKEN = demoToken({ email: "ada@example.com", expired: true });
+const DEMO_RESET_TOKEN = DEMO_VERIFY_TOKEN;
+
+const DEMO_LEGAL: Record<"en" | "ar", ReactNode> = {
+  en: (
+    <>
+      By continuing you agree to the <a href="#terms">Terms</a> and <a href="#privacy">Privacy Policy</a>.
+    </>
+  ),
+  ar: (
+    <>
+      بالمتابعة، فإنك توافق على <a href="#terms">الشروط</a> و<a href="#privacy">سياسة الخصوصية</a>.
+    </>
+  ),
+};
+
+const DEMO_PANEL_ICONS: readonly ReactNode[] = [
+  <svg key="sync" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" />
+    <path d="M4 4v4h4" />
+    <path d="M4 13a8 8 0 0 0 14.3 4.9L20 16" />
+    <path d="M20 20v-4h-4" />
+  </svg>,
+  <svg key="offline" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5z" />
+  </svg>,
+  <svg key="share" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+    <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+  </svg>,
+  <svg key="export" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 4v11" />
+    <path d="m7 10 5 5 5-5" />
+    <path d="M5 20h14" />
+  </svg>,
+];
+
+const withPanelIcons = (texts: readonly [string, string, string, string]) =>
+  texts.map((text, index) => ({ icon: DEMO_PANEL_ICONS[index], text }));
+
+const DEMO_PANEL_CONTENT = {
+  en: {
+    title: "Every note,",
+    accentTitle: "always in sync.",
+    badge: "Free for personal use",
+    features: withPanelIcons([
+      "Sync across phone, laptop and web",
+      "Write offline, sync when you are back",
+      "Share any page with one link",
+      "Export to Markdown at any time",
+    ]),
+    trust: "Encrypted in transit and at rest. No ads, no tracking.",
+    description: "Welcome back. Pick up where you left off.",
+  },
+  ar: {
+    title: "كل ملاحظة،",
+    accentTitle: "متزامنة دائماً.",
+    badge: "مجاني للاستخدام الشخصي",
+    features: withPanelIcons([
+      "المزامنة عبر الهاتف والحاسوب والويب",
+      "اكتب دون اتصال، ويزامن تلقائياً عند العودة",
+      "شارك أي صفحة برابط واحد",
+      "صدّر إلى Markdown في أي وقت",
+    ]),
+    trust: "مشفّرة أثناء النقل والتخزين. بلا إعلانات، بلا تتبّع.",
+    description: "مرحباً بعودتك. أكمل من حيث توقفت.",
+  },
+} as const;
 
 const FLAGS: { id: keyof EmailFlags; label: string }[] = [
   { id: "email_password", label: "Email and password" },
@@ -124,6 +198,9 @@ const FLAGS: { id: keyof EmailFlags; label: string }[] = [
 ];
 
 const ADA: RememberedLogin = { email: "ada.lovelace@gmail.com", provider: "google" };
+const ADA_EMAIL: RememberedLogin = { email: "ada.lovelace@gmail.com", provider: "email" };
+const rememberedFor = (kind: Remembered): RememberedLogin | null =>
+  kind === "first" ? null : kind === "email" ? ADA_EMAIL : ADA;
 
 // Query parameters open the playground on one state, so it can be linked or screenshotted:
 // ?theme= &preview= &remembered= &providers= &layout= &frame= &locale= &view= &client= &mark= &chrome=off
@@ -214,7 +291,7 @@ export function App(): ReactNode {
   };
   const [client] = useState(() => {
     const demo = createDemoClient(() => settings.current);
-    demo.saveRememberedLogin(remembered === "first" ? null : ADA);
+    demo.saveRememberedLogin(rememberedFor(remembered));
     return demo;
   });
 
@@ -227,7 +304,7 @@ export function App(): ReactNode {
     setPreview(next);
   };
   const rememberAs = (next: Remembered) => {
-    client.saveRememberedLogin(next === "first" ? null : ADA);
+    client.saveRememberedLogin(rememberedFor(next));
     setSignedIn(null);
     setRemembered(next);
   };
@@ -238,10 +315,57 @@ export function App(): ReactNode {
       return next;
     });
 
+  const panelCopy = locale === "ar" ? DEMO_PANEL_CONTENT.ar : DEMO_PANEL_CONTENT.en;
+  const demoLegal = locale === "ar" ? DEMO_LEGAL.ar : DEMO_LEGAL.en;
+
+  const cardKey = `${preview}:${remembered}:${visit}`;
+  const authCardProps =
+    view === "oauth" || signedIn
+      ? null
+      : {
+          client,
+          methods,
+          theme,
+          layout,
+          rememberedStyle: (remembered === "collapsed" ? "collapsed" : "inline") as "collapsed" | "inline",
+          initialPhase: (preview === "sign-up" || preview === "forgot" ? preview : "sign-in") as
+            "sign-in" | "sign-up" | "forgot",
+          verifyToken:
+            preview === "verify"
+              ? DEMO_VERIFY_TOKEN
+              : preview === "verify-expired"
+                ? DEMO_VERIFY_EXPIRED_TOKEN
+                : undefined,
+          resetToken: preview === "reset" ? DEMO_RESET_TOKEN : undefined,
+          onAuthenticated: setSignedIn,
+        };
+
+  const signedInCard = signedIn ? (
+    <div className="pbauth pbauth-card" data-pbauth-theme={theme}>
+      <header className="pbauth-card__header">
+        <h2 className="pbauth-card__title">Signed in</h2>
+        <p className="pbauth-card__subtitle">
+          as <strong translate="no">{String(signedIn.email)}</strong>
+        </p>
+      </header>
+      <button
+        type="button"
+        className="pbauth-button pbauth-button--secondary"
+        onClick={() => {
+          setSignedIn(null);
+          setVisit((n) => n + 1);
+        }}
+      >
+        Sign out
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div
       className="pbauth demo"
       data-pbauth-theme={theme}
+      data-view={view}
       data-chrome={query.get("chrome") === "off" ? "off" : undefined}
     >
       <header className="demo__bar">
@@ -271,7 +395,7 @@ export function App(): ReactNode {
         </div>
       </header>
 
-      <main className="demo__main">
+      <main className={`demo__main${view === "page" ? " demo__main--page" : ""}`}>
         <aside className="demo__controls" aria-label="Playground settings">
           <fieldset>
             <legend>Providers</legend>
@@ -325,7 +449,38 @@ export function App(): ReactNode {
         </aside>
 
         <PBAuthProvider locale={LOCALE_PACKS[locale]}>
-          {view === "oauth" ? (
+          {view === "page" ? (
+            <section className="demo__page-frame" data-frame={frame}>
+              <AuthPage
+                theme={theme}
+                legal={demoLegal}
+                aside={
+                  <AuthFeaturePanel
+                    title={panelCopy.title}
+                    accentTitle={panelCopy.accentTitle}
+                    badge={panelCopy.badge}
+                    features={panelCopy.features}
+                    trust={panelCopy.trust}
+                  />
+                }
+              >
+                {signedInCard ??
+                  (authCardProps ? (
+                    <AuthCard
+                      key={cardKey}
+                      {...authCardProps}
+                      brand={<DemoAppMark large />}
+                      title={locale === "en" ? "Sign in to Acme Notes" : undefined}
+                      description={
+                        remembered !== "first" && (locale === "en" || locale === "ar")
+                          ? panelCopy.description
+                          : undefined
+                      }
+                    />
+                  ) : null)}
+              </AuthPage>
+            </section>
+          ) : view === "oauth" ? (
             <section className="demo__stage">
               <div className="demo__col">
                 <h2 className="demo__label">OAuthConsentCard</h2>
@@ -368,49 +523,8 @@ export function App(): ReactNode {
               <div className="demo__col">
                 <h2 className="demo__label">AuthCard</h2>
                 <div className="demo__frame" data-frame={frame}>
-                  {signedIn ? (
-                    <div className="pbauth pbauth-card" data-pbauth-theme={theme}>
-                      <header className="pbauth-card__header">
-                        <h2 className="pbauth-card__title">Signed in</h2>
-                        <p className="pbauth-card__subtitle">
-                          as <strong translate="no">{String(signedIn.email)}</strong>
-                        </p>
-                      </header>
-                      <button
-                        type="button"
-                        className="pbauth-button pbauth-button--secondary"
-                        onClick={() => {
-                          setSignedIn(null);
-                          setVisit((n) => n + 1);
-                        }}
-                      >
-                        Sign out
-                      </button>
-                    </div>
-                  ) : (
-                    <AuthCard
-                      key={`${preview}:${remembered}:${visit}`}
-                      client={client}
-                      methods={methods}
-                      theme={theme}
-                      layout={layout}
-                      rememberedStyle={remembered === "collapsed" ? "collapsed" : "inline"}
-                      initialPhase={preview === "sign-up" || preview === "forgot" ? preview : "sign-in"}
-                      verifyToken={
-                        preview === "verify" || preview === "verify-expired"
-                          ? demoToken({ email: "ada@example.com", expired: preview === "verify-expired" })
-                          : undefined
-                      }
-                      resetToken={preview === "reset" ? demoToken({ email: "ada@example.com" }) : undefined}
-                      onAuthenticated={setSignedIn}
-                      legal={
-                        <>
-                          By continuing you agree to the <a href="#terms">Terms</a> and{" "}
-                          <a href="#privacy">Privacy Policy</a>.
-                        </>
-                      }
-                    />
-                  )}
+                  {signedInCard ??
+                    (authCardProps ? <AuthCard key={cardKey} {...authCardProps} legal={demoLegal} /> : null)}
                 </div>
               </div>
               <div className="demo__col">
