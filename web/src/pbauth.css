@@ -1088,6 +1088,10 @@
   right: 10px;
 }
 
+.pbauth-field:has(.pbauth-badge--corner) {
+  gap: 12px;
+}
+
 a.pbauth-button {
   box-sizing: border-box;
   text-decoration: none;
