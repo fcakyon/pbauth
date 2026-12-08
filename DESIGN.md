@@ -50,7 +50,7 @@ colors:
     success-surface: "#064e3b"
 ```
 
-- **CSS custom properties** (`web/src/pbauth.css`): `--pbauth-surface`, `--pbauth-card`, `--pbauth-field`, `--pbauth-subtle`, `--pbauth-hover`, `--pbauth-ink`, `--pbauth-muted` (`#6b7280` light, `#a1a1aa` dark), `--pbauth-border` (`#e5e7eb`, `#24282b`), `--pbauth-border-strong` (`#d1d5db`, `#3a3f44`), `--pbauth-primary`, `--pbauth-primary-hover`, `--pbauth-primary-ink`, `--pbauth-link`, `--pbauth-focus`, `--pbauth-error`, `--pbauth-error-bg`, `--pbauth-success`, `--pbauth-success-bg` and `--pbauth-badge`.
+- **CSS custom properties** (`web/src/pbauth.css`): `--pbauth-surface`, `--pbauth-card`, `--pbauth-field`, `--pbauth-subtle`, `--pbauth-hover`, `--pbauth-ink`, `--pbauth-muted` (`#6b7280` light, `#a1a1aa` dark), `--pbauth-border` (`#e5e7eb`, `#24282b`), `--pbauth-border-strong` (`#d1d5db`, `#3a3f44`), `--pbauth-primary`, `--pbauth-primary-hover`, `--pbauth-primary-ink`, `--pbauth-link`, `--pbauth-focus`, `--pbauth-error`, `--pbauth-error-bg`, `--pbauth-success`, `--pbauth-success-bg`, `--pbauth-badge`, `--pbauth-tint` (`10%` light, `14%` dark), `--pbauth-control` (`38px` fine pointers, `44px` coarse pointers) and `--pbauth-page-min-height` (`100dvh` default).
 - **Theme precedence** (`data-pbauth-theme`): with `data-pbauth-theme="auto"` inside a `.light` or `[data-theme="light"]` ancestor, the light selectors win over `@media (prefers-color-scheme: dark)`. An embedded light app keeps a light card on a dark OS.
 - **SVG theming**: docs images (`auth-flow.svg`, `ui-preview.svg`, `ram-comparison.svg`, `feature-matrix.svg`, `providers.svg`, `linking-flow.svg`) carry a `@media (prefers-color-scheme: dark)` style block. `site/build-site.mjs` also scopes it to `:root[data-theme="dark"]` and `:root:not([data-theme="light"])`, so the theme switch in the site header recolors every image at once.
 - **Open Graph (OG) cards**: the 1200 × 630 PNGs use a fixed dark palette (`#0b0e12` and `#13161b` backgrounds, `#f4f4f5` text, white or `#13161b` component cards) so they read in light and dark social feeds.
@@ -70,7 +70,7 @@ typography:
   headline-md:
     fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
     fontSize: 20px
-    fontWeight: 600
+    fontWeight: 650
     lineHeight: 1.25
     letterSpacing: -0.02em
   body-lg:
@@ -105,7 +105,7 @@ typography:
 
 ## Layout
 
-Components sit in a 400 px centered card. Every button, field, provider tile and password toggle is at least 44 px tall.
+Components sit in a 400 px centered card, or inside an optional `<AuthPage />` split wrapper with an `<AuthFeaturePanel />` aside and page-level legal copy. Buttons, fields, provider tiles and password toggles follow `--pbauth-control` (`38 px` on fine pointers and `44 px` under `@media (pointer: coarse)`, with 16 px input text on every pointer).
 
 ```yaml
 spacing:
@@ -117,8 +117,8 @@ spacing:
   xxl: 24px
 ```
 
-- **Card**: `max-inline-size: 400px`, 28 px top padding and 24 px on the other sides, and a 20 px gap between the header, the sign-in sections and the footer.
-- **Provider grids without orphan rows** (1 to 6 providers): container queries on `.pbauth-social` set the columns. 2 providers use `repeat(2, 1fr)`, 3 and 6 use `repeat(3, 1fr)`, 4 drop from one row to 2 × 2 at 280 px or less, and 5 drop from one row to 3 + 2 at 300 px or less (the top three span 2 columns each, the bottom two span 3).
+- **Card**: `max-inline-size: 400px`, 28 px top padding, 24 px horizontal padding, a 14 px gap inside the card body, and a 5% cobalt-tinted footer band for the sign-in/sign-up switch and standalone legal copy.
+- **Compact single-row provider grids** (1 to 6 providers): 1 provider renders a full-width labeled button. 2 to 6 providers sit in one horizontal row on desktop (2 and 3 keep short brand labels and drop to icon-only at 329 px or less for 3, while 4 to 6 render icon-only tiles). Narrow cards wrap 6 to 3 × 2 at 339 px or less, 4 to 2 × 2 at 280 px or less, and 5 to 3 + 2 at 300 px or less (top three span 2 columns, bottom two span 3).
 - **Docs site & HeroUI landing**: 1140 px max width, a sticky 60 px header, asymmetric split hero + interactive HeroUI v3 (`@heroui/react`, Tailwind CSS v4) component stage built via `devDependencies` only so `pocketbase-auth` stays dependency-free, horizontal scroll inside wide SVG figures, and zero page-level overflow down to 390 px.
 
 ## Elevation & Depth
@@ -159,7 +159,7 @@ UI copy says what happened and what the user can do next. Keep protocol terms (O
 
 ### Component copy
 
-- **Remembered account button**: `[Provider logo] email [Last used]`, with the email cut off by an ellipsis when it's long and a `Sign in with another account` link below.
+- **Remembered account button**: promoted solid primary button (`[Provider logo] Continue as {email}`) with a corner `Last used` pill and a centered `Use another account` link below (or `Sign in with another account` when collapsed). Email sign-in uses an identifier-first `Continue` step before revealing the password field in place, and a remembered email login opens on step 2 with an editable email input tagged with the corner `Last used` pill.
 - **Availability and guards**: show `Not available` when `max_per_provider` is `0`. Keep a neutral message on the last remaining sign-in unless password unlink is allowed. A `409` conflict opens a merge prompt that survives the same-tab redirect through `pbauth.pendingMerge`.
 - **Markdown docs**: no semicolons and no em dashes.
 
@@ -211,42 +211,42 @@ components:
     typography: "{typography.body-md}"
     rounded: "{rounded.md}"
     padding: "{spacing.lg}"
-    height: 44px
+    height: "38px (44px coarse)"
   button-primary-dark:
     backgroundColor: "{colors.dark.primary}"
     textColor: "{colors.dark.on-primary}"
     typography: "{typography.body-md}"
     rounded: "{rounded.md}"
     padding: "{spacing.lg}"
-    height: 44px
+    height: "38px (44px coarse)"
   button-secondary-light:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
     typography: "{typography.body-md}"
     rounded: "{rounded.md}"
     padding: "{spacing.md}"
-    height: 44px
+    height: "38px (44px coarse)"
   button-secondary-dark:
     backgroundColor: "{colors.dark.card}"
     textColor: "{colors.dark.on-surface}"
     typography: "{typography.body-md}"
     rounded: "{rounded.md}"
     padding: "{spacing.md}"
-    height: 44px
+    height: "38px (44px coarse)"
   button-hover-light:
     backgroundColor: "{colors.hover}"
     textColor: "{colors.on-surface}"
     typography: "{typography.body-md}"
     rounded: "{rounded.md}"
     padding: "{spacing.md}"
-    height: 44px
+    height: "38px (44px coarse)"
   button-hover-dark:
     backgroundColor: "{colors.dark.hover}"
     textColor: "{colors.dark.on-surface}"
     typography: "{typography.body-md}"
     rounded: "{rounded.md}"
     padding: "{spacing.md}"
-    height: 44px
+    height: "38px (44px coarse)"
   badge-subtle-light:
     backgroundColor: "{colors.subtle}"
     textColor: "{colors.muted}"

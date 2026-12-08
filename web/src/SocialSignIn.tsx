@@ -5,8 +5,8 @@ import { PROVIDER_META } from "./providers";
 import type { ProviderId, Theme } from "./types";
 
 /**
- * SocialSignIn draws one button per provider: logo tiles in a balanced grid when there are several (1 to 6 fill
- * their rows with no orphan), or full "Continue with" buttons for one provider or `layout="labels"`.
+ * SocialSignIn draws one button per provider: compact tiles in a single row on desktop (labeled up to 3, icon-only for
+ * 4 to 6, wrapping 6 to 3x2 on narrow cards), or full "Continue with" buttons for one provider or `layout="labels"`.
  *
  * onSelect runs straight from the press, so a popup opened there is not blocked.
  */
@@ -36,12 +36,14 @@ export function SocialSignIn({
   if (!providers.length) return null;
   // A lone provider always gets its full name, since a single icon tile would read as decoration.
   const mode = providers.length === 1 ? "labels" : layout;
+  const showCompactLabel = mode === "icons" && providers.length <= 3;
   const groupLabel = label ?? m.signInWithGroupLabel;
   return (
     <div className={`pbauth pbauth-social pbauth-social--${mode}`} data-pbauth-theme={theme} dir={resolvedDir}>
       <div className="pbauth-social__grid" role="group" aria-label={groupLabel} data-count={providers.length}>
         {providers.map((id) => {
-          const name = formatMessage(m.continueWithProvider, { provider: PROVIDER_META[id].label });
+          const meta = PROVIDER_META[id];
+          const name = formatMessage(m.continueWithProvider, { provider: meta.label });
           const off = !!pending || disabled === true || (Array.isArray(disabled) && disabled.includes(id));
           return (
             <button
@@ -55,7 +57,13 @@ export function SocialSignIn({
               onClick={() => onSelect(id)}
             >
               {pending === id ? <span className="pbauth-spinner" aria-hidden="true" /> : <ProviderLogo provider={id} />}
-              {mode === "labels" ? <span className="pbauth-social__label">{name}</span> : null}
+              {mode === "labels" ? (
+                <span className="pbauth-social__label">{name}</span>
+              ) : showCompactLabel ? (
+                <span className="pbauth-social__label" aria-hidden="true">
+                  {meta.label}
+                </span>
+              ) : null}
             </button>
           );
         })}

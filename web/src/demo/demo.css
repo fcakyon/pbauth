@@ -204,6 +204,35 @@ body {
   block-size: 24px;
 }
 
+.demo__pagemark {
+  display: block;
+  inline-size: 36px;
+  block-size: 36px;
+}
+
+.demo__main--page {
+  max-inline-size: 1400px;
+}
+
+.demo__page-frame {
+  inline-size: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--pbauth-border);
+  border-radius: 16px;
+  box-shadow: var(--pbauth-shadow);
+}
+
+.demo__page-frame[data-frame="mobile"] {
+  inline-size: min(390px, 100%);
+  margin-inline: auto;
+  border-radius: 28px;
+}
+
+.demo:not([data-chrome="off"]) .demo__page-frame {
+  --pbauth-page-min-height: 680px;
+}
+
 .demo__lockup {
   display: inline-flex;
   align-items: center;
@@ -220,6 +249,17 @@ body {
 .demo[data-chrome="off"] .demo__main {
   grid-template-columns: minmax(0, 1fr);
   padding: 24px 16px 48px;
+}
+
+.demo[data-chrome="off"] .demo__main--page {
+  max-inline-size: none;
+  padding: 0;
+}
+
+.demo[data-chrome="off"] .demo__page-frame {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 :is(.demo__segmented, .demo__chips) button:focus-visible,

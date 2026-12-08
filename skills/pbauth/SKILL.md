@@ -42,7 +42,7 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 
 1. Run `npm install pocketbase-auth pocketbase` and import `"pocketbase-auth/pbauth.css"`.
 2. Create the client with `createPBAuthClient(pb)` using the same `collection` and `routePrefix` (`"/api/auth"`) as Go. `flow` defaults to `"redirect"` (same tab) and `getMethods()` coalesces concurrent in-flight calls.
-3. Render `<AuthCard client={client} onAuthenticated={...} />` (`brand` omitted by default, balanced `1..6` provider grids, 6-digit OTP verification/reset by default, optional passwordless OTP, 1-click remembered login, and built-in `en` plus tree-shakeable `pocketbase-auth/locales/*` packs with `PBAuthProvider` and RTL support). It finishes a same-tab redirect only while mounted on the return page, so a header **Sign in** goes to a sign-in page, or the app owns the return for a dialog. Read "Who finishes the redirect on the return page" in the [integration reference](references/integration.md) for both patterns and their acceptance checks.
+3. Render `<AuthCard client={client} onAuthenticated={...} />` (`brand` omitted by default, compact single-row `1..6` provider grids, solid hero remembered login, editable identifier-first email reveal, tinted footer band, 6-digit OTP verification/reset by default, optional passwordless OTP, and built-in `en` plus tree-shakeable `pocketbase-auth/locales/*` packs with `PBAuthProvider` and RTL support). Dedicated routes can wrap it in `<AuthPage>` with an optional `<AuthFeaturePanel>`. It finishes a same-tab redirect only while mounted on the return page, so a header **Sign in** goes to a sign-in page, or the app owns the return for a dialog. Read "Who finishes the redirect on the return page" in the [integration reference](references/integration.md) for both patterns and their acceptance checks.
 4. Render `<LinkedAccounts client={client} />` inside authenticated settings so users can view, add (multiple accounts per provider when allowed), and safely unlink providers.
 5. Never read `localStorage` saved login metadata before verified authentication or trust it for authorization.
 
@@ -60,7 +60,7 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
   2. Clean up `templateDir` in `TestMain` after `m.Run()` and before `os.Exit(code)` (`defer` does not execute after `os.Exit`).
   3. Keep migration-from-scratch and schema-upgrade tests on empty `tests.NewTestApp(t.TempDir())`.
   4. Re-bind Go runtime hooks (`pbauth.Register`, `oauth.Register`, `OnServe`, etc.) and re-apply per-test env/settings overrides on every cloned app (`pbauth.Register` only registers runtime hooks on the `core.App` instance).
-  5. Never share one live `*tests.TestApp` across mutating tests — always clone `templateDir` per test so test DB state stays 100% isolated.
+  5. Never share one live `*tests.TestApp` across mutating tests, always clone `templateDir` per test so test DB state stays 100% isolated.
 - Read [Fast Go tests with `tests.NewTestApp` template cloning](references/integration.md#fast-go-tests-with-testsnewtestapp-template-cloning) for the full copy-pastable Go helper.
 
 ## 7. Verification commands
