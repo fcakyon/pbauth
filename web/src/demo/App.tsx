@@ -136,21 +136,31 @@ const DEMO_LEGAL: Record<"en" | "ar", ReactNode> = {
   ),
 };
 
+const panelSvgProps = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.75,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true as const,
+};
+
 const DEMO_PANEL_ICONS: readonly ReactNode[] = [
-  <svg key="sync" viewBox="0 0 24 24" aria-hidden="true">
+  <svg key="sync" {...panelSvgProps}>
     <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" />
     <path d="M4 4v4h4" />
     <path d="M4 13a8 8 0 0 0 14.3 4.9L20 16" />
     <path d="M20 20v-4h-4" />
   </svg>,
-  <svg key="offline" viewBox="0 0 24 24" aria-hidden="true">
+  <svg key="offline" {...panelSvgProps}>
     <path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5z" />
   </svg>,
-  <svg key="share" viewBox="0 0 24 24" aria-hidden="true">
+  <svg key="share" {...panelSvgProps}>
     <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
     <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
   </svg>,
-  <svg key="export" viewBox="0 0 24 24" aria-hidden="true">
+  <svg key="export" {...panelSvgProps}>
     <path d="M12 4v11" />
     <path d="m7 10 5 5 5-5" />
     <path d="M5 20h14" />
@@ -180,7 +190,7 @@ const DEMO_PANEL_CONTENT = {
     badge: "مجاني للاستخدام الشخصي",
     features: withPanelIcons([
       "المزامنة عبر الهاتف والحاسوب والويب",
-      "اكتب دون اتصال، ويزامن تلقائياً عند العودة",
+      "اكتب دون اتصال، وتتم المزامنة تلقائياً عند العودة",
       "شارك أي صفحة برابط واحد",
       "صدّر إلى Markdown في أي وقت",
     ]),
@@ -395,7 +405,10 @@ export function App(): ReactNode {
         </div>
       </header>
 
-      <main className={`demo__main${view === "page" ? " demo__main--page" : ""}`}>
+      <div
+        className={`demo__main${view === "page" ? " demo__main--page" : ""}`}
+        role={view === "page" ? undefined : "main"}
+      >
         <aside className="demo__controls" aria-label="Playground settings">
           <fieldset>
             <legend>Providers</legend>
@@ -586,7 +599,7 @@ export function App(): ReactNode {
             </section>
           )}
         </PBAuthProvider>
-      </main>
+      </div>
     </div>
   );
 }

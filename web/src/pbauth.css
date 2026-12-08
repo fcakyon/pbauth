@@ -5,6 +5,16 @@
  * then the OS setting. Components without the attribute inherit the nearest themed ancestor, or light.
  */
 
+:root {
+  --pbauth-control: 38px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --pbauth-control: 44px;
+  }
+}
+
 :root,
 [data-pbauth-theme="light"],
 [data-theme="light"] [data-pbauth-theme="auto"],
@@ -102,7 +112,6 @@
 /* Base */
 
 .pbauth {
-  --pbauth-control: 38px;
   box-sizing: border-box;
   color: var(--pbauth-ink);
   font-family: var(
@@ -120,12 +129,6 @@
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-}
-
-@media (pointer: coarse) {
-  .pbauth {
-    --pbauth-control: 44px;
-  }
 }
 
 .pbauth *,
@@ -265,10 +268,7 @@
 
 .pbauth-icon-badge svg,
 .pbauth-password__toggle svg,
-.pbauth-oauth-pair__link svg,
-.pbauth-panel__pill svg,
-.pbauth-panel__list svg,
-.pbauth-panel__trust svg {
+.pbauth-oauth-pair__link svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.75;
@@ -777,6 +777,7 @@
 /* Social sign-in */
 
 .pbauth-social {
+  inline-size: 100%;
   container-type: inline-size;
 }
 
@@ -1077,9 +1078,14 @@
   background: color-mix(in srgb, var(--pbauth-link) 7%, var(--pbauth-card));
   color: var(--pbauth-link);
   font-size: 11px;
-  line-height: 18px;
+  line-height: 16px;
   transform: translateY(-50%);
   pointer-events: none;
+}
+
+.pbauth-input-wrap .pbauth-badge--corner {
+  left: auto;
+  right: 10px;
 }
 
 a.pbauth-button {
@@ -1598,6 +1604,7 @@ a.pbauth-button {
 /* AuthPage and AuthFeaturePanel */
 
 .pbauth-page {
+  inline-size: 100%;
   container: pbauth-page / inline-size;
   min-block-size: var(--pbauth-page-min-height, 100dvh);
   background: var(--pbauth-subtle);
@@ -1695,8 +1702,7 @@ a.pbauth-button {
   padding: 3px;
   border-radius: 999px;
   background: var(--pbauth-link);
-  stroke: var(--pbauth-card);
-  stroke-width: 3;
+  color: var(--pbauth-card);
 }
 
 .pbauth-panel__list {
@@ -1730,7 +1736,7 @@ a.pbauth-button {
   margin: 4px 0 0;
   padding-block-start: 20px;
   border-block-start: 1px solid color-mix(in srgb, var(--pbauth-link) 14%, var(--pbauth-border));
-  color: var(--pbauth-muted);
+  color: color-mix(in srgb, var(--pbauth-ink) 45%, var(--pbauth-muted));
   font-size: 13px;
 }
 

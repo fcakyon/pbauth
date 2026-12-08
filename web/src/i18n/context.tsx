@@ -11,6 +11,23 @@ type PBAuthLocaleContextValue = {
 
 const PBAuthLocaleContext = createContext<PBAuthLocaleContextValue>({});
 
+function mergeLocaleContext(
+  base: PBAuthLocaleContextValue,
+  next: {
+    locale?: PBAuthLocaleInput;
+    dir?: TextDirection;
+    messages?: Partial<PBAuthMessages>;
+    oauth?: Partial<PBOAuthMessages>;
+  },
+): PBAuthLocaleContextValue {
+  return {
+    locale: next.locale ?? base.locale,
+    dir: next.dir ?? (next.locale !== undefined ? undefined : base.dir),
+    messages: base.messages || next.messages ? { ...base.messages, ...next.messages } : undefined,
+    oauth: base.oauth || next.oauth ? { ...base.oauth, ...next.oauth } : undefined,
+  };
+}
+
 export type PBAuthProviderProps = {
   locale?: PBAuthLocaleInput;
   dir?: TextDirection;
@@ -20,14 +37,16 @@ export type PBAuthProviderProps = {
 
 /** PBAuthProvider provides a default locale, text direction, and message overrides to nested pbauth components. */
 export function PBAuthProvider({ locale, dir, messages, children }: PBAuthProviderProps): ReactNode {
+  const outer = useContext(PBAuthLocaleContext);
   const value = useMemo<PBAuthLocaleContextValue>(
-    () => ({
-      locale,
-      dir,
-      messages: messages as Partial<PBAuthMessages> | undefined,
-      oauth: messages as Partial<PBOAuthMessages> | undefined,
-    }),
-    [locale, dir, messages],
+    () =>
+      mergeLocaleContext(outer, {
+        locale,
+        dir,
+        messages: messages as Partial<PBAuthMessages> | undefined,
+        oauth: messages as Partial<PBOAuthMessages> | undefined,
+      }),
+    [outer, locale, dir, messages],
   );
   return <PBAuthLocaleContext.Provider value={value}>{children}</PBAuthLocaleContext.Provider>;
 }
@@ -40,20 +59,15 @@ export function usePBAuthLocale(overrides?: {
   oauth?: Partial<PBOAuthMessages>;
 }): ResolvedPBAuthLocale {
   const ctx = useContext(PBAuthLocaleContext);
-  const effectiveLocale = overrides?.locale ?? ctx.locale;
-  const effectiveDir = overrides?.dir ?? (overrides?.locale !== undefined ? undefined : ctx.dir);
-  const ctxMessages = ctx.messages;
-  const ctxOAuth = ctx.oauth;
-  const overMessages = overrides?.messages;
-  const overOAuth = overrides?.oauth;
+  const merged = overrides ? mergeLocaleContext(ctx, overrides) : ctx;
 
-  return useMemo(() => {
-    const mergedMessages = ctxMessages || overMessages ? { ...ctxMessages, ...overMessages } : undefined;
-    const mergedOAuth = ctxOAuth || overOAuth ? { ...ctxOAuth, ...overOAuth } : undefined;
-    return resolveLocale(effectiveLocale, {
-      dir: effectiveDir,
-      messages: mergedMessages,
-      oauth: mergedOAuth,
-    });
-  }, [effectiveLocale, effectiveDir, ctxMessages, overMessages, ctxOAuth, overOAuth]);
+  return useMemo(
+    () =>
+      resolveLocale(merged.locale, {
+        dir: merged.dir,
+        messages: merged.messages,
+        oauth: merged.oauth,
+      }),
+    [merged.locale, merged.dir, merged.messages, merged.oauth],
+  );
 }

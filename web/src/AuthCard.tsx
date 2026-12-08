@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { usePBAuthInheritedTheme } from "./AuthPage";
 import { errorMessage, fieldCode, localizedRedirectError } from "./errors";
 import { formatMessage, renderRichMessage, usePBAuthLocale, type PBAuthLocaleProps } from "./i18n";
 import { ProviderLogo } from "./ProviderLogo";
@@ -94,7 +95,7 @@ function otpErrorTarget(error: unknown, view: AuthPhase, hasSignupPassword: bool
 export function AuthCard({
   client,
   methods,
-  theme = "auto",
+  theme,
   brand,
   title,
   description,
@@ -113,6 +114,8 @@ export function AuthCard({
   messages,
 }: AuthCardProps): ReactNode {
   const id = useId();
+  const inheritedTheme = usePBAuthInheritedTheme();
+  const cardTheme = theme ?? (inheritedTheme ? undefined : "auto");
   const { dir: resolvedDir, messages: m } = usePBAuthLocale({ locale, dir, messages });
   const mRef = useRef(m);
   mRef.current = m;
@@ -122,12 +125,11 @@ export function AuthCard({
   const [phase, setPhase] = useState<AuthPhase>(verifyToken ? "verify" : resetToken ? "reset" : initialPhase);
   const [remembered, setRemembered] = useState(() => (rememberedStyle === "off" ? null : client.readRememberedLogin()));
   const [email, setEmail] = useState(
-    initialEmail ??
+    () =>
+      initialEmail ??
       (tokenEmail(verifyToken || resetToken) || (remembered?.provider === "email" ? remembered.email : "")),
   );
-  const [emailStep, setEmailStep] = useState<1 | 2>(() =>
-    remembered?.provider === "email" || !!initialEmail || !!(verifyToken || resetToken) ? 2 : 1,
-  );
+  const [emailStep, setEmailStep] = useState<1 | 2>(() => (email.trim() ? 2 : 1));
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [signupPassword, setSignupPassword] = useState("");
@@ -147,10 +149,27 @@ export function AuthCard({
   const [invalidTarget, setInvalidTarget] = useState<InvalidTarget>(null);
   const [verified, setVerified] = useState<"pending" | "done" | "failed">("pending");
   const confirmed = useRef("");
+  const handledReset = useRef(resetToken);
+  const syncedClientRemembered = useRef({ client, rememberedStyle });
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const focusPassword = useRef(false);
+
+  useEffect(() => {
+    const prev = syncedClientRemembered.current;
+    if (prev.client === client && prev.rememberedStyle === rememberedStyle) return;
+    const sameActiveClient = prev.client === client && (prev.rememberedStyle === "off") === (rememberedStyle === "off");
+    syncedClientRemembered.current = { client, rememberedStyle };
+    setOthers(false);
+    if (sameActiveClient) return;
+    const next = rememberedStyle === "off" ? null : client.readRememberedLogin();
+    setRemembered((cur) => (cur?.email === next?.email && cur?.provider === next?.provider ? cur : next));
+    if (next?.provider === "email") {
+      setEmail((current) => (current.trim() ? current : next.email));
+      setEmailStep(2);
+    }
+  }, [client, rememberedStyle]);
 
   useEffect(() => {
     if (methods) return;
@@ -169,12 +188,25 @@ export function AuthCard({
   useEffect(() => {
     if (!verifyToken || confirmed.current === verifyToken) return;
     confirmed.current = verifyToken;
+    const address = tokenEmail(verifyToken);
+    if (address) setEmail(address);
+    setPhase("verify");
     setVerified("pending");
     client.confirmEmailVerification(verifyToken).then(
       () => setVerified("done"),
       () => setVerified("failed"),
     );
   }, [client, verifyToken]);
+
+  useEffect(() => {
+    if (!resetToken || handledReset.current === resetToken) return;
+    handledReset.current = resetToken;
+    const address = tokenEmail(resetToken);
+    if (address) setEmail(address);
+    setPhase("reset");
+    setPassword("");
+    setMessage(null);
+  }, [resetToken]);
 
   // StrictMode replays effects after the URL lost its ticket, so the first call's promise is kept and read again.
   useEffect(() => {
@@ -239,7 +271,7 @@ export function AuthCard({
     focusHeading.current = true;
     setPhase(next);
     if (next === "sign-in") {
-      setEmailStep(nextEmailStep ?? (email.trim() || remembered?.provider === "email" ? 2 : 1));
+      setEmailStep(nextEmailStep ?? (email.trim() ? 2 : 1));
     }
     setPassword("");
     setOtpCode("");
@@ -273,6 +305,7 @@ export function AuthCard({
   };
 
   const saved =
+    rememberedStyle !== "off" &&
     remembered &&
     view === "sign-in" &&
     (remembered.provider === "email" ? emailOn : social.includes(remembered.provider))
@@ -564,7 +597,14 @@ export function AuthCard({
     setRemembered(null);
     if (nextProvider && PROVIDER_META[nextProvider].selectAccount) {
       signInWith(nextProvider);
+      return;
     }
+    heading.current?.focus();
+  };
+
+  const toggleOthers = (next: boolean) => {
+    setOthers(next);
+    heading.current?.focus();
   };
 
   const lastUsedHeroId = `${id}-hero-last-used`;
@@ -606,7 +646,7 @@ export function AuthCard({
             type="button"
             className="pbauth-link"
             disabled={busy || !!provider}
-            onClick={collapsed ? () => setOthers(true) : switchAccount}
+            onClick={collapsed ? () => toggleOthers(true) : switchAccount}
           >
             {collapsed ? m.signInWithAnotherAccount : m.useAnotherAccount}
           </button>
@@ -892,7 +932,7 @@ export function AuthCard({
       ) : hasHero ? (
         <>
           {rememberedBlock}
-          {socialBlock || emailOn ? orDivider : null}
+          {orDivider}
           {socialBlock}
           {renderEmailForm()}
         </>
@@ -903,7 +943,12 @@ export function AuthCard({
           {renderEmailForm()}
           {collapsed ? (
             <p className="pbauth-remembered-switch">
-              <button type="button" className="pbauth-link" onClick={() => setOthers(false)}>
+              <button
+                type="button"
+                className="pbauth-link"
+                disabled={busy || !!provider}
+                onClick={() => toggleOthers(false)}
+              >
                 {m.useSavedAccount}
               </button>
             </p>
@@ -921,7 +966,7 @@ export function AuthCard({
   return (
     <section
       className={`pbauth pbauth-card${hasFooter ? " pbauth-card--banded" : ""}`}
-      data-pbauth-theme={theme}
+      data-pbauth-theme={cardTheme}
       data-phase={view}
       dir={resolvedDir}
       aria-labelledby={`${id}-title`}

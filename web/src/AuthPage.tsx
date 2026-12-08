@@ -1,15 +1,34 @@
-import type { ReactNode } from "react";
-import { usePBAuthLocale, type TextDirection } from "./i18n";
+import { createContext, useContext, type ReactNode } from "react";
+import { PBAuthProvider, usePBAuthLocale, type PBAuthLocaleInput, type TextDirection } from "./i18n";
 import type { Theme } from "./types";
 
-const CHECK_ICON = (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="m5 12.5 4.5 4.5L19 7.5" />
+const PBAuthThemeContext = createContext<Theme | undefined>(undefined);
+
+/** usePBAuthInheritedTheme returns the theme provided by a surrounding AuthPage, if any. */
+export const usePBAuthInheritedTheme = (): Theme | undefined => useContext(PBAuthThemeContext);
+
+const PANEL_SVG_PROPS = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.75,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true as const,
+};
+
+const CHECK_PATH = <path d="m5 12.5 4.5 4.5L19 7.5" />;
+
+const PILL_CHECK_ICON = (
+  <svg {...PANEL_SVG_PROPS} strokeWidth={3}>
+    {CHECK_PATH}
   </svg>
 );
 
+const CHECK_ICON = <svg {...PANEL_SVG_PROPS}>{CHECK_PATH}</svg>;
+
 const LOCK_ICON = (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
+  <svg {...PANEL_SVG_PROPS}>
     <rect x="5" y="11" width="14" height="9" rx="2" />
     <path d="M8 11V8a4 4 0 0 1 8 0v3" />
   </svg>
@@ -20,6 +39,7 @@ export type AuthPageProps = {
   aside?: ReactNode;
   legal?: ReactNode;
   theme?: Theme;
+  locale?: PBAuthLocaleInput;
   dir?: TextDirection;
   className?: string;
 };
@@ -28,21 +48,25 @@ export type AuthPageProps = {
  * AuthPage centers an auth card on a quiet backdrop with page-level legal copy below it and an optional split-screen
  * feature panel that hides automatically on narrow screens.
  */
-export function AuthPage({ children, aside, legal, theme = "auto", dir, className }: AuthPageProps): ReactNode {
-  const { dir: resolvedDir } = usePBAuthLocale({ dir });
+export function AuthPage({ children, aside, legal, theme = "auto", locale, dir, className }: AuthPageProps): ReactNode {
+  const { dir: resolvedDir } = usePBAuthLocale({ locale, dir });
   return (
     <div
       className={`pbauth pbauth-page${aside ? " pbauth-page--split" : ""}${className ? ` ${className}` : ""}`}
       data-pbauth-theme={theme}
       dir={resolvedDir}
     >
-      <div className="pbauth-page__layout">
-        <main className="pbauth-page__main">
-          <div className="pbauth-page__center">{children}</div>
-          {legal ? <div className="pbauth-page__legal">{legal}</div> : null}
-        </main>
-        {aside ? <aside className="pbauth-page__panel">{aside}</aside> : null}
-      </div>
+      <PBAuthProvider locale={locale} dir={dir}>
+        <PBAuthThemeContext.Provider value={theme}>
+          <div className="pbauth-page__layout">
+            <main className="pbauth-page__main">
+              <div className="pbauth-page__center">{children}</div>
+              {legal ? <div className="pbauth-page__legal">{legal}</div> : null}
+            </main>
+            {aside ? <aside className="pbauth-page__panel">{aside}</aside> : null}
+          </div>
+        </PBAuthThemeContext.Provider>
+      </PBAuthProvider>
     </div>
   );
 }
@@ -87,7 +111,7 @@ export function AuthFeaturePanel({
       </h2>
       {badge ? (
         <p className="pbauth-panel__pill">
-          {badgeIcon === false ? null : (badgeIcon ?? CHECK_ICON)}
+          {badgeIcon === false ? null : (badgeIcon ?? PILL_CHECK_ICON)}
           <span>{badge}</span>
         </p>
       ) : null}

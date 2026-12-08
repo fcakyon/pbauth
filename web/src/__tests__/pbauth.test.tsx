@@ -150,7 +150,8 @@ describe("SocialSignIn", () => {
     const { container } = render(<SocialSignIn providers={["google"]} onSelect={onSelect} />);
     expect(container.querySelector(".pbauth-social--labels")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
-    expect(screen.getByText("Continue with Google")).toBeTruthy();
+    const label = screen.getByText("Continue with Google");
+    expect(label.getAttribute("aria-hidden")).toBeNull();
     expect(onSelect).toHaveBeenCalledWith("google");
   });
 
@@ -160,16 +161,25 @@ describe("SocialSignIn", () => {
     );
     expect(container.querySelector(`.pbauth-social__grid[data-count='${n}']`)).not.toBeNull();
     expect(container.querySelector(n === 1 ? ".pbauth-social--labels" : ".pbauth-social--icons")).not.toBeNull();
+    const labels = [...container.querySelectorAll(".pbauth-social__label")];
     const expectedLabels = n === 1 ? 1 : n <= 3 ? n : 0;
-    expect(container.querySelectorAll(".pbauth-social__label")).toHaveLength(expectedLabels);
-    if (n === 3) {
-      expect([...container.querySelectorAll(".pbauth-social__label")].map((el) => el.textContent)).toEqual([
-        "Google",
-        "Microsoft",
-        "GitHub",
-      ]);
+    expect(labels).toHaveLength(expectedLabels);
+    if (n === 2 || n === 3) {
+      expect(labels.every((el) => el.getAttribute("aria-hidden") === "true")).toBe(true);
+      expect(labels.map((el) => el.textContent)).toEqual(
+        n === 2 ? ["Google", "Microsoft"] : ["Google", "Microsoft", "GitHub"],
+      );
       expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
     }
+  });
+
+  it("renders full labels for multiple providers when layout is labels", () => {
+    const { container } = render(<SocialSignIn providers={["google", "github"]} layout="labels" onSelect={() => {}} />);
+    expect(container.querySelector(".pbauth-social--labels")).not.toBeNull();
+    expect([...container.querySelectorAll(".pbauth-social__label")].map((el) => el.textContent)).toEqual([
+      "Continue with Google",
+      "Continue with GitHub",
+    ]);
   });
 
   it("shows six logo tiles side by side with accessible names", () => {
@@ -207,12 +217,19 @@ describe("AuthCard", () => {
     expect(client.getMethods).toHaveBeenCalledOnce();
     expect(screen.getAllByRole("button", { name: /^Continue with/ })).toHaveLength(6);
     expect(screen.queryByLabelText("Password")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Forgot password?" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in with a one-time code" })).toBeNull();
+
+    // Blank email stays on step 1.
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.queryByLabelText("Password")).toBeNull();
 
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     const pwInput = screen.getByLabelText("Password") as HTMLInputElement;
     expect(pwInput).toBe(document.activeElement);
+    expect(screen.getByRole("button", { name: "Forgot password?" })).toBeTruthy();
     expect(emailInput.readOnly).toBe(false);
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
     type("Password", "correct horse");
@@ -221,6 +238,19 @@ describe("AuthCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
     expect(client.signInWithEmail).toHaveBeenCalledWith("ada@example.com", "correct horse");
+  });
+
+  it("opens straight on step 2 when initialEmail is provided", () => {
+    render(
+      <AuthCard
+        client={fakeClient()}
+        methods={METHODS}
+        initialEmail="prefill@example.com"
+        onAuthenticated={() => {}}
+      />,
+    );
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("prefill@example.com");
+    expect(screen.getByLabelText("Password")).toBeTruthy();
   });
 
   it("explains a wrong password", async () => {
@@ -374,6 +404,7 @@ describe("AuthCard", () => {
     );
     const saved = screen.getByRole("button", { name: "Continue with Google as ada.lovelace@gmail.com" });
     expect(saved.classList.contains("pbauth-remembered--hero")).toBe(true);
+    expect(saved.textContent).toContain("Continue as ada.lovelace@gmail.com");
     const badge = within(saved).getByText("Last used");
     expect(saved.getAttribute("aria-describedby")).toBe(badge.id);
     expect(within(saved).getByText("ada.lovelace@gmail.com").title).toBe("ada.lovelace@gmail.com");
@@ -404,18 +435,19 @@ describe("AuthCard", () => {
 
     cleanup();
 
-    // GitHub (selectAccount: false) clears the hero and promotes email Continue back to primary.
+    // GitHub (selectAccount: false) clears the hero, moves focus to the heading, and promotes email Continue back to primary.
     const githubClient = remembering({ email: "ada@github.com", provider: "github" });
     render(<AuthCard client={githubClient} methods={METHODS} onAuthenticated={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
     expect(githubClient.saveRememberedLogin).toHaveBeenCalledWith(null);
     expect(githubClient.signInWithProvider).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Sign in" }));
     expect(screen.queryByRole("button", { name: /as ada@github\.com/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Continue" }).classList.contains("pbauth-button--primary")).toBe(true);
   });
 
   it("collapses to the remembered sign-in and switches to the other options and back", () => {
-    render(
+    const { container } = render(
       <AuthCard
         client={remembering({ email: "ada@gmail.com", provider: "google" })}
         methods={METHODS}
@@ -423,24 +455,38 @@ describe("AuthCard", () => {
         onAuthenticated={() => {}}
       />,
     );
-    expect(screen.getByRole("button", { name: "Continue with Google as ada@gmail.com" })).toBeTruthy();
+    const hero = screen.getByRole("button", { name: "Continue with Google as ada@gmail.com" });
+    expect(hero.classList.contains("pbauth-remembered--hero")).toBe(true);
+    expect(hero.textContent).toContain("Continue as ada@gmail.com");
+    expect(hero.getAttribute("aria-describedby")).toBe(within(hero).getByText("Last used").id);
+    expect(container.querySelector(".pbauth-card--banded")).toBeNull();
     expect(screen.queryByRole("group", { name: "Sign in with" })).toBeNull();
     expect(screen.queryByLabelText("Email")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Sign in with another account" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Sign in" }));
+    expect(container.querySelector(".pbauth-card--banded")).not.toBeNull();
     expect(screen.queryByRole("button", { name: /as ada@gmail\.com/ })).toBeNull();
     expect(screen.getAllByRole("button", { name: /^Continue with/ })).toHaveLength(6);
     fireEvent.click(screen.getByRole("button", { name: "Use saved account" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Sign in" }));
     expect(screen.getByRole("button", { name: "Continue with Google as ada@gmail.com" })).toBeTruthy();
   });
 
-  it("hides a remembered provider the server turned off and honours rememberedStyle off", () => {
+  it("hides a remembered provider the server turned off, syncs rememberedStyle off, and omits unbanded footer", () => {
     const client = remembering({ email: "ada@gmail.com", provider: "google" });
-    render(
-      <AuthCard client={client} methods={{ ...METHODS, providers: { github: true } }} onAuthenticated={() => {}} />,
+    const { container, rerender } = render(
+      <AuthCard
+        client={client}
+        methods={{ ...METHODS, providers: { github: true }, signup: false }}
+        onAuthenticated={() => {}}
+      />,
     );
     expect(screen.queryByRole("button", { name: /as ada@gmail\.com/ })).toBeNull();
-    cleanup();
-    render(<AuthCard client={client} methods={METHODS} rememberedStyle="off" onAuthenticated={() => {}} />);
+    expect(container.querySelector(".pbauth-card--banded")).toBeNull();
+    expect(container.querySelector(".pbauth-card__footer")).toBeNull();
+    rerender(<AuthCard client={client} methods={METHODS} rememberedStyle="inline" onAuthenticated={() => {}} />);
+    expect(screen.getByRole("button", { name: /as ada@gmail\.com/ })).toBeTruthy();
+    rerender(<AuthCard client={client} methods={METHODS} rememberedStyle="off" onAuthenticated={() => {}} />);
     expect(screen.queryByRole("button", { name: /as ada@gmail\.com/ })).toBeNull();
   });
 
@@ -468,6 +514,7 @@ describe("AuthCard", () => {
 
     type("Email", "other@example.com");
     expect(screen.queryByText("Last used")).toBeNull();
+    expect(emailInput.getAttribute("aria-describedby")).toBeNull();
   });
 
   it("shows the message of a redirect that came back with an error", async () => {
@@ -749,6 +796,7 @@ describe("AuthCard", () => {
       <AuthCard client={client} methods={{ ...METHODS, otp_login: true }} onAuthenticated={() => {}} />,
     );
 
+    expect(screen.queryByRole("button", { name: "Sign in with a one-time code" })).toBeNull();
     type("Email", "otp@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign in with a one-time code" }));
@@ -846,7 +894,10 @@ describe("AuthPage", () => {
     );
 
     const page = container.querySelector(".pbauth-page")!;
+    expect(page.getAttribute("data-pbauth-theme")).toBe("light");
     expect(page.classList.contains("pbauth-page--split")).toBe(true);
+    expect(container.querySelector(".pbauth-card")?.getAttribute("data-pbauth-theme")).toBeNull();
+    expect(container.querySelector(".pbauth-panel__accent")?.textContent).toBe("always in sync.");
     expect(screen.getByRole("complementary").textContent).toContain("always in sync.");
     expect(screen.getByText("Free for personal use")).toBeTruthy();
     expect(screen.getByText("Sync everywhere")).toBeTruthy();
@@ -854,12 +905,33 @@ describe("AuthPage", () => {
     expect(screen.getByText("Terms and Privacy")).toBeTruthy();
 
     rerender(
-      <AuthPage theme="dark">
-        <AuthCard client={fakeClient()} methods={METHODS} onAuthenticated={() => {}} />
+      <AuthPage theme="dark" locale={ar} className="custom-split">
+        <AuthFeaturePanel
+          title="Every note,"
+          badge="Beta"
+          badgeIcon={false}
+          features={[{ icon: <span data-testid="custom-feat-icon" />, text: "Fast" }]}
+          trust="Private"
+          trustIcon={<span data-testid="custom-trust-icon" />}
+        >
+          <p>Custom footer child</p>
+        </AuthFeaturePanel>
+        <AuthCard client={fakeClient()} methods={METHODS} theme="light" onAuthenticated={() => {}} />
       </AuthPage>,
     );
-    expect(container.querySelector(".pbauth-page")!.classList.contains("pbauth-page--split")).toBe(false);
+    const darkPage = container.querySelector(".pbauth-page")!;
+    expect(darkPage.getAttribute("data-pbauth-theme")).toBe("dark");
+    expect(darkPage.getAttribute("dir")).toBe("rtl");
+    expect(darkPage.classList.contains("custom-split")).toBe(true);
+    expect(darkPage.classList.contains("pbauth-page--split")).toBe(false);
     expect(screen.queryByRole("complementary")).toBeNull();
+    expect(container.querySelector(".pbauth-card")?.getAttribute("data-pbauth-theme")).toBe("light");
+    expect(container.querySelector(".pbauth-card")?.getAttribute("dir")).toBe("rtl");
+    expect(screen.getByRole("heading", { name: ar.messages.signInTitle })).toBeTruthy();
+    expect(container.querySelector(".pbauth-panel__pill svg")).toBeNull();
+    expect(screen.getByTestId("custom-feat-icon")).toBeTruthy();
+    expect(screen.getByTestId("custom-trust-icon")).toBeTruthy();
+    expect(screen.getByText("Custom footer child")).toBeTruthy();
   });
 });
 

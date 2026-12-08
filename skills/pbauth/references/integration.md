@@ -35,7 +35,7 @@
 
 Acceptance, against a local server with the real start and callback routes. Steps 1 to 4 need no provider account, only a configured provider (placeholder credentials are enough to render its tile and start the flow):
 
-1. **Signed out, 1280 px and 390 px wide:** the public page shows its content and **Sign in** without horizontal scroll. Tab reaches **Sign in** and Enter opens the sign-in UI. A dialog moves focus inside itself, and on a sign-in page the first Tab stop inside the card is the **Last used** button or the first provider.
+1. **Signed out, 1280 px and 390 px wide:** the public page shows its content and **Sign in** without horizontal scroll. Tab reaches **Sign in** and Enter opens the sign-in UI. A dialog moves focus inside itself, and on a sign-in page the first Tab stop inside the card is the remembered hero button, an editable **Email** input, or the first provider tile.
 2. **Provider choices:** every enabled provider shows. Selecting a tile opens the chooser where the provider supports it. With a remembered Google account, **Last used** shows that email and Google receives `login_hint`. For a remembered GitHub account, check `login` on the provider redirect. With `rememberedStyle="collapsed"`, **Sign in with another account** reveals the tiles.
 3. **Cancel:** click the Google tile, block the navigation at the provider host and read `state` from that URL, then open `/api/oauth2-redirect?state=<state>&error=access_denied` in the same tab. The sign-in UI shows "Google sign-in was cancelled. Nothing changed." with every option usable. Only `auth_error` and `auth_provider` leave the address bar, and `next` stays.
 4. **Expired:** open `/api/oauth2-redirect?state=pbauth_gone`. The user sees "Provider sign-in took too long and expired. Try again." next to the options, not a silent `/`.
@@ -44,7 +44,7 @@ Acceptance, against a local server with the real start and callback routes. Step
 ## Remembered 1-click last login
 
 - Stored client-side in `localStorage` under `pbauth.lastLogin` (configurable via `rememberKey`) as non-secret `{ email, provider }`.
-- Persists across sign-out so returning visitors get a single 44px button (`[Logo] email [Last used]`) that sends the supported provider's account hint or prefills the email input for password logins.
+- Persists across sign-out so returning visitors see a solid `--pbauth-control` hero button (`[Logo] Continue as {email}`) with a corner **Last used** pill and centered **Use another account** link, or open directly on step 2 with an editable email input tagged with the corner **Last used** pill when password login was last used.
 - Never used for authorization, auto-linking, or bypassing provider authentication. Passwords, OAuth codes, and session tokens are never stored in `rememberKey`.
 - Selecting another provider from the grid omits `login_hint` and requests `prompt=select_account` where supported (Google, Microsoft, Hugging Face, ChatGPT).
 
@@ -245,6 +245,6 @@ func setupTestServer(t *testing.T, cfg pbauth.Config) (*tests.TestApp, http.Hand
 
 1. **Always checkpoint WAL on both `DB()` and `AuxDB()` and call `ClearBootstrap()` before cloning.** SQLite writes in WAL mode live in `-wal` until checkpointed or cleanly closed. Run `PRAGMA wal_checkpoint(TRUNCATE)` on both `app.DB()` and `app.AuxDB()`, then call `app.ClearBootstrap()`, otherwise uncheckpointed writes vanish when `TempDirClone` copies the template directory.
 2. **Clean up `templateDir` in `TestMain` after `m.Run()` and before `os.Exit(code)`.** `os.Exit` exits immediately without running deferred functions, so remove `templateDir` explicitly right after `m.Run()` returns.
-3. **Keep migration-from-scratch and schema-upgrade tests on empty `tests.NewTestApp(t.TempDir())`.** Pre-migrated templates already contain migrated tables and `_migrations` rows; any test verifying `RegisterMigrations()`, `Up`/`Down`, or first-run schema backfills must start from an empty `t.TempDir()`.
+3. **Keep migration-from-scratch and schema-upgrade tests on empty `tests.NewTestApp(t.TempDir())`.** Pre-migrated templates already contain migrated tables and `_migrations` rows. Any test verifying `RegisterMigrations()`, `Up`/`Down`, or first-run schema backfills must start from an empty `t.TempDir()`.
 4. **Re-bind Go runtime hooks and per-test env/settings overrides on every cloned app.** `pbauth.Register`, `oauth.Register`, `OnServe`, `OnRecordAuthWithOAuth2Request`, and `t.Setenv(...)`-driven settings only live in Go memory on each `core.App` instance. Calling `Register` on the template builder does not register hooks on cloned `*tests.TestApp` instances.
 5. **Never share one live `*tests.TestApp` across mutating tests.** Always clone `templateDir` into a fresh per-test app with `tests.NewTestApp(getTemplateDir(t))` + `t.Cleanup(app.Cleanup)` so parallel or sequential mutating tests stay 100% isolated.

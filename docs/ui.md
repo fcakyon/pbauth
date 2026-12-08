@@ -95,7 +95,7 @@ Key behavior built into the OTP screens:
 
 ### Last-used account
 
-After sign-in, the client saves the email and provider (never tokens) under `rememberKey` and preserves them after sign-out so returning visitors see a solid **Continue as {email}** button with a corner **Last used** pill and a centered **Use another account** link below it (`38 px` on desktop pointers and `44 px` on touch screens). When email was last used, sign-in opens with the editable email field tagged with the corner **Last used** pill and the password field visible. For new visits, email sign-in starts with **Email** + **Continue** and expands the password field in place. Setting `rememberedStyle="collapsed"` hides other options behind **Sign in with another account**:
+After sign-in, the client saves the email and provider (never tokens) under `rememberKey` and preserves them after sign-out so returning visitors see a solid **Continue as {email}** button with a corner **Last used** pill and a centered **Use another account** link below it (`38 px` on desktop pointers and `44 px` on touch screens). When email was last used, sign-in opens with the editable email field tagged with the corner **Last used** pill and the password field visible. For new visits or social-only history, email sign-in starts with **Email** + **Continue** and expands the password field in place. Setting `rememberedStyle="collapsed"` hides other options behind **Sign in with another account**:
 
 ![Sign in card showing only the last-used Google account and a Sign in with another account link](assets/screenshots/card-collapsed.webp)
 
@@ -103,18 +103,18 @@ After sign-in, the client saves the email and provider (never tokens) under `rem
 
 Container queries keep 1 to 6 provider tiles on a single compact row on desktop without orphan singletons on mobile:
 
-| Providers | Grid rule                                                      | Mobile (`360 px`)                                               |
-| --------- | -------------------------------------------------------------- | --------------------------------------------------------------- |
-| 1         | Full-width **Continue with Google** button                     | ![1 provider at phone width](assets/screenshots/social-1.webp)  |
-| 2         | Single 2-column row with short brand labels                    | ![2 providers at phone width](assets/screenshots/social-2.webp) |
-| 3         | Single 3-column row with short labels (icons only at `329 px`) | ![3 providers at phone width](assets/screenshots/social-3.webp) |
-| 4         | Single 4-icon row, snapping to `2 × 2` at `280 px` or less     | ![4 providers at phone width](assets/screenshots/social-4.webp) |
-| 5         | Single 5-icon row, snapping to `3 + 2` at `300 px` or less     | ![5 providers at phone width](assets/screenshots/social-5.webp) |
-| 6         | Single 6-icon row on desktop, wrapping to `3 × 2` at `339 px`  | ![6 providers at phone width](assets/screenshots/social-6.webp) |
+| Providers | Grid rule                                                              | Mobile (`360 px`)                                               |
+| --------- | ---------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1         | Full-width **Continue with Google** button                             | ![1 provider at phone width](assets/screenshots/social-1.webp)  |
+| 2         | Single 2-column row with short brand labels                            | ![2 providers at phone width](assets/screenshots/social-2.webp) |
+| 3         | Single 3-column row with short labels (icons only at `329 px` or less) | ![3 providers at phone width](assets/screenshots/social-3.webp) |
+| 4         | Single 4-icon row, snapping to `2 × 2` at `280 px` or less             | ![4 providers at phone width](assets/screenshots/social-4.webp) |
+| 5         | Single 5-icon row, snapping to `3 + 2` at `300 px` or less             | ![5 providers at phone width](assets/screenshots/social-5.webp) |
+| 6         | Single 6-icon row on desktop, wrapping to `3 × 2` at `339 px` or less  | ![6 providers at phone width](assets/screenshots/social-6.webp) |
 
 ## AuthPage and AuthFeaturePanel
 
-Wrap `<AuthCard />` in `<AuthPage />` when rendering a dedicated sign-in route with legal copy below the card and an optional `<AuthFeaturePanel />` on the right that hides automatically below `900 px`:
+Wrap `<AuthCard />` in `<AuthPage />` when rendering a dedicated sign-in route with legal copy below the card and an optional `<AuthFeaturePanel />` on the trailing side (flips automatically in RTL and hides below `900 px`):
 
 ```tsx
 import { AuthCard, AuthFeaturePanel, AuthPage } from "pocketbase-auth";
@@ -145,6 +145,8 @@ export function SignInPage() {
     );
 }
 ```
+
+`<AuthPage />` accepts optional `aside`, `legal`, `theme` (inherited by nested `<AuthCard />` when its own `theme` prop is omitted), `locale`, `dir`, and `className`, plus `--pbauth-page-min-height` (`100dvh` default) for embedded frames. `<AuthFeaturePanel />` accepts custom React nodes for `title`, `accentTitle`, `badge`, `badgeIcon` (`false` hides the icon), `features` (`{ icon?, text }[]`), `trust`, `trustIcon`, and `children`.
 
 ## Where the sign-in returns
 

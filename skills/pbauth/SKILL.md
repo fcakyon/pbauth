@@ -60,7 +60,7 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
   2. Clean up `templateDir` in `TestMain` after `m.Run()` and before `os.Exit(code)` (`defer` does not execute after `os.Exit`).
   3. Keep migration-from-scratch and schema-upgrade tests on empty `tests.NewTestApp(t.TempDir())`.
   4. Re-bind Go runtime hooks (`pbauth.Register`, `oauth.Register`, `OnServe`, etc.) and re-apply per-test env/settings overrides on every cloned app (`pbauth.Register` only registers runtime hooks on the `core.App` instance).
-  5. Never share one live `*tests.TestApp` across mutating tests — always clone `templateDir` per test so test DB state stays 100% isolated.
+  5. Never share one live `*tests.TestApp` across mutating tests, always clone `templateDir` per test so test DB state stays 100% isolated.
 - Read [Fast Go tests with `tests.NewTestApp` template cloning](references/integration.md#fast-go-tests-with-testsnewtestapp-template-cloning) for the full copy-pastable Go helper.
 
 ## 7. Verification commands

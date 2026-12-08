@@ -50,7 +50,7 @@ colors:
     success-surface: "#064e3b"
 ```
 
-- **CSS custom properties** (`web/src/pbauth.css`): `--pbauth-surface`, `--pbauth-card`, `--pbauth-field`, `--pbauth-subtle`, `--pbauth-hover`, `--pbauth-ink`, `--pbauth-muted` (`#6b7280` light, `#a1a1aa` dark), `--pbauth-border` (`#e5e7eb`, `#24282b`), `--pbauth-border-strong` (`#d1d5db`, `#3a3f44`), `--pbauth-primary`, `--pbauth-primary-hover`, `--pbauth-primary-ink`, `--pbauth-link`, `--pbauth-focus`, `--pbauth-error`, `--pbauth-error-bg`, `--pbauth-success`, `--pbauth-success-bg`, `--pbauth-badge`, `--pbauth-tint` (`10%` light, `14%` dark) and `--pbauth-control` (`38px` fine pointers, `44px` coarse pointers).
+- **CSS custom properties** (`web/src/pbauth.css`): `--pbauth-surface`, `--pbauth-card`, `--pbauth-field`, `--pbauth-subtle`, `--pbauth-hover`, `--pbauth-ink`, `--pbauth-muted` (`#6b7280` light, `#a1a1aa` dark), `--pbauth-border` (`#e5e7eb`, `#24282b`), `--pbauth-border-strong` (`#d1d5db`, `#3a3f44`), `--pbauth-primary`, `--pbauth-primary-hover`, `--pbauth-primary-ink`, `--pbauth-link`, `--pbauth-focus`, `--pbauth-error`, `--pbauth-error-bg`, `--pbauth-success`, `--pbauth-success-bg`, `--pbauth-badge`, `--pbauth-tint` (`10%` light, `14%` dark), `--pbauth-control` (`38px` fine pointers, `44px` coarse pointers) and `--pbauth-page-min-height` (`100dvh` default).
 - **Theme precedence** (`data-pbauth-theme`): with `data-pbauth-theme="auto"` inside a `.light` or `[data-theme="light"]` ancestor, the light selectors win over `@media (prefers-color-scheme: dark)`. An embedded light app keeps a light card on a dark OS.
 - **SVG theming**: docs images (`auth-flow.svg`, `ui-preview.svg`, `ram-comparison.svg`, `feature-matrix.svg`, `providers.svg`, `linking-flow.svg`) carry a `@media (prefers-color-scheme: dark)` style block. `site/build-site.mjs` also scopes it to `:root[data-theme="dark"]` and `:root:not([data-theme="light"])`, so the theme switch in the site header recolors every image at once.
 - **Open Graph (OG) cards**: the 1200 × 630 PNGs use a fixed dark palette (`#0b0e12` and `#13161b` backgrounds, `#f4f4f5` text, white or `#13161b` component cards) so they read in light and dark social feeds.
@@ -70,7 +70,7 @@ typography:
   headline-md:
     fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
     fontSize: 20px
-    fontWeight: 600
+    fontWeight: 650
     lineHeight: 1.25
     letterSpacing: -0.02em
   body-lg:
