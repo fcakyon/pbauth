@@ -56,7 +56,7 @@ Install the frontend package next to the PocketBase JavaScript SDK and import it
 npm install pocketbase-auth pocketbase
 ```
 
-Render `AuthCard` on your sign-in route and `LinkedAccounts` inside account settings. Read [set up React components](docs/ui.md) for OTP screens, return-page patterns, dark mode tokens, and RTL localization.
+Render `AuthCard` (or the split-screen `AuthPage`) on your sign-in route and `LinkedAccounts` inside account settings. Read [set up React components](docs/ui.md) for OTP screens, return-page patterns, dark mode tokens, and RTL localization.
 
 ## OAuth 2.1 server and MCP
 

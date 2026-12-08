@@ -603,8 +603,15 @@ blockquote {
 .prose img[src*="/screenshots/"] {
   display: block;
   inline-size: 100%;
-  max-inline-size: 340px;
   border-radius: 12px;
+}
+
+.prose img[src*="/screenshots/"]:not([src*="/screenshots/page-"]) {
+  max-inline-size: 340px;
+}
+
+.prose img[src*="/screenshots/page-"] {
+  border: 1px solid var(--border);
 }
 
 /* Footer */

@@ -33,7 +33,7 @@ const DOCS = [
     title: "React UI components",
     nav: "React UI",
     description:
-      "Drop-in AuthCard, 6-digit OTP slots, LinkedAccounts, and 6 built-in locales with Arabic RTL for PocketBase.",
+      "Drop-in AuthCard, AuthPage, 6-digit OTP slots, LinkedAccounts, and 6 built-in locales with Arabic RTL for PocketBase.",
   },
   {
     slug: "oauth",
@@ -647,7 +647,7 @@ ${DOCS.map((d) => `- [${d.title}](${ORIGIN}/docs/${d.slug}.md): ${d.description}
 
 ## Optional
 
-- [Live React playground](${ORIGIN}/demo/): AuthCard, LinkedAccounts, OAuthConsentCard, and MCPSetupCard in your browser.
+- [Live React playground](${ORIGIN}/demo/): AuthCard, AuthPage, LinkedAccounts, OAuthConsentCard, and MCPSetupCard in your browser.
 - [Static landing page](${ORIGIN}/): HeroUI interactive overview and quickstart.
 - [Agent skill](${REPO}/blob/main/skills/pbauth/SKILL.md): integration checklist and zero-credential OAuth check script.
 `;
