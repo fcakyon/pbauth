@@ -372,6 +372,8 @@ func handleOAuthExchange(e *core.RequestEvent, cfg Config, nextHandler http.Hand
 	innerReq.Header.Set("X-PBAuth-Internal", "1")
 	if tk.Mode == "connect" {
 		innerReq.Header.Set(cfg.proofHeaders()[0], "1")
+	} else {
+		innerReq.Header.Del("Authorization")
 	}
 
 	nextHandler.ServeHTTP(e.Response, innerReq)

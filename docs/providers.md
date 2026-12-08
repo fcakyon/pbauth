@@ -86,7 +86,7 @@ Social sign-in runs inside the visitor’s starting tab with Proof Key for Code 
 
 1. **Start**: `GET /api/auth/oauth/{provider}/start` verifies that `return_to` stays on your origin (over 3072 bytes it keeps only the path, or `/` when the path alone is longer), creates a PKCE `S256` challenge with a 600s state, and binds it to an `HttpOnly` cookie scoped to `/api/oauth2-redirect`.
 2. **Callback**: The provider redirects back to `/api/oauth2-redirect`, where pbauth verifies the cookie and redirects to `return_to` with a one-time ticket in the URL fragment (or `?auth_error=` on failure). PocketBase’s activity log skips successful start and callback requests, since their URLs carry the `login_hint` email and the provider’s code.
-3. **Exchange**: The React client posts the fragment ticket to `/api/auth/oauth/exchange` within 60s to receive a PocketBase session.
+3. **Exchange**: The React client posts the fragment ticket to `/api/auth/oauth/exchange` within 60s to receive a PocketBase session for the selected provider account, even if the browser still holds a previous session.
 
 Apple posts its callback as an HTML form, so pbauth converts that POST into a `303` redirect to `/api/oauth2-redirect` before running the cookie check. PocketBase’s legacy popup mode keeps working when a callback state lacks the `pbauth_` prefix (`flow: "popup"`).
 
