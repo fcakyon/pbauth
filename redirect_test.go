@@ -29,7 +29,8 @@ func TestSameTabOAuthGoogleLoginAndConnect(t *testing.T) {
 		Username: "ada",
 	})
 
-	_, h := setupTestServer(t, pbauth.Config{
+	app, h := setupTestServer(t, pbauth.Config{
+		EmailAuth:          pbauth.EmailAuthConfig{Enabled: true},
 		Providers:          idp.Providers(),
 		ExposeMethodsRoute: true,
 	})
@@ -104,13 +105,32 @@ func TestSameTabOAuthGoogleLoginAndConnect(t *testing.T) {
 		t.Fatalf("unexpected callback fragment: %v", frag)
 	}
 
-	// 3. Exchange ticket for session token.
-	exResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", "", map[string]string{"ticket": ticket}, nil, http.StatusOK)
+	// 3. Exchange the ticket while a password session for another account is still present.
+	users, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	emailOwner := core.NewRecord(users)
+	emailOwner.SetEmail("password-account@example.com")
+	emailOwner.SetVerified(true)
+	emailOwner.SetPassword("password account fixture")
+	if err := app.Save(emailOwner); err != nil {
+		t.Fatal(err)
+	}
+	pwAuth, _ := doJSON(t, h, http.MethodPost, "/api/collections/users/auth-with-password", "", map[string]string{
+		"identity": emailOwner.Email(),
+		"password": "password account fixture",
+	}, nil, http.StatusOK)
+	exResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", "Bearer "+pwAuth["token"].(string),
+		map[string]string{"ticket": ticket}, nil, http.StatusOK)
 	token, _ := exResp["token"].(string)
 	recObj, _ := exResp["record"].(map[string]any)
 	userID, _ := recObj["id"].(string)
 	if token == "" || userID == "" {
 		t.Fatalf("expected token and user record on exchange, got %v", exResp)
+	}
+	if recObj["email"] != "ada@gmail.com" || userID == emailOwner.Id {
+		t.Fatal("the login exchange must select the account from Google")
 	}
 
 	// Ticket cannot be replayed.
