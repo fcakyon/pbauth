@@ -190,12 +190,12 @@ Link a third-party product the first time it's mentioned (PocketBase to `pocketb
 
 ### Docs screenshots
 
-Docs pages show the real components, not mockups. `docs/assets/screenshots/*.webp` are element screenshots of the playground at 2× scale, light theme and the mobile frame, opened through its URL parameters (`?preview=sign-in&providers=6&remembered=inline&theme=light&frame=mobile`). The site shows them at most 340 px wide, so they stay sharp. Put several in one table row so GitHub also shrinks them, and give each one alt text that says what the screen shows.
+Docs pages show the real components, not mockups. `docs/assets/screenshots/*.webp` are element screenshots of the playground at 2× scale and light theme, opened through its URL parameters (`?preview=sign-in&providers=6&remembered=inline&theme=light&frame=mobile`). Card and social grid captures use `frame=mobile` and cap at 340 px wide on the site, while full-page split captures (`page-*.webp`) use the desktop viewport and fill the article width. Put several card shots in one table row so GitHub also shrinks them, and give each one alt text that says what the screen shows.
 
 ### Social share previews (OG cards)
 
 - Render 1200 × 630 PNGs under 150 KB with `rsvg-convert`. Lead with real UI and official provider logos, not paragraphs of text.
-- **Home** (`/og-image.png`): the left column has the keyhole mark, the title at 68 px or larger and the subtitle at 32 px or larger. The right side shows a zoomed `<AuthCard />` with the remembered Google row, the 3 × 2 provider grid and the email field.
+- **Home** (`/og-image.png`): the left column has the keyhole mark, the title at 68 px or larger and the subtitle at 32 px or larger. The right side shows a zoomed `<AuthCard />` with the remembered Google button, 6-provider row, and Email form.
 - **Per-page cards** (`/og/{providers,linking,ui,oauth,benchmarks,demo}.png`): provider logos flowing to PocketBase (`providers`), a `<LinkedAccounts />` screen with keyhole mark (`linking`), overlapping light and dark `<AuthCard />` cards with `OTP, RTL and dark mode` (`ui`), OAuth consent for Claude (`oauth`), cobalt-blue memory bars paired with official PocketBase, Better Auth, and Supabase marks (`benchmarks`), and the `<AuthCard />` playground (`demo`).
 - **Phone check**: look at every OG PNG scaled to 360 px wide. Keep text at 26 px or more on the SVG canvas, don't wrap the whole image in a bordered card, and leave out URL and license footers.
 

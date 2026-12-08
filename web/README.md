@@ -33,7 +33,7 @@ export function AccountSettingsPage() {
 }
 ```
 
-Render `AuthCard` on the URL the provider returns to so it finishes the same-tab redirect. See [where the sign-in returns](https://pbauth.akyonlabs.com/docs/ui/#where-the-sign-in-returns) for dialog setups and custom forms.
+Render `AuthCard` on the URL the provider returns to so it finishes the same-tab redirect, or wrap it in `AuthPage` with `AuthFeaturePanel` for a split-screen route. See [where the sign-in returns](https://pbauth.akyonlabs.com/docs/ui/#where-the-sign-in-returns) for dialog setups and custom forms.
 
 ## Package entry points
 
@@ -87,4 +87,4 @@ export const IntegrationsPage = () => (
 
 `OAuthConsentCard` supports `renderSignIn` to swap out the default inline `AuthCard`, `appIcon` or `brand` to pair your app with the client’s logo, and `showScopeCodes` to list raw scope names. `ConnectedApps` supports `hideWhenEmpty` and `onGrantsLoaded`, and `MCPSetupCard` supports `onCopy`, `docsHref`, and `docsLabel`.
 
-See [run an OAuth 2.1 and MCP server](https://pbauth.akyonlabs.com/docs/oauth/) for Go server setup, CIMD host verification badges, and client copy callbacks.
+See [run an OAuth 2.1 and MCP server](https://pbauth.akyonlabs.com/docs/oauth/) for Go server setup, CIMD verified-host checks, and client copy callbacks.

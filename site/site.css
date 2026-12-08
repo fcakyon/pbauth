@@ -607,6 +607,15 @@ blockquote {
   border-radius: 12px;
 }
 
+.prose td img[src*="/screenshots/"] {
+  min-inline-size: 200px;
+}
+
+.prose img[src*="/screenshots/page-"] {
+  max-inline-size: 100%;
+  border: 1px solid var(--border);
+}
+
 /* Footer */
 
 .foot {

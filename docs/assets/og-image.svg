@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title">
-<title id="title">pbauth: Auth for PocketBase, with a zoomed AuthCard showing Continue with Google, six provider tiles and the email form</title>
+<title id="title">pbauth: Auth for PocketBase, showing AuthCard with Continue as ada@gmail.com, six single-row provider tiles, and Email Continue form</title>
 <style>text { font-family: 'Noto Sans', 'Liberation Sans', 'DejaVu Sans', Arial, sans-serif; }</style>
 <defs>
 <radialGradient id="glow" cx="825" cy="315" r="470" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1d4ed8" stop-opacity="0.26"/><stop offset="1" stop-color="#1d4ed8" stop-opacity="0"/></radialGradient>
@@ -18,29 +18,42 @@
 <text x="72" y="368.5" font-size="34" fill="#c4c4cc">Auth for PocketBase</text>
 <rect x="73" y="411.5" width="262" height="58" rx="30" fill="#10233d" stroke="#1e3a5f" stroke-width="2"/>
 <text x="204" y="451.3" font-size="30" font-weight="700" fill="#cfe2ff" text-anchor="middle">37 MiB RAM</text>
+
 <rect x="520" y="39" width="610" height="552" rx="24" fill="#ffffff"/>
-<rect x="549" y="68" width="552" height="70" rx="12" fill="#ffffff" stroke="#d1d5db" stroke-width="2"/>
-<use href="#google" x="570" y="86" width="34" height="34"/>
-<text x="618" y="113.1" font-size="28" fill="#111827">Continue with Google</text>
-<rect x="940" y="81" width="150" height="44" rx="22" fill="#f3f4f6"/>
-<text x="1015" y="112.4" font-size="26" fill="#4b5563" text-anchor="middle">Last used</text>
-<path d="M548 169H795M855 169H1102" stroke="#e5e7eb" stroke-width="2"/>
-<text x="825" y="177.4" font-size="26" fill="#6b7280" text-anchor="middle">or</text>
-<rect x="549" y="200" width="173.3" height="66" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-<use href="#google" x="618.7" y="216" width="34" height="34"/>
-<rect x="738.3" y="200" width="173.3" height="66" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-<use href="#microsoft" x="808" y="216" width="34" height="34"/>
-<rect x="927.7" y="200" width="173.3" height="66" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-<use href="#github-light" x="997.3" y="216" width="34" height="34"/>
-<rect x="549" y="282" width="173.3" height="66" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-<use href="#apple-light" x="618.7" y="298" width="34" height="34"/>
-<rect x="738.3" y="282" width="173.3" height="66" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-<use href="#huggingface" x="808" y="298" width="34" height="34"/>
-<rect x="927.7" y="282" width="173.3" height="66" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-<use href="#chatgpt-light" x="997.3" y="298" width="34" height="34"/>
-<text x="548" y="397" font-size="26" fill="#111827">Email</text>
-<rect x="549" y="412" width="552" height="66" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-<text x="570" y="455.1" font-size="28" fill="#6b7280">you@example.com</text>
-<rect x="548" y="495" width="554" height="68" rx="12" fill="#111827"/>
-<text x="825" y="539.8" font-size="30" font-weight="700" fill="#ffffff" text-anchor="middle">Sign in</text>
+<path d="M520 526 H1130 V567 A24 24 0 0 1 1106 591 H544 A24 24 0 0 1 520 567 Z" fill="#f4f7fe"/>
+<line x1="520" y1="526" x2="1130" y2="526" stroke="#e5e7eb" stroke-width="2"/>
+
+<rect x="549" y="84" width="552" height="68" rx="12" fill="#111827"/>
+<use href="#google" x="614" y="102" width="32" height="32"/>
+<text x="660" y="128" font-size="27" font-weight="600" fill="#ffffff">Continue as ada@gmail.com</text>
+<rect x="935" y="62" width="152" height="42" rx="21" fill="#f0f5fe" stroke="#abbfeb" stroke-width="2"/>
+<text x="1011" y="92" font-size="26" font-weight="500" fill="#2563eb" text-anchor="middle">Last used</text>
+
+<text x="825" y="187" font-size="26" font-weight="500" fill="#2563eb" text-anchor="middle">Use another account</text>
+
+<path d="M549 220H792M858 220H1101" stroke="#e5e7eb" stroke-width="2"/>
+<text x="825" y="228.5" font-size="26" fill="#6b7280" text-anchor="middle">or</text>
+
+<g fill="#ffffff" stroke="#e5e7eb" stroke-width="2">
+<rect x="549" y="248" width="82" height="66" rx="12"/>
+<rect x="643" y="248" width="82" height="66" rx="12"/>
+<rect x="737" y="248" width="82" height="66" rx="12"/>
+<rect x="831" y="248" width="82" height="66" rx="12"/>
+<rect x="925" y="248" width="82" height="66" rx="12"/>
+<rect x="1019" y="248" width="82" height="66" rx="12"/>
+</g>
+<use href="#google" x="574" y="265" width="32" height="32"/>
+<use href="#microsoft" x="668" y="265" width="32" height="32"/>
+<use href="#github-light" x="762" y="265" width="32" height="32"/>
+<use href="#apple-light" x="856" y="265" width="32" height="32"/>
+<use href="#huggingface" x="950" y="265" width="32" height="32"/>
+<use href="#chatgpt-light" x="1044" y="265" width="32" height="32"/>
+
+<text x="549" y="356" font-size="26" font-weight="500" fill="#111827">Email</text>
+<rect x="549" y="370" width="552" height="62" rx="12" fill="#ffffff" stroke="#d1d5db" stroke-width="2"/>
+<text x="570" y="410" font-size="27" fill="#6b7280">you@example.com</text>
+<rect x="549" y="446" width="552" height="62" rx="12" fill="#ffffff" stroke="#d1d5db" stroke-width="2"/>
+<text x="825" y="487" font-size="28" font-weight="600" fill="#111827" text-anchor="middle">Continue</text>
+
+<text x="825" y="568" font-size="26" fill="#6b7280" text-anchor="middle">No account? <tspan fill="#2563eb" font-weight="500">Create account</tspan></text>
 </svg>

@@ -1,239 +1,174 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="620" viewBox="0 0 1140 620" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="496" viewBox="0 0 1140 496" role="img" aria-labelledby="title desc">
 <title id="title">pbauth React components preview</title>
-<desc id="desc">A brandless AuthCard in light and dark themes, each with a 1-click Continue as ada@gmail.com button marked Last used, six provider tiles in a 3 by 2 grid and the email form, beside LinkedAccounts listing two Google accounts and GitHub with Unlink and Connect actions.</desc>
+<desc id="desc">A brandless AuthCard in light and dark themes with a Continue as ada@gmail.com hero button, corner Last used pill, single-row six-provider grid, Email Continue form, and tinted footer, beside LinkedAccounts with Unlink and Connect actions.</desc>
 <style>
 text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }
 .ui-bg { fill: #f8fafc; stroke: #e5e7eb; }
 .ui-lab { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 12px; fill: #6b7280; }
+.ui-t { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.ui-h { font-size: 13.5px; font-weight: 500; }
+.ui-b { font-size: 10.5px; font-weight: 500; }
+.ui-k { font-size: 13px; font-weight: 500; }
+.ui-n { font-size: 14px; font-weight: 500; }
+.ui-sm { font-size: 13px; }
+.ui-xs { font-size: 12px; }
+.ui-ph { font-size: 14px; opacity: 0.85; }
+.ui-caps { font-size: 11.5px; font-weight: 600; letter-spacing: 0.05em; }
+.ui-det { font-size: 12.5px; }
+.ui-btnt { font-size: 12.5px; font-weight: 500; }
+.ui-none { fill: none; }
 
 .ui-lcard { fill: #ffffff; stroke: #e5e7eb; }
-.ui-ltitle { font-size: 20px; font-weight: 600; fill: #111827; letter-spacing: -0.02em; }
-.ui-lmail { font-size: 14px; font-weight: 500; fill: #111827; }
-.ui-lstrong { fill: #ffffff; stroke: #d1d5db; }
-.ui-lbadge { fill: #f3f4f6; }
-.ui-lbadget { font-size: 11.5px; font-weight: 500; fill: #6b7280; }
-.ui-lrule { stroke: #e5e7eb; }
-.ui-lsmall { font-size: 13px; fill: #6b7280; }
+.ui-lhero { fill: #111827; }
+.ui-lbadge { fill: #f0f5fe; stroke: #abbfeb; }
 .ui-lbtn { fill: #ffffff; stroke: #e5e7eb; }
+.ui-lrule { stroke: #e5e7eb; }
+.ui-lband { fill: #f4f7fe; }
 .ui-link { color: #181717; }
-.ui-llabel { font-size: 13px; font-weight: 500; fill: #111827; }
-.ui-lfield { fill: #ffffff; stroke: #e5e7eb; }
-.ui-lph { font-size: 15px; fill: #6b7280; opacity: 0.8; }
-.ui-llink { font-size: 13px; font-weight: 500; fill: #2563eb; }
-.ui-leye { fill: none; stroke: #6b7280; stroke-width: 1.6; }
-.ui-lprimary { fill: #111827; }
-.ui-lprimaryt { font-size: 14px; font-weight: 500; fill: #ffffff; }
-.ui-lcaps { font-size: 11.5px; font-weight: 600; fill: #6b7280; letter-spacing: 0.05em; }
-.ui-llist { fill: none; stroke: #e5e7eb; }
-.ui-ltile { fill: #ffffff; stroke: #e5e7eb; }
-.ui-lname { font-size: 14px; font-weight: 500; fill: #111827; }
-.ui-ldetail { font-size: 12.5px; fill: #6b7280; }
-.ui-lbtnt { font-size: 12.5px; font-weight: 500; fill: #111827; }
-.ui-lok { fill: #ecfdf5; }
-.ui-lokt { font-size: 13px; fill: #047857; }
+.ui-lt { fill: #111827; }
+.ui-lw { fill: #ffffff; }
+.ui-lm { fill: #6b7280; }
+.ui-lb { fill: #2563eb; }
 
 .ui-dcard { fill: #13161b; stroke: #24282b; }
-.ui-dtitle { font-size: 20px; font-weight: 600; fill: #f4f4f5; letter-spacing: -0.02em; }
-.ui-dmail { font-size: 14px; font-weight: 500; fill: #f4f4f5; }
-.ui-dstrong { fill: #13161b; stroke: #3a3f44; }
-.ui-dbadge { fill: #1b1f25; }
-.ui-dbadget { font-size: 11.5px; font-weight: 500; fill: #a1a1aa; }
-.ui-drule { stroke: #24282b; }
-.ui-dsmall { font-size: 13px; fill: #a1a1aa; }
+.ui-dhero { fill: #f4f4f5; }
+.ui-dbadge { fill: #1a212b; stroke: #3e526b; }
 .ui-dbtn { fill: #13161b; stroke: #24282b; }
-.ui-dink { color: #ffffff; }
-.ui-dlabel { font-size: 13px; font-weight: 500; fill: #f4f4f5; }
 .ui-dfield { fill: #0b0e12; stroke: #24282b; }
-.ui-dph { font-size: 15px; fill: #a1a1aa; opacity: 0.8; }
-.ui-dlink { font-size: 13px; font-weight: 500; fill: #7cb4ff; }
-.ui-deye { fill: none; stroke: #a1a1aa; stroke-width: 1.6; }
-.ui-dprimary { fill: #f4f4f5; }
-.ui-dprimaryt { font-size: 14px; font-weight: 500; fill: #0b0e12; }
-.ui-dcaps { font-size: 11.5px; font-weight: 600; fill: #a1a1aa; letter-spacing: 0.05em; }
-.ui-dlist { fill: none; stroke: #24282b; }
-.ui-dtile { fill: #13161b; stroke: #24282b; }
-.ui-dname { font-size: 14px; font-weight: 500; fill: #f4f4f5; }
-.ui-ddetail { font-size: 12.5px; fill: #a1a1aa; }
-.ui-dbtnt { font-size: 12.5px; font-weight: 500; fill: #f4f4f5; }
-.ui-dok { fill: #0c2a22; }
-.ui-dokt { font-size: 13px; fill: #6ee7b7; }
+.ui-drule { stroke: #24282b; }
+.ui-dband { fill: #181e26; }
+.ui-dink { color: #ffffff; }
+.ui-dt { fill: #f4f4f5; }
+.ui-do { fill: #0b0e12; }
+.ui-dm { fill: #a1a1aa; }
+.ui-db { fill: #7cb4ff; }
+
 .ui-acard { fill: #ffffff; stroke: #e5e7eb; }
-.ui-atitle { font-size: 20px; font-weight: 600; fill: #111827; letter-spacing: -0.02em; }
-.ui-amail { font-size: 14px; font-weight: 500; fill: #111827; }
-.ui-astrong { fill: #ffffff; stroke: #d1d5db; }
-.ui-abadge { fill: #f3f4f6; }
-.ui-abadget { font-size: 11.5px; font-weight: 500; fill: #6b7280; }
 .ui-arule { stroke: #e5e7eb; }
-.ui-asmall { font-size: 13px; fill: #6b7280; }
-.ui-abtn { fill: #ffffff; stroke: #e5e7eb; }
 .ui-aink { color: #181717; }
-.ui-alabel { font-size: 13px; font-weight: 500; fill: #111827; }
-.ui-afield { fill: #ffffff; stroke: #e5e7eb; }
-.ui-aph { font-size: 15px; fill: #6b7280; opacity: 0.8; }
-.ui-alink { font-size: 13px; font-weight: 500; fill: #2563eb; }
-.ui-aeye { fill: none; stroke: #6b7280; stroke-width: 1.6; }
-.ui-aprimary { fill: #111827; }
-.ui-aprimaryt { font-size: 14px; font-weight: 500; fill: #ffffff; }
-.ui-acaps { font-size: 11.5px; font-weight: 600; fill: #6b7280; letter-spacing: 0.05em; }
-.ui-alist { fill: none; stroke: #e5e7eb; }
-.ui-atile { fill: #ffffff; stroke: #e5e7eb; }
-.ui-aname { font-size: 14px; font-weight: 500; fill: #111827; }
-.ui-adetail { font-size: 12.5px; fill: #6b7280; }
-.ui-abtnt { font-size: 12.5px; font-weight: 500; fill: #111827; }
+.ui-at { fill: #111827; }
+.ui-am { fill: #6b7280; }
 .ui-aok { fill: #ecfdf5; }
-.ui-aokt { font-size: 13px; fill: #047857; }
+.ui-aokt { fill: #047857; }
 @media (prefers-color-scheme: dark) {
 .ui-bg { fill: #0b0e12; stroke: #24282b; }
-.ui-lab { fill: #a1a1aa; }
 .ui-acard { fill: #13161b; stroke: #24282b; }
-.ui-atitle { font-size: 20px; font-weight: 600; fill: #f4f4f5; letter-spacing: -0.02em; }
-.ui-amail { font-size: 14px; font-weight: 500; fill: #f4f4f5; }
-.ui-astrong { fill: #13161b; stroke: #3a3f44; }
-.ui-abadge { fill: #1b1f25; }
-.ui-abadget { font-size: 11.5px; font-weight: 500; fill: #a1a1aa; }
 .ui-arule { stroke: #24282b; }
-.ui-asmall { font-size: 13px; fill: #a1a1aa; }
-.ui-abtn { fill: #13161b; stroke: #24282b; }
 .ui-aink { color: #ffffff; }
-.ui-alabel { font-size: 13px; font-weight: 500; fill: #f4f4f5; }
-.ui-afield { fill: #0b0e12; stroke: #24282b; }
-.ui-aph { font-size: 15px; fill: #a1a1aa; opacity: 0.8; }
-.ui-alink { font-size: 13px; font-weight: 500; fill: #7cb4ff; }
-.ui-aeye { fill: none; stroke: #a1a1aa; stroke-width: 1.6; }
-.ui-aprimary { fill: #f4f4f5; }
-.ui-aprimaryt { font-size: 14px; font-weight: 500; fill: #0b0e12; }
-.ui-acaps { font-size: 11.5px; font-weight: 600; fill: #a1a1aa; letter-spacing: 0.05em; }
-.ui-alist { fill: none; stroke: #24282b; }
-.ui-atile { fill: #13161b; stroke: #24282b; }
-.ui-aname { font-size: 14px; font-weight: 500; fill: #f4f4f5; }
-.ui-adetail { font-size: 12.5px; fill: #a1a1aa; }
-.ui-abtnt { font-size: 12.5px; font-weight: 500; fill: #f4f4f5; }
+.ui-at { fill: #f4f4f5; }
+.ui-lab, .ui-am { fill: #a1a1aa; }
 .ui-aok { fill: #0c2a22; }
-.ui-aokt { font-size: 13px; fill: #6ee7b7; }
+.ui-aokt { fill: #6ee7b7; }
 }
 </style>
-<defs><symbol id="ui-google" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></symbol><symbol id="ui-microsoft" viewBox="0 0 23 23" shape-rendering="crispEdges"><path fill="#F25022" d="M1 1h10v10H1z"/><path fill="#7FBA00" d="M12 1h10v10H12z"/><path fill="#00A4EF" d="M1 12h10v10H1z"/><path fill="#FFB900" d="M12 12h10v10H12z"/></symbol><symbol id="ui-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol><symbol id="ui-apple" viewBox="0 0 24 24"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol><symbol id="ui-huggingface" viewBox="3 2.6 89 82"><path fill="#FFD21E" d="M47.21 76.5a34.75 34.75 0 1 0 0-69.5 34.75 34.75 0 0 0 0 69.5Z" /><path fill="#FF9D0B" d="M81.96 41.75a34.75 34.75 0 1 0-69.5 0 34.75 34.75 0 0 0 69.5 0Zm-73.5 0a38.75 38.75 0 1 1 77.5 0 38.75 38.75 0 0 1-77.5 0Z" /><path fill="#3A3B45" d="M58.5 32.3c1.28.44 1.78 3.06 3.07 2.38a5 5 0 1 0-6.76-2.07c.61 1.15 2.55-.72 3.7-.32ZM34.95 32.3c-1.28.44-1.79 3.06-3.07 2.38a5 5 0 1 1 6.76-2.07c-.61 1.15-2.56-.72-3.7-.32Z" /><path fill="#FF323D" d="M46.96 56.29c9.83 0 13-8.76 13-13.26 0-2.34-1.57-1.6-4.09-.36-2.33 1.15-5.46 2.74-8.9 2.74-7.19 0-13-6.88-13-2.38s3.16 13.26 13 13.26Z" /><path fill="#3A3B45" fill-rule="evenodd" d="M39.43 54a8.7 8.7 0 0 1 5.3-4.49c.4-.12.81.57 1.24 1.28.4.68.82 1.37 1.24 1.37.45 0 .9-.68 1.33-1.35.45-.7.89-1.38 1.32-1.25a8.61 8.61 0 0 1 5 4.17c3.73-2.94 5.1-7.74 5.1-10.7 0-2.34-1.57-1.6-4.09-.36l-.14.07c-2.31 1.15-5.39 2.67-8.77 2.67s-6.45-1.52-8.77-2.67c-2.6-1.29-4.23-2.1-4.23.29 0 3.05 1.46 8.06 5.47 10.97Z" clip-rule="evenodd" /><path fill="#FF9D0B" d="M70.71 37a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM24.21 37a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM17.52 48c-1.62 0-3.06.66-4.07 1.87a5.97 5.97 0 0 0-1.33 3.76 7.1 7.1 0 0 0-1.94-.3c-1.55 0-2.95.59-3.94 1.66a5.8 5.8 0 0 0-.8 7 5.3 5.3 0 0 0-1.79 2.82c-.24.9-.48 2.8.8 4.74a5.22 5.22 0 0 0-.37 5.02c1.02 2.32 3.57 4.14 8.52 6.1 3.07 1.22 5.89 2 5.91 2.01a44.33 44.33 0 0 0 10.93 1.6c5.86 0 10.05-1.8 12.46-5.34 3.88-5.69 3.33-10.9-1.7-15.92-2.77-2.78-4.62-6.87-5-7.77-.78-2.66-2.84-5.62-6.25-5.62a5.7 5.7 0 0 0-4.6 2.46c-1-1.26-1.98-2.25-2.86-2.82A7.4 7.4 0 0 0 17.52 48Zm0 4c.51 0 1.14.22 1.82.65 2.14 1.36 6.25 8.43 7.76 11.18.5.92 1.37 1.31 2.14 1.31 1.55 0 2.75-1.53.15-3.48-3.92-2.93-2.55-7.72-.68-8.01.08-.02.17-.02.24-.02 1.7 0 2.45 2.93 2.45 2.93s2.2 5.52 5.98 9.3c3.77 3.77 3.97 6.8 1.22 10.83-1.88 2.75-5.47 3.58-9.16 3.58-3.81 0-7.73-.9-9.92-1.46-.11-.03-13.45-3.8-11.76-7 .28-.54.75-.76 1.34-.76 2.38 0 6.7 3.54 8.57 3.54.41 0 .7-.17.83-.6.79-2.85-12.06-4.05-10.98-8.17.2-.73.71-1.02 1.44-1.02 3.14 0 10.2 5.53 11.68 5.53.11 0 .2-.03.24-.1.74-1.2.33-2.04-4.9-5.2-5.21-3.16-8.88-5.06-6.8-7.33.24-.26.58-.38 1-.38 3.17 0 10.66 6.82 10.66 6.82s2.02 2.1 3.25 2.1c.28 0 .52-.1.68-.38.86-1.46-8.06-8.22-8.56-11.01-.34-1.9.24-2.85 1.31-2.85Z" /><path fill="#FFD21E" d="M38.6 76.69c2.75-4.04 2.55-7.07-1.22-10.84-3.78-3.77-5.98-9.3-5.98-9.3s-.82-3.2-2.69-2.9c-1.87.3-3.24 5.08.68 8.01 3.91 2.93-.78 4.92-2.29 2.17-1.5-2.75-5.62-9.82-7.76-11.18-2.13-1.35-3.63-.6-3.13 2.2.5 2.79 9.43 9.55 8.56 11-.87 1.47-3.93-1.71-3.93-1.71s-9.57-8.71-11.66-6.44c-2.08 2.27 1.59 4.17 6.8 7.33 5.23 3.16 5.64 4 4.9 5.2-.75 1.2-12.28-8.53-13.36-4.4-1.08 4.11 11.77 5.3 10.98 8.15-.8 2.85-9.06-5.38-10.74-2.18-1.7 3.21 11.65 6.98 11.76 7.01 4.3 1.12 15.25 3.49 19.08-2.12Z" /><path fill="#FF9D0B" d="M77.4 48c1.62 0 3.07.66 4.07 1.87a5.97 5.97 0 0 1 1.33 3.76 7.1 7.1 0 0 1 1.95-.3c1.55 0 2.95.59 3.94 1.66a5.8 5.8 0 0 1 .8 7 5.3 5.3 0 0 1 1.78 2.82c.24.9.48 2.8-.8 4.74a5.22 5.22 0 0 1 .37 5.02c-1.02 2.32-3.57 4.14-8.51 6.1-3.08 1.22-5.9 2-5.92 2.01a44.33 44.33 0 0 1-10.93 1.6c-5.86 0-10.05-1.8-12.46-5.34-3.88-5.69-3.33-10.9 1.7-15.92 2.78-2.78 4.63-6.87 5.01-7.77.78-2.66 2.83-5.62 6.24-5.62a5.7 5.7 0 0 1 4.6 2.46c1-1.26 1.98-2.25 2.87-2.82A7.4 7.4 0 0 1 77.4 48Zm0 4c-.51 0-1.13.22-1.82.65-2.13 1.36-6.25 8.43-7.76 11.18a2.43 2.43 0 0 1-2.14 1.31c-1.54 0-2.75-1.53-.14-3.48 3.91-2.93 2.54-7.72.67-8.01a1.54 1.54 0 0 0-.24-.02c-1.7 0-2.45 2.93-2.45 2.93s-2.2 5.52-5.97 9.3c-3.78 3.77-3.98 6.8-1.22 10.83 1.87 2.75 5.47 3.58 9.15 3.58 3.82 0 7.73-.9 9.93-1.46.1-.03 13.45-3.8 11.76-7-.29-.54-.75-.76-1.34-.76-2.38 0-6.71 3.54-8.57 3.54-.42 0-.71-.17-.83-.6-.8-2.85 12.05-4.05 10.97-8.17-.19-.73-.7-1.02-1.44-1.02-3.14 0-10.2 5.53-11.68 5.53-.1 0-.19-.03-.23-.1-.74-1.2-.34-2.04 4.88-5.2 5.23-3.16 8.9-5.06 6.8-7.33-.23-.26-.57-.38-.98-.38-3.18 0-10.67 6.82-10.67 6.82s-2.02 2.1-3.24 2.1a.74.74 0 0 1-.68-.38c-.87-1.46 8.05-8.22 8.55-11.01.34-1.9-.24-2.85-1.31-2.85Z" /><path fill="#FFD21E" d="M56.33 76.69c-2.75-4.04-2.56-7.07 1.22-10.84 3.77-3.77 5.97-9.3 5.97-9.3s.82-3.2 2.7-2.9c1.86.3 3.23 5.08-.68 8.01-3.92 2.93.78 4.92 2.28 2.17 1.51-2.75 5.63-9.82 7.76-11.18 2.13-1.35 3.64-.6 3.13 2.2-.5 2.79-9.42 9.55-8.55 11 .86 1.47 3.92-1.71 3.92-1.71s9.58-8.71 11.66-6.44c2.08 2.27-1.58 4.17-6.8 7.33-5.23 3.16-5.63 4-4.9 5.2.75 1.2 12.28-8.53 13.36-4.4 1.08 4.11-11.76 5.3-10.97 8.15.8 2.85 9.05-5.38 10.74-2.18 1.69 3.21-11.65 6.98-11.76 7.01-4.31 1.12-15.26 3.49-19.08-2.12Z" /></symbol><symbol id="ui-chatgpt" viewBox="0 0 24 24"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></symbol></defs>
-<rect x="0.5" y="0.5" width="1139" height="619" rx="16" class="ui-bg"/>
+<defs>
+<symbol id="ui-google" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></symbol>
+<symbol id="ui-microsoft" viewBox="0 0 23 23" shape-rendering="crispEdges"><path fill="#F25022" d="M1 1h10v10H1z"/><path fill="#7FBA00" d="M12 1h10v10H12z"/><path fill="#00A4EF" d="M1 12h10v10H1z"/><path fill="#FFB900" d="M12 12h10v10H12z"/></symbol>
+<symbol id="ui-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+<symbol id="ui-apple" viewBox="0 0 24 24"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
+<symbol id="ui-huggingface" viewBox="3 2.6 89 82"><path fill="#FFD21E" d="M47.21 76.5a34.75 34.75 0 1 0 0-69.5 34.75 34.75 0 0 0 0 69.5Z"/><path fill="#FF9D0B" d="M81.96 41.75a34.75 34.75 0 1 0-69.5 0 34.75 34.75 0 0 0 69.5 0Zm-73.5 0a38.75 38.75 0 1 1 77.5 0 38.75 38.75 0 0 1-77.5 0Z"/><path fill="#3A3B45" d="M58.5 32.3c1.28.44 1.78 3.06 3.07 2.38a5 5 0 1 0-6.76-2.07c.61 1.15 2.55-.72 3.7-.32ZM34.95 32.3c-1.28.44-1.79 3.06-3.07 2.38a5 5 0 1 1 6.76-2.07c-.61 1.15-2.56-.72-3.7-.32Z"/><path fill="#FF323D" d="M46.96 56.29c9.83 0 13-8.76 13-13.26 0-2.34-1.57-1.6-4.09-.36-2.33 1.15-5.46 2.74-8.9 2.74-7.19 0-13-6.88-13-2.38s3.16 13.26 13 13.26Z"/><path fill="#3A3B45" fill-rule="evenodd" d="M39.43 54a8.7 8.7 0 0 1 5.3-4.49c.4-.12.81.57 1.24 1.28.4.68.82 1.37 1.24 1.37.45 0 .9-.68 1.33-1.35.45-.7.89-1.38 1.32-1.25a8.61 8.61 0 0 1 5 4.17c3.73-2.94 5.1-7.74 5.1-10.7 0-2.34-1.57-1.6-4.09-.36l-.14.07c-2.31 1.15-5.39 2.67-8.77 2.67s-6.45-1.52-8.77-2.67c-2.6-1.29-4.23-2.1-4.23.29 0 3.05 1.46 8.06 5.47 10.97Z" clip-rule="evenodd"/><path fill="#FF9D0B" d="M70.71 37a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM24.21 37a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM17.52 48c-1.62 0-3.06.66-4.07 1.87a5.97 5.97 0 0 0-1.33 3.76 7.1 7.1 0 0 0-1.94-.3c-1.55 0-2.95.59-3.94 1.66a5.8 5.8 0 0 0-.8 7 5.3 5.3 0 0 0-1.79 2.82c-.24.9-.48 2.8.8 4.74a5.22 5.22 0 0 0-.37 5.02c1.02 2.32 3.57 4.14 8.52 6.1 3.07 1.22 5.89 2 5.91 2.01a44.33 44.33 0 0 0 10.93 1.6c5.86 0 10.05-1.8 12.46-5.34 3.88-5.69 3.33-10.9-1.7-15.92-2.77-2.78-4.62-6.87-5-7.77-.78-2.66-2.84-5.62-6.25-5.62a5.7 5.7 0 0 0-4.6 2.46c-1-1.26-1.98-2.25-2.86-2.82A7.4 7.4 0 0 0 17.52 48Zm0 4c.51 0 1.14.22 1.82.65 2.14 1.36 6.25 8.43 7.76 11.18.5.92 1.37 1.31 2.14 1.31 1.55 0 2.75-1.53.15-3.48-3.92-2.93-2.55-7.72-.68-8.01.08-.02.17-.02.24-.02 1.7 0 2.45 2.93 2.45 2.93s2.2 5.52 5.98 9.3c3.77 3.77 3.97 6.8 1.22 10.83-1.88 2.75-5.47 3.58-9.16 3.58-3.81 0-7.73-.9-9.92-1.46-.11-.03-13.45-3.8-11.76-7 .28-.54.75-.76 1.34-.76 2.38 0 6.7 3.54 8.57 3.54.41 0 .7-.17.83-.6.79-2.85-12.06-4.05-10.98-8.17.2-.73.71-1.02 1.44-1.02 3.14 0 10.2 5.53 11.68 5.53.11 0 .2-.03.24-.1.74-1.2.33-2.04-4.9-5.2-5.21-3.16-8.88-5.06-6.8-7.33.24-.26.58-.38 1-.38 3.17 0 10.66 6.82 10.66 6.82s2.02 2.1 3.25 2.1c.28 0 .52-.1.68-.38.86-1.46-8.06-8.22-8.56-11.01-.34-1.9.24-2.85 1.31-2.85Z"/><path fill="#FFD21E" d="M38.6 76.69c2.75-4.04 2.55-7.07-1.22-10.84-3.78-3.77-5.98-9.3-5.98-9.3s-.82-3.2-2.69-2.9c-1.87.3-3.24 5.08.68 8.01 3.91 2.93-.78 4.92-2.29 2.17-1.5-2.75-5.62-9.82-7.76-11.18-2.13-1.35-3.63-.6-3.13 2.2.5 2.79 9.43 9.55 8.56 11-.87 1.47-3.93-1.71-3.93-1.71s-9.57-8.71-11.66-6.44c-2.08 2.27 1.59 4.17 6.8 7.33 5.23 3.16 5.64 4 4.9 5.2-.75 1.2-12.28-8.53-13.36-4.4-1.08 4.11 11.77 5.3 10.98 8.15-.8 2.85-9.06-5.38-10.74-2.18-1.7 3.21 11.65 6.98 11.76 7.01 4.3 1.12 15.25 3.49 19.08-2.12Z"/><path fill="#FF9D0B" d="M77.4 48c1.62 0 3.07.66 4.07 1.87a5.97 5.97 0 0 1 1.33 3.76 7.1 7.1 0 0 1 1.95-.3c1.55 0 2.95.59 3.94 1.66a5.8 5.8 0 0 1 .8 7 5.3 5.3 0 0 1 1.78 2.82c.24.9.48 2.8-.8 4.74a5.22 5.22 0 0 1 .37 5.02c-1.02 2.32-3.57 4.14-8.51 6.1-3.08 1.22-5.9 2-5.92 2.01a44.33 44.33 0 0 1-10.93 1.6c-5.86 0-10.05-1.8-12.46-5.34-3.88-5.69-3.33-10.9 1.7-15.92 2.78-2.78 4.63-6.87 5.01-7.77.78-2.66 2.83-5.62 6.24-5.62a5.7 5.7 0 0 1 4.6 2.46c1-1.26 1.98-2.25 2.87-2.82A7.4 7.4 0 0 1 77.4 48Zm0 4c-.51 0-1.13.22-1.82.65-2.13 1.36-6.25 8.43-7.76 11.18a2.43 2.43 0 0 1-2.14 1.31c-1.54 0-2.75-1.53-.14-3.48 3.91-2.93 2.54-7.72.67-8.01a1.54 1.54 0 0 0-.24-.02c-1.7 0-2.45 2.93-2.45 2.93s-2.2 5.52-5.97 9.3c-3.78 3.77-3.98 6.8-1.22 10.83 1.87 2.75 5.47 3.58 9.15 3.58 3.82 0 7.73-.9 9.93-1.46.1-.03 13.45-3.8 11.76-7-.29-.54-.75-.76-1.34-.76-2.38 0-6.71 3.54-8.57 3.54-.42 0-.71-.17-.83-.6-.8-2.85 12.05-4.05 10.97-8.17-.19-.73-.7-1.02-1.44-1.02-3.14 0-10.2 5.53-11.68 5.53-.1 0-.19-.03-.23-.1-.74-1.2-.34-2.04 4.88-5.2 5.23-3.16 8.9-5.06 6.8-7.33-.23-.26-.57-.38-.98-.38-3.18 0-10.67 6.82-10.67 6.82s-2.02 2.1-3.24 2.1a.74.74 0 0 1-.68-.38c-.87-1.46 8.05-8.22 8.55-11.01.34-1.9-.24-2.85-1.31-2.85Z"/><path fill="#FFD21E" d="M56.33 76.69c-2.75-4.04-2.56-7.07 1.22-10.84 3.77-3.77 5.97-9.3 5.97-9.3s.82-3.2 2.7-2.9c1.86.3 3.23 5.08-.68 8.01-3.92 2.93.78 4.92 2.28 2.17 1.51-2.75 5.63-9.82 7.76-11.18 2.13-1.35 3.64-.6 3.13 2.2-.5 2.79-9.42 9.55-8.55 11 .86 1.47 3.92-1.71 3.92-1.71s9.58-8.71 11.66-6.44c2.08 2.27-1.58 4.17-6.8 7.33-5.23 3.16-5.63 4-4.9 5.2.75 1.2 12.28-8.53 13.36-4.4 1.08 4.11-11.76 5.3-10.97 8.15.8 2.85 9.05-5.38 10.74-2.18 1.69 3.21-11.65 6.98-11.76 7.01-4.31 1.12-15.26 3.49-19.08-2.12Z"/></symbol>
+<symbol id="ui-chatgpt" viewBox="0 0 24 24"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></symbol>
+</defs>
+<rect x="0.5" y="0.5" width="1139" height="495" rx="16" class="ui-bg"/>
 <text x="32" y="36" class="ui-lab">&lt;AuthCard /&gt; · light</text>
 <text x="400" y="36" class="ui-lab">&lt;AuthCard /&gt; · dark</text>
 <text x="768" y="36" class="ui-lab">&lt;LinkedAccounts /&gt; · follows your theme</text>
-<rect x="32" y="52" width="340" height="548" rx="14" class="ui-lcard"/>
-<text x="202" y="102" class="ui-ltitle" text-anchor="middle">Sign in</text>
-<rect x="56" y="126" width="292" height="44" rx="8" class="ui-lstrong"/>
-<use href="#ui-google" x="68" y="138" width="20" height="20"/>
-<text x="98" y="153" class="ui-lmail">ada@gmail.com</text>
-<rect x="266" y="138" width="72" height="20" rx="10" class="ui-lbadge"/>
-<text x="302" y="152" class="ui-lbadget" text-anchor="middle">Last used</text>
-<line x1="56" y1="192" x2="184" y2="192" class="ui-lrule"/>
-<line x1="220" y1="192" x2="348" y2="192" class="ui-lrule"/>
-<text x="202" y="196" class="ui-lsmall" text-anchor="middle">or</text>
-<rect x="56" y="212" width="92" height="44" rx="8" class="ui-lbtn"/>
-<use href="#ui-google" x="92" y="224" width="20" height="20"/>
-<rect x="156" y="212" width="92" height="44" rx="8" class="ui-lbtn"/>
-<use href="#ui-microsoft" x="192" y="224" width="20" height="20"/>
-<rect x="256" y="212" width="92" height="44" rx="8" class="ui-lbtn"/>
-<use href="#ui-github" x="292" y="224" width="20" height="20" class="ui-link"/>
-<rect x="56" y="264" width="92" height="44" rx="8" class="ui-lbtn"/>
-<use href="#ui-apple" x="92" y="276" width="20" height="20" class="ui-link"/>
-<rect x="156" y="264" width="92" height="44" rx="8" class="ui-lbtn"/>
-<use href="#ui-huggingface" x="192" y="276" width="20" height="20"/>
-<rect x="256" y="264" width="92" height="44" rx="8" class="ui-lbtn"/>
-<use href="#ui-chatgpt" x="292" y="276" width="20" height="20" class="ui-link"/>
-<line x1="56" y1="332" x2="184" y2="332" class="ui-lrule"/>
-<line x1="220" y1="332" x2="348" y2="332" class="ui-lrule"/>
-<text x="202" y="336" class="ui-lsmall" text-anchor="middle">or</text>
-<text x="56" y="366" class="ui-llabel">Email</text>
-<rect x="56" y="374" width="292" height="44" rx="8" class="ui-lfield"/>
-<text x="68" y="401" class="ui-lph">you@example.com</text>
-<text x="56" y="442" class="ui-llabel">Password</text>
-<text x="348" y="442" class="ui-llink" text-anchor="end">Forgot password?</text>
-<rect x="56" y="450" width="292" height="44" rx="8" class="ui-lfield"/>
-<g class="ui-leye" transform="translate(316 462)"><path d="M2 10s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6Z"/><circle cx="10" cy="10" r="2.5"/></g>
-<rect x="56" y="510" width="292" height="44" rx="8" class="ui-lprimary"/>
-<text x="202" y="537" class="ui-lprimaryt" text-anchor="middle">Sign in</text>
-<text x="202" y="580" class="ui-lsmall" text-anchor="middle">Don’t have an account? <tspan class="ui-llink">Create account</tspan></text>
-<rect x="400" y="52" width="340" height="548" rx="14" class="ui-dcard"/>
-<text x="570" y="102" class="ui-dtitle" text-anchor="middle">Sign in</text>
-<rect x="424" y="126" width="292" height="44" rx="8" class="ui-dstrong"/>
-<use href="#ui-google" x="436" y="138" width="20" height="20"/>
-<text x="466" y="153" class="ui-dmail">ada@gmail.com</text>
-<rect x="634" y="138" width="72" height="20" rx="10" class="ui-dbadge"/>
-<text x="670" y="152" class="ui-dbadget" text-anchor="middle">Last used</text>
-<line x1="424" y1="192" x2="552" y2="192" class="ui-drule"/>
-<line x1="588" y1="192" x2="716" y2="192" class="ui-drule"/>
-<text x="570" y="196" class="ui-dsmall" text-anchor="middle">or</text>
-<rect x="424" y="212" width="92" height="44" rx="8" class="ui-dbtn"/>
-<use href="#ui-google" x="460" y="224" width="20" height="20"/>
-<rect x="524" y="212" width="92" height="44" rx="8" class="ui-dbtn"/>
-<use href="#ui-microsoft" x="560" y="224" width="20" height="20"/>
-<rect x="624" y="212" width="92" height="44" rx="8" class="ui-dbtn"/>
-<use href="#ui-github" x="660" y="224" width="20" height="20" class="ui-dink"/>
-<rect x="424" y="264" width="92" height="44" rx="8" class="ui-dbtn"/>
-<use href="#ui-apple" x="460" y="276" width="20" height="20" class="ui-dink"/>
-<rect x="524" y="264" width="92" height="44" rx="8" class="ui-dbtn"/>
-<use href="#ui-huggingface" x="560" y="276" width="20" height="20"/>
-<rect x="624" y="264" width="92" height="44" rx="8" class="ui-dbtn"/>
-<use href="#ui-chatgpt" x="660" y="276" width="20" height="20" class="ui-dink"/>
-<line x1="424" y1="332" x2="552" y2="332" class="ui-drule"/>
-<line x1="588" y1="332" x2="716" y2="332" class="ui-drule"/>
-<text x="570" y="336" class="ui-dsmall" text-anchor="middle">or</text>
-<text x="424" y="366" class="ui-dlabel">Email</text>
-<rect x="424" y="374" width="292" height="44" rx="8" class="ui-dfield"/>
-<text x="436" y="401" class="ui-dph">you@example.com</text>
-<text x="424" y="442" class="ui-dlabel">Password</text>
-<text x="716" y="442" class="ui-dlink" text-anchor="end">Forgot password?</text>
-<rect x="424" y="450" width="292" height="44" rx="8" class="ui-dfield"/>
-<g class="ui-deye" transform="translate(684 462)"><path d="M2 10s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6Z"/><circle cx="10" cy="10" r="2.5"/></g>
-<rect x="424" y="510" width="292" height="44" rx="8" class="ui-dprimary"/>
-<text x="570" y="537" class="ui-dprimaryt" text-anchor="middle">Sign in</text>
-<text x="570" y="580" class="ui-dsmall" text-anchor="middle">Don’t have an account? <tspan class="ui-dlink">Create account</tspan></text>
-<rect x="768" y="52" width="340" height="548" rx="14" class="ui-acard"/>
-<text x="792" y="102" class="ui-atitle">Sign-in accounts</text>
-<text x="792" y="126" class="ui-asmall">Each one signs in to the same account.</text>
-<text x="792" y="160" class="ui-acaps">CONNECTED</text>
-<rect x="792" y="170" width="292" height="162" rx="10" class="ui-alist"/>
-<rect x="804" y="181" width="32" height="32" rx="8" class="ui-atile"/>
-<use href="#ui-google" x="811" y="188" width="18" height="18"/>
-<text x="848" y="194" class="ui-aname">Google</text>
-<text x="848" y="212" class="ui-adetail">ada@gmail.com</text>
-<rect x="1001" y="182" width="71" height="30" rx="8" class="ui-abtn"/>
-<text x="1036.5" y="201.5" class="ui-abtnt" text-anchor="middle">Unlink…</text>
-<line x1="792" y1="224" x2="1084" y2="224" class="ui-arule"/>
-<rect x="804" y="235" width="32" height="32" rx="8" class="ui-atile"/>
-<use href="#ui-google" x="811" y="242" width="18" height="18"/>
-<text x="848" y="248" class="ui-aname">Google</text>
-<text x="848" y="266" class="ui-adetail">ada@work.com</text>
-<rect x="1001" y="236" width="71" height="30" rx="8" class="ui-abtn"/>
-<text x="1036.5" y="255.5" class="ui-abtnt" text-anchor="middle">Unlink…</text>
-<line x1="792" y1="278" x2="1084" y2="278" class="ui-arule"/>
-<rect x="804" y="289" width="32" height="32" rx="8" class="ui-atile"/>
-<use href="#ui-github" x="811" y="296" width="18" height="18" class="ui-aink"/>
-<text x="848" y="302" class="ui-aname">GitHub</text>
-<text x="848" y="320" class="ui-adetail">ada@users.noreply…</text>
-<rect x="1001" y="290" width="71" height="30" rx="8" class="ui-abtn"/>
-<text x="1036.5" y="309.5" class="ui-abtnt" text-anchor="middle">Unlink…</text>
-<text x="792" y="358" class="ui-acaps">ADD A SIGN-IN</text>
-<rect x="792" y="368" width="292" height="162" rx="10" class="ui-alist"/>
-<rect x="804" y="379" width="32" height="32" rx="8" class="ui-atile"/>
-<use href="#ui-google" x="811" y="386" width="18" height="18"/>
-<text x="848" y="392" class="ui-aname">Google</text>
-<text x="848" y="410" class="ui-adetail">2 connected</text>
-<rect x="945" y="380" width="127" height="30" rx="8" class="ui-abtn"/>
-<text x="1008.5" y="399.5" class="ui-abtnt" text-anchor="middle">Connect another</text>
-<line x1="792" y1="422" x2="1084" y2="422" class="ui-arule"/>
-<rect x="804" y="433" width="32" height="32" rx="8" class="ui-atile"/>
-<use href="#ui-microsoft" x="811" y="440" width="18" height="18"/>
-<text x="848" y="446" class="ui-aname">Microsoft</text>
-<text x="848" y="464" class="ui-adetail">Not connected</text>
-<rect x="1001" y="434" width="71" height="30" rx="8" class="ui-abtn"/>
-<text x="1036.5" y="453.5" class="ui-abtnt" text-anchor="middle">Connect</text>
-<line x1="792" y1="476" x2="1084" y2="476" class="ui-arule"/>
-<rect x="804" y="487" width="32" height="32" rx="8" class="ui-atile"/>
-<use href="#ui-chatgpt" x="811" y="494" width="18" height="18" class="ui-aink"/>
-<text x="848" y="500" class="ui-aname">ChatGPT</text>
-<text x="848" y="518" class="ui-adetail">Not connected</text>
-<rect x="1001" y="488" width="71" height="30" rx="8" class="ui-abtn"/>
-<text x="1036.5" y="507.5" class="ui-abtnt" text-anchor="middle">Connect</text>
-<rect x="792" y="540" width="292" height="36" rx="8" class="ui-aok"/>
-<text x="804" y="563" class="ui-aokt">Connected Google (ada@work.com).</text>
+
+<rect x="32" y="52" width="340" height="412" rx="14" class="ui-lcard"/>
+<path d="M 32.5 415 H 371.5 V 450 A 13.5 13.5 0 0 1 358 463.5 H 46 A 13.5 13.5 0 0 1 32.5 450 Z" class="ui-lband"/>
+<line x1="32.5" y1="415" x2="371.5" y2="415" class="ui-lrule"/>
+<text x="202" y="98" class="ui-t ui-lt" text-anchor="middle">Sign in</text>
+<rect x="56" y="122" width="292" height="38" rx="8" class="ui-lhero"/>
+<use href="#ui-google" x="98" y="132" width="18" height="18"/>
+<text x="124" y="145.5" class="ui-h ui-lw">Continue as ada@gmail.com</text>
+<rect x="276" y="113" width="62" height="18" rx="9" class="ui-lbadge"/>
+<text x="307" y="125.5" class="ui-b ui-lb" text-anchor="middle">Last used</text>
+<text x="202" y="180" class="ui-k ui-lb" text-anchor="middle">Use another account</text>
+<path d="M56 205H186M218 205H348" class="ui-lrule"/>
+<text x="202" y="209" class="ui-xs ui-lm" text-anchor="middle">or</text>
+<rect x="56" y="223" width="42" height="38" rx="8" class="ui-lbtn"/>
+<use href="#ui-google" x="68" y="233" width="18" height="18"/>
+<rect x="106" y="223" width="42" height="38" rx="8" class="ui-lbtn"/>
+<use href="#ui-microsoft" x="118" y="233" width="18" height="18"/>
+<rect x="156" y="223" width="42" height="38" rx="8" class="ui-lbtn"/>
+<use href="#ui-github" x="168" y="233" width="18" height="18" class="ui-link"/>
+<rect x="206" y="223" width="42" height="38" rx="8" class="ui-lbtn"/>
+<use href="#ui-apple" x="218" y="233" width="18" height="18" class="ui-link"/>
+<rect x="256" y="223" width="42" height="38" rx="8" class="ui-lbtn"/>
+<use href="#ui-huggingface" x="268" y="233" width="18" height="18"/>
+<rect x="306" y="223" width="42" height="38" rx="8" class="ui-lbtn"/>
+<use href="#ui-chatgpt" x="318" y="233" width="18" height="18" class="ui-link"/>
+<text x="56" y="285" class="ui-k ui-lt">Email</text>
+<rect x="56" y="293" width="292" height="38" rx="8" class="ui-lbtn"/>
+<text x="68" y="317" class="ui-ph ui-lm">you@example.com</text>
+<rect x="56" y="343" width="292" height="38" rx="8" class="ui-lbtn"/>
+<text x="202" y="367" class="ui-n ui-lt" text-anchor="middle">Continue</text>
+<text x="202" y="444" class="ui-sm ui-lm" text-anchor="middle">Don’t have an account? <tspan class="ui-k ui-lb">Create account</tspan></text>
+
+<rect x="400" y="52" width="340" height="412" rx="14" class="ui-dcard"/>
+<path d="M 400.5 415 H 739.5 V 450 A 13.5 13.5 0 0 1 726 463.5 H 414 A 13.5 13.5 0 0 1 400.5 450 Z" class="ui-dband"/>
+<line x1="400.5" y1="415" x2="739.5" y2="415" class="ui-drule"/>
+<text x="570" y="98" class="ui-t ui-dt" text-anchor="middle">Sign in</text>
+<rect x="424" y="122" width="292" height="38" rx="8" class="ui-dhero"/>
+<use href="#ui-google" x="466" y="132" width="18" height="18"/>
+<text x="492" y="145.5" class="ui-h ui-do">Continue as ada@gmail.com</text>
+<rect x="644" y="113" width="62" height="18" rx="9" class="ui-dbadge"/>
+<text x="675" y="125.5" class="ui-b ui-db" text-anchor="middle">Last used</text>
+<text x="570" y="180" class="ui-k ui-db" text-anchor="middle">Use another account</text>
+<path d="M424 205H554M586 205H716" class="ui-drule"/>
+<text x="570" y="209" class="ui-xs ui-dm" text-anchor="middle">or</text>
+<rect x="424" y="223" width="42" height="38" rx="8" class="ui-dbtn"/>
+<use href="#ui-google" x="436" y="233" width="18" height="18"/>
+<rect x="474" y="223" width="42" height="38" rx="8" class="ui-dbtn"/>
+<use href="#ui-microsoft" x="486" y="233" width="18" height="18"/>
+<rect x="524" y="223" width="42" height="38" rx="8" class="ui-dbtn"/>
+<use href="#ui-github" x="536" y="233" width="18" height="18" class="ui-dink"/>
+<rect x="574" y="223" width="42" height="38" rx="8" class="ui-dbtn"/>
+<use href="#ui-apple" x="586" y="233" width="18" height="18" class="ui-dink"/>
+<rect x="624" y="223" width="42" height="38" rx="8" class="ui-dbtn"/>
+<use href="#ui-huggingface" x="636" y="233" width="18" height="18"/>
+<rect x="674" y="223" width="42" height="38" rx="8" class="ui-dbtn"/>
+<use href="#ui-chatgpt" x="686" y="233" width="18" height="18" class="ui-dink"/>
+<text x="424" y="285" class="ui-k ui-dt">Email</text>
+<rect x="424" y="293" width="292" height="38" rx="8" class="ui-dfield"/>
+<text x="436" y="317" class="ui-ph ui-dm">you@example.com</text>
+<rect x="424" y="343" width="292" height="38" rx="8" class="ui-dbtn"/>
+<text x="570" y="367" class="ui-n ui-dt" text-anchor="middle">Continue</text>
+<text x="570" y="444" class="ui-sm ui-dm" text-anchor="middle">Don’t have an account? <tspan class="ui-k ui-db">Create account</tspan></text>
+
+<rect x="768" y="52" width="340" height="412" rx="14" class="ui-acard"/>
+<text x="792" y="98" class="ui-t ui-at">Sign-in accounts</text>
+<text x="792" y="120" class="ui-xs ui-am">Use any of these to sign in to the same account.</text>
+<text x="792" y="152" class="ui-caps ui-am">CONNECTED</text>
+<rect x="792" y="160" width="292" height="104" rx="10" class="ui-none ui-arule"/>
+<rect x="804" y="170" width="32" height="32" rx="8" class="ui-acard"/>
+<use href="#ui-google" x="811" y="177" width="18" height="18"/>
+<text x="848" y="183" class="ui-n ui-at">Google</text>
+<text x="848" y="200" class="ui-det ui-am">ada@gmail.com</text>
+<rect x="1001" y="171" width="71" height="30" rx="8" class="ui-acard"/>
+<text x="1036.5" y="190.5" class="ui-btnt ui-at" text-anchor="middle">Unlink…</text>
+<line x1="792" y1="212" x2="1084" y2="212" class="ui-arule"/>
+<rect x="804" y="222" width="32" height="32" rx="8" class="ui-acard"/>
+<use href="#ui-github" x="811" y="229" width="18" height="18" class="ui-aink"/>
+<text x="848" y="235" class="ui-n ui-at">GitHub</text>
+<text x="848" y="252" class="ui-det ui-am">ada@users.noreply…</text>
+<rect x="1001" y="223" width="71" height="30" rx="8" class="ui-acard"/>
+<text x="1036.5" y="242.5" class="ui-btnt ui-at" text-anchor="middle">Unlink…</text>
+<text x="792" y="288" class="ui-caps ui-am">ADD A SIGN-IN</text>
+<rect x="792" y="296" width="292" height="104" rx="10" class="ui-none ui-arule"/>
+<rect x="804" y="306" width="32" height="32" rx="8" class="ui-acard"/>
+<use href="#ui-google" x="811" y="313" width="18" height="18"/>
+<text x="848" y="319" class="ui-n ui-at">Google</text>
+<text x="848" y="336" class="ui-det ui-am">1 connected</text>
+<rect x="945" y="307" width="127" height="30" rx="8" class="ui-acard"/>
+<text x="1008.5" y="326.5" class="ui-btnt ui-at" text-anchor="middle">Connect another</text>
+<line x1="792" y1="348" x2="1084" y2="348" class="ui-arule"/>
+<rect x="804" y="358" width="32" height="32" rx="8" class="ui-acard"/>
+<use href="#ui-microsoft" x="811" y="365" width="18" height="18"/>
+<text x="848" y="371" class="ui-n ui-at">Microsoft</text>
+<text x="848" y="388" class="ui-det ui-am">Not connected</text>
+<rect x="1001" y="359" width="71" height="30" rx="8" class="ui-acard"/>
+<text x="1036.5" y="378.5" class="ui-btnt ui-at" text-anchor="middle">Connect</text>
+<rect x="792" y="412" width="292" height="34" rx="8" class="ui-aok"/>
+<text x="804" y="433.5" class="ui-sm ui-aokt">Connected Google (ada@gmail.com).</text>
 </svg>
