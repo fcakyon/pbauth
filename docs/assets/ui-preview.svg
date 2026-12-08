@@ -138,7 +138,7 @@ text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto S
 
 <rect x="768" y="52" width="340" height="412" rx="14" class="ui-acard"/>
 <text x="792" y="98" class="ui-t ui-at">Sign-in accounts</text>
-<text x="792" y="120" class="ui-sm ui-am">Each one signs in to the same account.</text>
+<text x="792" y="120" class="ui-xs ui-am">Use any of these to sign in to the same account.</text>
 <text x="792" y="152" class="ui-caps ui-am">CONNECTED</text>
 <rect x="792" y="160" width="292" height="104" rx="10" class="ui-none ui-arule"/>
 <rect x="804" y="170" width="32" height="32" rx="8" class="ui-acard"/>
