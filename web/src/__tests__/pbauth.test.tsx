@@ -209,6 +209,20 @@ describe("SocialSignIn", () => {
 });
 
 describe("AuthCard", () => {
+  it("keeps the embedded sign-in region named and moves focus to the sign-up heading", async () => {
+    render(
+      <AuthCard client={fakeClient()} methods={METHODS} appearance="embedded" title={false} onAuthenticated={vi.fn()} />,
+    );
+    expect(screen.getByRole("region", { name: "Sign in" }).classList.contains("pbauth-card")).toBe(false);
+    expect(screen.getByRole("heading", { name: "Sign in" }).classList.contains("pbauth-sr-only")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    const heading = screen.getByRole("heading", { name: "Create your account" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(heading.classList.contains("pbauth-sr-only")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Sign in" })));
+  });
+
   it("fetches methods when none are given and signs in with identifier-first email", async () => {
     const client = fakeClient();
     const onAuthenticated = vi.fn();

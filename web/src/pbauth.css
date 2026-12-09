@@ -151,10 +151,14 @@
 
 /* Card */
 
-.pbauth-card {
+.pbauth-card,
+.pbauth-embedded {
   display: grid;
   gap: 20px;
   inline-size: 100%;
+}
+
+.pbauth-card {
   max-inline-size: 400px;
   padding: 28px 24px 24px;
   border: 1px solid var(--pbauth-border);
@@ -172,6 +176,10 @@
   justify-items: center;
   gap: 6px;
   text-align: center;
+}
+
+.pbauth-card__header:has(> .pbauth-sr-only:only-child) {
+  display: contents;
 }
 
 .pbauth-card__brand {
@@ -217,6 +225,9 @@
 .pbauth-card__footer {
   display: grid;
   gap: 6px;
+}
+
+.pbauth-card > .pbauth-card__footer {
   margin-inline: -24px;
   padding: 14px 24px;
   border-block-start: 1px solid var(--pbauth-border);

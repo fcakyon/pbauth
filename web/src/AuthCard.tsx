@@ -46,7 +46,10 @@ export type AuthCardProps = {
   theme?: Theme;
   /** brand is drawn above the title only when given, so the default card stays a plain title and options. */
   brand?: ReactNode;
-  title?: string;
+  /** Use embedded when the host page supplies the surrounding surface. */
+  appearance?: "card" | "embedded";
+  /** Pass false to keep the sign-in title available only to screen readers. */
+  title?: string | false;
   description?: ReactNode;
   /** verifyToken opens the card on email confirmation, as from a `?verify=` link. */
   verifyToken?: string;
@@ -97,6 +100,7 @@ export function AuthCard({
   methods,
   theme,
   brand,
+  appearance = "card",
   title,
   description,
   verifyToken,
@@ -893,7 +897,7 @@ export function AuthCard({
       );
     };
 
-    header = { title: signup ? m.signUpTitle : (title ?? m.signInTitle), subtitle: signup ? undefined : description };
+    header = { title: signup ? m.signUpTitle : (title === false ? m.signInTitle : (title ?? m.signInTitle)), subtitle: signup ? undefined : description };
     body =
       load.kind === "failed" && !methods ? (
         <>
@@ -965,7 +969,7 @@ export function AuthCard({
 
   return (
     <section
-      className={`pbauth pbauth-card${hasFooter ? " pbauth-card--banded" : ""}`}
+      className={`pbauth pbauth-${appearance}${appearance === "card" && hasFooter ? " pbauth-card--banded" : ""}`}
       data-pbauth-theme={cardTheme}
       data-phase={view}
       dir={resolvedDir}
@@ -974,7 +978,12 @@ export function AuthCard({
       <header className="pbauth-card__header">
         {brand ? <div className="pbauth-card__brand">{brand}</div> : null}
         {header.icon}
-        <h2 id={`${id}-title`} className="pbauth-card__title" ref={heading} tabIndex={-1}>
+        <h2
+          id={`${id}-title`}
+          className={view === "sign-in" && title === false ? "pbauth-sr-only" : "pbauth-card__title"}
+          ref={heading}
+          tabIndex={-1}
+        >
           {header.title}
         </h2>
         {header.subtitle ? <p className="pbauth-card__subtitle">{header.subtitle}</p> : null}

@@ -62,11 +62,18 @@ Every screen below renders from the built component library using real provider 
 | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | ![Sign in card with Continue as ada.lovelace@gmail.com, provider tiles, and Email Continue form](assets/screenshots/card-sign-in.webp) | ![Sign up card with six provider tiles, Email, optional Name, Password, and Create account](assets/screenshots/card-sign-up.webp) | ![Reset password card requesting an email to send a reset code](assets/screenshots/card-forgot.webp) |
 
+If your page supplies the sign-in heading and surface, render the controls directly on the page:
+
+```tsx
+<AuthCard client={client} appearance="embedded" title={false} onAuthenticated={onSignedIn} />
+```
+
 Every prop aside from `client` and `onAuthenticated` is optional:
 
 | Prop                                     | Default                | Effect                                                                |
 | ---------------------------------------- | ---------------------- | --------------------------------------------------------------------- |
 | `theme`                                  | `"auto"`               | Picks `"light"`, `"dark"`, or ancestor/OS theme                       |
+| `appearance`                             | `"card"`               | Use `"embedded"` to let the host set the width, padding, and background |
 | `layout`                                 | `"icons"`              | Renders logo tiles or full-width `"labels"` buttons                   |
 | `rememberedStyle`                        | `"inline"`             | Places the saved account `"inline"`, `"collapsed"`, or `"off"`        |
 | `returnTo`                               | current path and query | Same-site destination after provider redirect                         |
@@ -76,7 +83,7 @@ Every prop aside from `client` and `onAuthenticated` is optional:
 | `minPasswordLength`                      | from `/methods` or `8` | Minimum accepted password length                                      |
 | `methods`                                | fetched automatically  | Preloaded `PublicMethods` object to skip initial fetch                |
 | `locale`, `dir`, `messages`              | `"en"`, `"ltr"`        | Locale code or pack, Right-to-Left (RTL) override, and copy overrides |
-| `brand`, `title`, `description`, `legal` | no brand, `"Sign in"`  | Optional header mark, copy, and footer legal node                     |
+| `brand`, `title`, `description`, `legal` | no brand, `"Sign in"`  | Optional header mark, copy, and footer legal node. Pass `title={false}` to visually hide only the sign-in title.                     |
 
 ### Verify and reset with email OTP
 
