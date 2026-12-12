@@ -364,6 +364,8 @@ func handleOAuthExchange(e *core.RequestEvent, cfg Config, nextHandler http.Hand
 		return io.NopCloser(bytes.NewReader(payload)), nil
 	}
 
+	// The outer response is already gzipped by apis.Gzip(), so the inner one must stay plain.
+	innerReq.Header.Del("Accept-Encoding")
 	for _, hdr := range cfg.proofHeaders() {
 		innerReq.Header.Del(hdr)
 	}

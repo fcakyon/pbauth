@@ -508,10 +508,18 @@ func finalizeOAuth2Login(authEvent *core.RecordAuthRequestEvent, oauthEvent *cor
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if link != nil && link.GetString("email") != oauthEvent.OAuth2User.Email {
-		link.Set("email", oauthEvent.OAuth2User.Email)
-		if err := authEvent.App.Save(link); err != nil {
-			return err
+	if link != nil {
+		if email := oauthEvent.OAuth2User.Email; email == "" {
+			// Providers like Apple omit the email on repeat logins, so report the linked one.
+			oauthEvent.OAuth2User.Email = link.GetString("email")
+			if meta, ok := authEvent.Meta.(map[string]any); ok {
+				meta["email"] = oauthEvent.OAuth2User.Email
+			}
+		} else if link.GetString("email") != email {
+			link.Set("email", email)
+			if err := authEvent.App.Save(link); err != nil {
+				return err
+			}
 		}
 	}
 

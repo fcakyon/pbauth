@@ -1106,6 +1106,7 @@ type OAuthConfig = {
   urlCallback: (url: string) => void;
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
   requestKey: string;
+  headers?: Record<string, string>;
 };
 
 describe("createPBAuthClient", () => {
@@ -1113,7 +1114,10 @@ describe("createPBAuthClient", () => {
     const users = {
       authWithOAuth2: vi.fn(async (config: OAuthConfig): Promise<RecordAuthResponse> => {
         config.urlCallback("https://provider.example/auth?client_id=x");
-        return { ...AUTH, meta: { proof: "proof", owner: "", provider: "oidc2", email: "a@b.c" } };
+        if (config.headers?.[DEFAULT_PROOF_HEADER]) {
+          return { ...AUTH, meta: { proof: "proof", owner: "", provider: "oidc2", email: "a@b.c" } };
+        }
+        return { ...AUTH, meta: { email: AUTH.record.email } };
       }),
       listAuthMethods: vi.fn(),
       authWithPassword: vi.fn(async () => AUTH),
@@ -1419,6 +1423,21 @@ describe("createPBAuthClient", () => {
     expect(pb.send).toHaveBeenLastCalledWith("/api/auth/accounts/a%2Fb", { method: "DELETE", requestKey: null });
     expect(client.currentUserId()).toBe("me");
   });
+
+  it("remembers auth.meta.email on multi-account popup login", async () => {
+    const { users, client } = fakePb();
+    stubPopup();
+    users.authWithOAuth2.mockResolvedValueOnce({
+      token: "t",
+      record: { ...AUTH.record, email: "akyon@ee.bilkent.edu.tr" },
+      meta: { email: "fatihcagatayakyon@gmail.com" },
+    });
+    await client.signInWithProvider("google");
+    expect(client.readRememberedLogin()).toEqual({
+      email: "fatihcagatayakyon@gmail.com",
+      provider: "google",
+    });
+  });
 });
 
 describe("same-tab redirect flow", () => {
@@ -1426,7 +1445,7 @@ describe("same-tab redirect flow", () => {
     const pb = {
       collection: vi.fn(() => ({ authWithOAuth2: vi.fn(), authWithPassword: vi.fn(async () => AUTH) })),
       send: vi.fn(async (path: string, _options?: unknown): Promise<unknown> =>
-        path.endsWith("/methods") ? METHODS : AUTH,
+        path.endsWith("/methods") ? METHODS : { ...AUTH, meta: { email: AUTH.record.email } },
       ),
       cancelRequest: vi.fn(),
       authStore: { record: { id: "me" }, save: vi.fn() },
@@ -1624,6 +1643,64 @@ describe("same-tab redirect flow", () => {
     expect(await client.completeRedirect()).toEqual({ kind: "none" });
     expect(pb.send).not.toHaveBeenCalled();
     expect(here()).toBe("/#pbauth_ticket=T-popup&pbauth_mode=login");
+  });
+
+  it("remembers auth.meta.email instead of auth.record.email in redirect login", async () => {
+    const { pb, client } = redirectPb();
+    pb.send.mockResolvedValueOnce({
+      token: "t",
+      record: { ...AUTH.record, email: "akyon@ee.bilkent.edu.tr" },
+      meta: { email: "fatihcagatayakyon@gmail.com" },
+    });
+    const res = await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=T-multi-login&pbauth_mode=login&pbauth_provider=google",
+    );
+    expect(res).toMatchObject({ kind: "login", provider: "google" });
+    expect(client.readRememberedLogin()).toEqual({
+      email: "fatihcagatayakyon@gmail.com",
+      provider: "google",
+    });
+  });
+
+  it("clears a stale pendingMerge and rejects unowned or wrong-owner proofs during merge", async () => {
+    const { visited } = stubLocation("/settings");
+    const { pb, client } = redirectPb();
+
+    // proveSocialAccount without mergeProof clears stale pbauth.pendingMerge.
+    sessionStorage.setItem("pbauth.pendingMerge", "stale-merge");
+    void client.proveSocialAccount("google");
+    expect(visited().pathname).toBe("/api/auth/oauth/google/start");
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+
+    // completeRedirect with pendingMerge rejects an unowned proof (owner: "") instead of connecting it.
+    sessionStorage.setItem("pbauth.pendingMerge", "theirs");
+    pb.send.mockResolvedValueOnce(proofReply("", "unowned"));
+    const unowned = await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=C-merge-unowned&pbauth_mode=connect&pbauth_provider=google",
+    );
+    expect(unowned).toEqual({
+      kind: "error",
+      reason: "failed",
+      provider: "google",
+      message: "Choose a sign-in connected to your current account. Nothing changed.",
+    });
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+    expect(pb.send).toHaveBeenCalledTimes(1);
+
+    // completeRedirect with pendingMerge rejects a proof owned by another user instead of returning conflict.
+    sessionStorage.setItem("pbauth.pendingMerge", "theirs");
+    pb.send.mockResolvedValueOnce(proofReply("other", "someone-else"));
+    const wrongOwner = await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=C-merge-wrong&pbauth_mode=connect&pbauth_provider=google",
+    );
+    expect(wrongOwner).toEqual({
+      kind: "error",
+      reason: "failed",
+      provider: "google",
+      message: "Choose a sign-in connected to your current account. Nothing changed.",
+    });
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+    expect(pb.send).toHaveBeenCalledTimes(2);
   });
 });
 
