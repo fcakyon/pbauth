@@ -34,7 +34,7 @@ var (
 	ErrSSRFBlocked = errors.New("outbound fetch blocked by SSRF address policy")
 	// ErrInvalidCIMDClient indicates the remote client metadata document is malformed or invalid.
 	ErrInvalidCIMDClient = errors.New("invalid client metadata document")
-	// ErrCIMDUnavailable indicates the remote CIMD endpoint could not be reached or returned 5xx.
+	// ErrCIMDUnavailable indicates the remote CIMD endpoint could not be reached or returned 5xx, 403 or 429.
 	ErrCIMDUnavailable = errors.New("client metadata document unavailable")
 
 	blockedSSRFPrefixes = []netip.Prefix{

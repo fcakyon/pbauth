@@ -696,7 +696,7 @@ func (s *Server) resolveClient(ctx context.Context, clientID, clientIP string) (
 			return nil, fetchErr
 		}
 		// Callers return this error to unauthenticated clients, so hide the resolved IPs and dial errors.
-		s.app.Logger().Debug("CIMD fetch failed", "client_id", clientID, "error", fetchErr)
+		s.app.Logger().Info("CIMD fetch failed", "client_id", clientID, "error", fetchErr)
 		return nil, ErrCIMDUnavailable
 	}
 
