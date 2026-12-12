@@ -450,17 +450,3 @@ func validateClientMetadata(
 	}
 	return nil
 }
-
-func validateDCRMetadata(meta *ClientMetadata, maxRedirects int) error {
-	if meta == nil {
-		return errors.New("redirect_uris is required")
-	}
-	if err := validateClientMetadata(meta.ClientName, meta.ClientURI, meta.Scope, meta.RedirectURIs, meta.GrantTypes, meta.ResponseTypes, maxRedirects, false); err != nil {
-		return err
-	}
-	method := strings.TrimSpace(meta.TokenEndpointAuthMethod)
-	if method != "" && method != "none" && method != "client_secret_basic" && method != "client_secret_post" {
-		return fmt.Errorf("unsupported token_endpoint_auth_method %q", method)
-	}
-	return nil
-}
