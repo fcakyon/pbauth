@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -154,8 +155,9 @@ func TestCIMDLiveFetchPrecedenceSecurityAndFallback(t *testing.T) {
 			_, _ = w.Write([]byte(`{"client_id":"https://other.example/id.json","redirect_uris":["https://app.example/cb"]}`))
 		case "symmetric":
 			_, _ = w.Write([]byte(`{"client_id":"` + clientURL + `","token_endpoint_auth_method":"client_secret_post","redirect_uris":["https://app.example/cb"]}`))
-		case "503":
-			w.WriteHeader(http.StatusServiceUnavailable)
+		case "503", "403", "429":
+			status, _ := strconv.Atoi(mode.Load().(string))
+			w.WriteHeader(status)
 		default:
 			_, _ = w.Write([]byte(`{
 				"client_id":"` + clientURL + `",
@@ -242,12 +244,14 @@ func TestCIMDLiveFetchPrecedenceSecurityAndFallback(t *testing.T) {
 		}
 	}
 
-	// 3. 5xx / unavailable falls back cleanly to PredefinedClients.
-	clearClientCache()
-	mode.Store("503")
-	code, body = callReq(clientURL, "https://fallback.example/cb")
-	if code != http.StatusOK || body["client_name"] != "Offline Fallback Name" {
-		t.Fatalf("expected offline PredefinedClients fallback on 503, got %d %v", code, body)
+	// 3. 5xx, bot challenges and rate limits fall back cleanly to PredefinedClients.
+	for _, m := range []string{"503", "403", "429"} {
+		clearClientCache()
+		mode.Store(m)
+		code, body = callReq(clientURL, "https://fallback.example/cb")
+		if code != http.StatusOK || body["client_name"] != "Offline Fallback Name" {
+			t.Fatalf("expected offline PredefinedClients fallback on %s, got %d %v", m, code, body)
+		}
 	}
 
 	// 4. SSRF-blocked server without AllowLoopbackCIMDHTTP rejects loopback literal IP and never falls back.
@@ -266,6 +270,9 @@ func TestCIMDLiveFetchPrecedenceSecurityAndFallback(t *testing.T) {
 	ssrfMux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("SSRF blocked status = %d, want 400", rec.Code)
+	}
+	if desc := decodeJSONMap(t, rec.Body.Bytes())["error_description"].(string); strings.Contains(desc, "127.0.0.1") || strings.Contains(desc, "SSRF") {
+		t.Fatalf("error_description leaks the fetch failure: %q", desc)
 	}
 
 	// Verify SSRF client itself blocks dialing 127.0.0.1 when allowLoopback=false.

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -712,4 +713,20 @@ func toStringSlice(raw any) []string {
 		}
 	}
 	return out
+}
+
+func TestTokenRateLimitIgnoresCallerClientID(t *testing.T) {
+	_, _, h := setupOAuthTestApp(t, oauth.Config{PublicURL: "https://api.example.test"})
+	// 601 calls span at most two one-minute windows, so one window sees more than the 300 allowance.
+	for i := range 601 {
+		form := url.Values{"grant_type": {"authorization_code"}, "client_id": {fmt.Sprintf("unknown-%d", i)}}
+		req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			return
+		}
+	}
+	t.Fatal("a new client_id per call kept the token endpoint under its rate limit")
 }

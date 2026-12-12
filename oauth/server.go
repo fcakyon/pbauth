@@ -692,7 +692,12 @@ func (s *Server) resolveClient(ctx context.Context, clientID, clientIP string) (
 				return metadataToResolvedClient(pre, false), nil
 			}
 		}
-		return nil, fetchErr
+		if errors.Is(fetchErr, ErrInvalidCIMDClient) {
+			return nil, fetchErr
+		}
+		// Callers return this error to unauthenticated clients, so hide the resolved IPs and dial errors.
+		s.app.Logger().Debug("CIMD fetch failed", "client_id", clientID, "error", fetchErr)
+		return nil, ErrCIMDUnavailable
 	}
 
 	// Non-URL client_id: check persisted DCR/DB record first, then predefined non-URL aliases.
@@ -1202,9 +1207,6 @@ func verifyResolvedClientAuth(client *resolvedClient, clientSecret string) error
 
 func (s *Server) authenticateTokenClient(r *core.RequestEvent) (*resolvedClient, int, map[string]any) {
 	clientID, clientSecret, _, conflict := extractClientCredentials(r.Request)
-	if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown")+":"+clientID, 300) {
-		return nil, http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "token rate limit exceeded")
-	}
 	if conflict {
 		return nil, http.StatusBadRequest, oauthErrorBody("invalid_request", "conflicting client_id in Basic auth and form body")
 	}
@@ -1236,14 +1238,15 @@ func (s *Server) handleToken(r *core.RequestEvent) error {
 		return nil
 	}
 
+	// Key on the IP alone: a caller-chosen client_id would give each value a fresh budget and a key up to the body size.
+	if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown"), 300) {
+		writeCORSJSON(r.Response, http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "token rate limit exceeded"))
+		return nil
+	}
 	grantType := strings.TrimSpace(r.Request.Form.Get("grant_type"))
 	if grantType == GrantTypeJWTBearer {
 		if s.cfg.EnterpriseAuth == nil {
 			writeCORSJSON(r.Response, http.StatusBadRequest, oauthErrorBody("unsupported_grant_type", "jwt-bearer grant is not enabled"))
-			return nil
-		}
-		if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown"), 300) {
-			writeCORSJSON(r.Response, http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "token rate limit exceeded"))
 			return nil
 		}
 		return s.handleJWTBearerGrant(r)

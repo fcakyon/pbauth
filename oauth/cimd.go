@@ -247,7 +247,8 @@ func fetchCIMD(
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 500 {
+	// Bot challenges (403) and rate limits (429) say nothing about the document, so they count as outages.
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
 		return nil, fmt.Errorf("%w: status %d from %s", ErrCIMDUnavailable, resp.StatusCode, clientID)
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -285,9 +286,6 @@ func fetchCIMD(
 	if strings.HasPrefix(authMethod, "client_secret_") {
 		return nil, fmt.Errorf("%w: symmetric auth method %q is forbidden in CIMD", ErrInvalidCIMDClient, authMethod)
 	}
-	if authMethod != "none" {
-		authMethod = "none"
-	}
 
 	clientName := strings.TrimSpace(doc.ClientName)
 	if clientName == "" {
@@ -296,6 +294,12 @@ func fetchCIMD(
 	grantTypes := slices.Clone(doc.GrantTypes)
 	if len(grantTypes) == 0 {
 		grantTypes = []string{"authorization_code", "refresh_token"}
+	}
+	// The server never checks a declared client authentication method such as private_key_jwt, so it treats the
+	// client as public and drops jwt-bearer, which must authenticate confidential clients.
+	if authMethod != "none" {
+		authMethod = "none"
+		grantTypes = slices.DeleteFunc(grantTypes, func(gt string) bool { return gt == GrantTypeJWTBearer })
 	}
 	respTypes := slices.Clone(doc.ResponseTypes)
 	if len(respTypes) == 0 {
