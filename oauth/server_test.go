@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -272,9 +273,13 @@ func TestDCRRequestConsentCodeExchangeSmartScopesAndRevocation(t *testing.T) {
 		"token_endpoint_auth_method": "client_secret_basic",
 	}, http.StatusCreated)
 	clientID := dcrResp["client_id"].(string)
-	clientSecret := dcrResp["client_secret"].(string)
-	if dcrResp["client_name"] != "My CLI Tool" || clientID == "" || clientSecret == "" {
+	// A requested client_secret_basic is replaced with a public PKCE registration and no secret.
+	if _, hasSecret := dcrResp["client_secret"]; dcrResp["client_name"] != "My CLI Tool" || clientID == "" || hasSecret || dcrResp["token_endpoint_auth_method"] != "none" {
 		t.Fatalf("unexpected DCR response: %v", dcrResp)
+	}
+	asmDoc, _ := doJSONReq(t, h, http.MethodGet, "/.well-known/oauth-authorization-server", "", nil, http.StatusOK)
+	if !reflect.DeepEqual(asmDoc["token_endpoint_auth_methods_supported"], []any{"none"}) {
+		t.Fatalf("token_endpoint_auth_methods_supported = %v, want [none]", asmDoc["token_endpoint_auth_methods_supported"])
 	}
 
 	// 2. GET /oauth/request: unknown client or unregistered redirect never produces "back"
@@ -365,8 +370,8 @@ func TestDCRRequestConsentCodeExchangeSmartScopesAndRevocation(t *testing.T) {
 		t.Fatalf("unexpected approve redirect: %v", approveResp)
 	}
 
-	// 4. Token exchange with Basic auth (URL-encoded client_id) + omitted redirect_uri
-	basicAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(clientID)+":"+url.QueryEscape(clientSecret)))
+	// 4. Token exchange with Basic auth (URL-encoded client_id, empty secret) + omitted redirect_uri
+	basicAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(clientID)+":"))
 	// Conflicting Basic and form client_id fails with 400
 	doForm(t, h, "/oauth/token", url.Values{
 		"grant_type": {"authorization_code"},
@@ -712,4 +717,20 @@ func toStringSlice(raw any) []string {
 		}
 	}
 	return out
+}
+
+func TestTokenRateLimitIgnoresCallerClientID(t *testing.T) {
+	_, _, h := setupOAuthTestApp(t, oauth.Config{PublicURL: "https://api.example.test"})
+	// 601 calls span at most two one-minute windows, so one window sees more than the 300 allowance.
+	for i := range 601 {
+		form := url.Values{"grant_type": {"authorization_code"}, "client_id": {fmt.Sprintf("unknown-%d", i)}}
+		req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			return
+		}
+	}
+	t.Fatal("a new client_id per call kept the token endpoint under its rate limit")
 }

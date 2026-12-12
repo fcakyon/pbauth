@@ -55,6 +55,14 @@ func newMockEnterpriseIdP(t *testing.T) *mockEnterpriseIdP {
 		case "/jwks.json":
 			m.jwksFetchHits.Add(1)
 			m.writeJWKS(w)
+		case "/oauth/cimd-private-key-jwt.json":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"client_id":                  m.srv.URL + r.URL.Path,
+				"redirect_uris":              []string{"https://client.example/cb"},
+				"grant_types":                []string{"authorization_code", oauth.GrantTypeJWTBearer},
+				"token_endpoint_auth_method": "private_key_jwt",
+			})
 		default:
 			http.NotFound(w, r)
 		}
@@ -324,6 +332,12 @@ func TestSEP990IDJAGFlowsAndStrictValidation(t *testing.T) {
 	noGrant := baseClaims("jti-nogrant")
 	noGrant["client_id"] = cimdClientID
 	exchangeIDJAG(idp.signES256(t, oauth.IDJAGTokenType, noGrant), cimdClientID, "", "", http.StatusBadRequest)
+
+	// Client declaring private_key_jwt, which the server never checks, cannot use jwt-bearer
+	pkjClientID := idp.issuer() + "/oauth/cimd-private-key-jwt.json"
+	pkjClaims := baseClaims("jti-pkj")
+	pkjClaims["client_id"] = pkjClientID
+	exchangeIDJAG(idp.signES256(t, oauth.IDJAGTokenType, pkjClaims), pkjClientID, "", "", http.StatusBadRequest)
 
 	// Mismatched calling client_id
 	exchangeIDJAG(idp.signES256(t, oauth.IDJAGTokenType, baseClaims("jti-clicm")), "claude-connector", "", "", http.StatusBadRequest)

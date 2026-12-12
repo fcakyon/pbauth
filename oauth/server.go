@@ -439,11 +439,6 @@ func (s *Server) AuthorizationServerMetadata() map[string]any {
 		grantTypes = append(grantTypes, GrantTypeJWTBearer)
 	}
 
-	authMethods := []string{"none"}
-	if s.dcrEnabled {
-		authMethods = []string{"none", "client_secret_post", "client_secret_basic"}
-	}
-
 	doc := map[string]any{
 		"issuer":                                     base,
 		"authorization_endpoint":                     s.AuthorizeURL(),
@@ -454,7 +449,7 @@ func (s *Server) AuthorizationServerMetadata() map[string]any {
 		"response_types_supported":                   []string{"code"},
 		"response_modes_supported":                   []string{"query"},
 		"grant_types_supported":                      grantTypes,
-		"token_endpoint_auth_methods_supported":      authMethods,
+		"token_endpoint_auth_methods_supported":      []string{"none"},
 		"code_challenge_methods_supported":           []string{"S256"},
 		"client_id_metadata_document_supported":      true,
 		"authorization_response_iss_parameter_supported": true,
@@ -575,7 +570,7 @@ func (s *Server) handleRegister(r *core.RequestEvent) error {
 		writeCORSJSON(r.Response, http.StatusBadRequest, oauthErrorBody("invalid_client_metadata", "malformed JSON client metadata"))
 		return nil
 	}
-	if err := validateDCRMetadata(&meta, s.cfg.MaxDCRRedirectURIs); err != nil {
+	if err := validateClientMetadata(meta.ClientName, meta.ClientURI, meta.Scope, meta.RedirectURIs, meta.GrantTypes, meta.ResponseTypes, s.cfg.MaxDCRRedirectURIs, false); err != nil {
 		writeCORSJSON(r.Response, http.StatusBadRequest, oauthErrorBody("invalid_client_metadata", err.Error()))
 		return nil
 	}
@@ -586,9 +581,8 @@ func (s *Server) handleRegister(r *core.RequestEvent) error {
 	if len(meta.ResponseTypes) == 0 {
 		meta.ResponseTypes = []string{"code"}
 	}
-	if strings.TrimSpace(meta.TokenEndpointAuthMethod) == "" {
-		meta.TokenEndpointAuthMethod = "none"
-	}
+	// RFC 7591 lets the server replace requested metadata, so every registered client is public and uses S256 PKCE.
+	meta.TokenEndpointAuthMethod = "none"
 	meta.ClientName = cmp.Or(strings.TrimSpace(meta.ClientName), "Dynamic MCP Client")
 	meta.ClientURI = strings.TrimSpace(meta.ClientURI)
 	if strings.TrimSpace(meta.Scope) == "" {
@@ -598,12 +592,6 @@ func (s *Server) handleRegister(r *core.RequestEvent) error {
 	}
 
 	clientID := "dcr_" + randomHex(16)
-	var clientSecret string
-	var secretHash string
-	if meta.TokenEndpointAuthMethod == "client_secret_basic" || meta.TokenEndpointAuthMethod == "client_secret_post" {
-		clientSecret = "dcr_sec_" + randomHex(24)
-		secretHash = sha256Hex(clientSecret)
-	}
 
 	col, err := s.app.FindCollectionByNameOrId(s.collections.Clients)
 	if err != nil {
@@ -612,7 +600,6 @@ func (s *Server) handleRegister(r *core.RequestEvent) error {
 	}
 	rec := core.NewRecord(col)
 	rec.Set("client_id", clientID)
-	rec.Set("client_secret_hash", secretHash)
 	rec.Set("client_name", meta.ClientName)
 	rec.Set("client_uri", meta.ClientURI)
 	rec.Set("redirect_uris", meta.RedirectURIs)
@@ -639,10 +626,6 @@ func (s *Server) handleRegister(r *core.RequestEvent) error {
 	}
 	if meta.ClientURI != "" {
 		resp["client_uri"] = meta.ClientURI
-	}
-	if clientSecret != "" {
-		resp["client_secret"] = clientSecret
-		resp["client_secret_expires_at"] = 0
 	}
 	writeCORSJSON(r.Response, http.StatusCreated, resp)
 	return nil
@@ -692,7 +675,12 @@ func (s *Server) resolveClient(ctx context.Context, clientID, clientIP string) (
 				return metadataToResolvedClient(pre, false), nil
 			}
 		}
-		return nil, fetchErr
+		if errors.Is(fetchErr, ErrInvalidCIMDClient) {
+			return nil, fetchErr
+		}
+		// Callers return this error to unauthenticated clients, so hide the resolved IPs and dial errors.
+		s.app.Logger().Info("CIMD fetch failed", "client_id", clientID, "error", fetchErr)
+		return nil, ErrCIMDUnavailable
 	}
 
 	// Non-URL client_id: check persisted DCR/DB record first, then predefined non-URL aliases.
@@ -1202,9 +1190,6 @@ func verifyResolvedClientAuth(client *resolvedClient, clientSecret string) error
 
 func (s *Server) authenticateTokenClient(r *core.RequestEvent) (*resolvedClient, int, map[string]any) {
 	clientID, clientSecret, _, conflict := extractClientCredentials(r.Request)
-	if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown")+":"+clientID, 300) {
-		return nil, http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "token rate limit exceeded")
-	}
 	if conflict {
 		return nil, http.StatusBadRequest, oauthErrorBody("invalid_request", "conflicting client_id in Basic auth and form body")
 	}
@@ -1236,14 +1221,15 @@ func (s *Server) handleToken(r *core.RequestEvent) error {
 		return nil
 	}
 
+	// Key on the IP alone: a caller-chosen client_id would give each value a fresh budget and a key up to the body size.
+	if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown"), 300) {
+		writeCORSJSON(r.Response, http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "token rate limit exceeded"))
+		return nil
+	}
 	grantType := strings.TrimSpace(r.Request.Form.Get("grant_type"))
 	if grantType == GrantTypeJWTBearer {
 		if s.cfg.EnterpriseAuth == nil {
 			writeCORSJSON(r.Response, http.StatusBadRequest, oauthErrorBody("unsupported_grant_type", "jwt-bearer grant is not enabled"))
-			return nil
-		}
-		if !s.spend("token:"+cmp.Or(r.RealIP(), "unknown"), 300) {
-			writeCORSJSON(r.Response, http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "token rate limit exceeded"))
 			return nil
 		}
 		return s.handleJWTBearerGrant(r)

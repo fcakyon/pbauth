@@ -59,7 +59,9 @@ pbauth resolves `client_id` values across live CIMD metadata documents, bundled 
 | --------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Live CIMD fetch             | HTTPS URL `client_id` with non-root path                 | Exact `client_id` match, `64 KB` cap, `5s` timeout, zero redirects, SSRF private-IP blocking |
 | `PredefinedClients`         | Non-URL aliases or offline `ErrCIMDUnavailable` fallback | Defaults to `oauth.DefaultMCPClients()` (`Claude`, `Claude Code`, `ChatGPT`)                 |
-| Dynamic Client Registration | Clients created via `POST /oauth/register`               | HTTPS or loopback redirects capped by `MaxDCRRedirectURIs` (default `5`)                     |
+| Dynamic Client Registration | Clients created via `POST /oauth/register`               | HTTPS or loopback redirects capped by `MaxDCRRedirectURIs` (default `5`), always public (`none` plus S256 PKCE, no client secret) |
+
+A CIMD fetch counts as offline on network errors, `5xx`, `403`, and `429`. Clients see only `client metadata document unavailable`, so resolved addresses and dial errors stay out of responses.
 
 Loopback redirects for `localhost`, `127.0.0.1`, and `::1` follow RFC 8252 Section 7.3 and permit ephemeral ports even when a fixed port was registered. To test CIMD against a local test fixture, set `AllowLoopbackCIMDHTTP: true`.
 
@@ -113,6 +115,7 @@ Token exchange enforces these checks before issuing an access token:
 - **JWT claims and signature**: Verifies `typ == "oauth-id-jag+jwt"`, trusted `iss`, matching `aud` and `resource`, RSA (`>= 2048`) or EC P-256 keys from SSRF-safe JWKS discovery, `300s` lifetime, and `30s` clock skew
 - **Atomic replay defense**: Stores `(iss, jti)` inside the token transaction so assertions execute once
 - **Active local account**: Verifies `IsAuthorizedUser` and looks up existing records without auto-provisioning
+- **Public clients only**: pbauth does not verify `private_key_jwt` or other declared client authentication, so a CIMD client that declares one cannot use `jwt-bearer`
 
 ## Protect MCP and HTTP handlers
 
