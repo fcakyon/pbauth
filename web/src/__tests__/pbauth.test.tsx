@@ -1437,6 +1437,9 @@ describe("createPBAuthClient", () => {
       email: "fatihcagatayakyon@gmail.com",
       provider: "google",
     });
+    users.authWithOAuth2.mockResolvedValueOnce({ token: "t", record: AUTH.record, meta: { email: "" } });
+    await client.signInWithProvider("apple");
+    expect(client.readRememberedLogin()).toEqual({ email: AUTH.record.email, provider: "apple" });
   });
 });
 
@@ -1680,7 +1683,7 @@ describe("same-tab redirect flow", () => {
     );
     expect(unowned).toEqual({
       kind: "error",
-      reason: "failed",
+      reason: "wrong-account",
       provider: "google",
       message: "Choose a sign-in connected to your current account. Nothing changed.",
     });
@@ -1695,7 +1698,7 @@ describe("same-tab redirect flow", () => {
     );
     expect(wrongOwner).toEqual({
       kind: "error",
-      reason: "failed",
+      reason: "wrong-account",
       provider: "google",
       message: "Choose a sign-in connected to your current account. Nothing changed.",
     });

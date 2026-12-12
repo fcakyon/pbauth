@@ -76,8 +76,8 @@ export type ProveOptions = Omit<ProviderSignInOptions, "prompt"> & {
   mergeProof?: string;
 };
 
-/** RedirectError is why a same-tab provider sign-in came back without a ticket. */
-export type RedirectError = "cancelled" | "expired" | "failed";
+/** RedirectError is why a same-tab provider sign-in did not finish. "wrong-account" means a merge was confirmed with a sign-in from another account. */
+export type RedirectError = "cancelled" | "expired" | "failed" | "wrong-account";
 
 /** RedirectResult is what `completeRedirect()` found in the URL the provider returned to. */
 export type RedirectResult =

@@ -77,6 +77,7 @@ const REDIRECT_COPY: Record<RedirectError, (label: string) => string> = {
   cancelled: (label) => `${label} sign-in was cancelled. Nothing changed.`,
   expired: (label) => `${label} sign-in took too long and expired. Try again.`,
   failed: (label) => `${label} sign-in didn’t finish. Try again, or choose another way to sign in.`,
+  "wrong-account": () => "Choose a sign-in connected to your current account. Nothing changed.",
 };
 
 /**
@@ -216,7 +217,7 @@ export function createPBAuthClient(
       });
       if (mode === "login") {
         pb.authStore.save(auth.token, auth.record);
-        if (provider) remember(auth.meta?.email, provider);
+        if (provider) remember(auth.meta?.email || auth.record.email, provider);
         return { kind: "login", auth, provider };
       }
       // A connect never switches the session to the proved account, so ownership is checked before anything is saved.
@@ -227,9 +228,9 @@ export function createPBAuthClient(
       if (pending && !owned) {
         return {
           kind: "error",
-          reason: "failed",
+          reason: "wrong-account",
           provider,
-          message: "Choose a sign-in connected to your current account. Nothing changed.",
+          message: REDIRECT_COPY["wrong-account"](label),
         };
       }
       if (pending) {
@@ -307,7 +308,7 @@ export function createPBAuthClient(
       const opts = optionsOf<ProviderSignInOptions>(options);
       if (flow === "redirect") return start(provider, "login", opts);
       const auth = await oauth(provider, {}, opts.emailHint);
-      remember(auth.meta?.email, provider);
+      remember(auth.meta?.email || auth.record.email, provider);
       return auth;
     },
 
