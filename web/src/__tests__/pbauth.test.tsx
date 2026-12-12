@@ -1429,12 +1429,12 @@ describe("createPBAuthClient", () => {
     stubPopup();
     users.authWithOAuth2.mockResolvedValueOnce({
       token: "t",
-      record: { ...AUTH.record, email: "akyon@ee.bilkent.edu.tr" },
-      meta: { email: "fatihcagatayakyon@gmail.com" },
+      record: { ...AUTH.record, email: "ada@university.example" },
+      meta: { email: "ada.personal@gmail.com" },
     });
     await client.signInWithProvider("google");
     expect(client.readRememberedLogin()).toEqual({
-      email: "fatihcagatayakyon@gmail.com",
+      email: "ada.personal@gmail.com",
       provider: "google",
     });
     users.authWithOAuth2.mockResolvedValueOnce({ token: "t", record: AUTH.record, meta: { email: "" } });
@@ -1652,15 +1652,15 @@ describe("same-tab redirect flow", () => {
     const { pb, client } = redirectPb();
     pb.send.mockResolvedValueOnce({
       token: "t",
-      record: { ...AUTH.record, email: "akyon@ee.bilkent.edu.tr" },
-      meta: { email: "fatihcagatayakyon@gmail.com" },
+      record: { ...AUTH.record, email: "ada@university.example" },
+      meta: { email: "ada.personal@gmail.com" },
     });
     const res = await client.completeRedirect(
       "http://localhost:3000/#pbauth_ticket=T-multi-login&pbauth_mode=login&pbauth_provider=google",
     );
     expect(res).toMatchObject({ kind: "login", provider: "google" });
     expect(client.readRememberedLogin()).toEqual({
-      email: "fatihcagatayakyon@gmail.com",
+      email: "ada.personal@gmail.com",
       provider: "google",
     });
   });
