@@ -1,6 +1,10 @@
 package pbauth_test
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +15,8 @@ import (
 
 	"github.com/fcakyon/pbauth"
 	"github.com/fcakyon/pbauth/mockidp"
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/auth"
 	"github.com/pocketbase/pocketbase/tools/subscriptions"
@@ -606,5 +612,229 @@ func TestSameTabOAuthStaysOutOfActivityLogAndCapsReturnTo(t *testing.T) {
 		if strings.Contains(u, "login_hint") || strings.Contains(u, "code=") {
 			t.Fatalf("the activity log holds a sign-in URL: %q", u)
 		}
+	}
+}
+
+func runSameTabOAuthExchange(t *testing.T, h http.Handler, provider, code, mode, bearer string) map[string]any {
+	t.Helper()
+	startPath := "/api/auth/oauth/" + provider + "/start?return_to=%2Fapp"
+	if mode != "" {
+		startPath += "&mode=" + url.QueryEscape(mode)
+	}
+	startReq := httptest.NewRequest(http.MethodGet, startPath, nil)
+	startReq.Host = "app.example.test"
+	startRec := httptest.NewRecorder()
+	h.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusFound {
+		t.Fatalf("start status = %d, want 302; body=%s", startRec.Code, startRec.Body.String())
+	}
+	loc, err := url.Parse(startRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse start Location: %v", err)
+	}
+	stateCookie := findStateCookie(startRec)
+	if stateCookie == nil {
+		t.Fatal("missing __pbauth_oauth_state cookie")
+	}
+
+	cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code="+url.QueryEscape(code)+"&state="+url.QueryEscape(loc.Query().Get("state")), nil)
+	cbReq.Host = "app.example.test"
+	cbReq.AddCookie(stateCookie)
+	cbRec := httptest.NewRecorder()
+	h.ServeHTTP(cbRec, cbReq)
+	if cbRec.Code != http.StatusSeeOther {
+		t.Fatalf("callback status = %d, want 303; body=%s", cbRec.Code, cbRec.Body.String())
+	}
+	cbLoc, err := url.Parse(cbRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse callback Location: %v", err)
+	}
+	frag, _ := url.ParseQuery(cbLoc.Fragment)
+	ticket := frag.Get("pbauth_ticket")
+	if ticket == "" {
+		t.Fatalf("missing pbauth_ticket in callback fragment: %q", cbLoc.Fragment)
+	}
+
+	exResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/oauth/exchange", bearer, map[string]string{"ticket": ticket}, nil, http.StatusOK)
+	return exResp
+}
+
+func TestSameTabOAuthExchangeReturnsIdentityEmailInMeta(t *testing.T) {
+	idp := mockidp.New(t)
+	unverified := false
+	idp.Register("gh-primary", mockidp.User{
+		Subject:  "7101",
+		Email:    "primary@github.example",
+		Username: "primarygh",
+		Name:     "Primary User",
+	})
+	idp.Register("g-secondary", mockidp.User{
+		Subject: "sub-sec-g",
+		Email:   "secondary@gmail.com",
+		Name:    "Secondary Google",
+	})
+	idp.Register("g-sec-empty", mockidp.User{
+		Subject:       "sub-sec-g",
+		Email:         "ignored@gmail.com",
+		EmailVerified: &unverified,
+		Name:          "Secondary Google",
+	})
+
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+	})
+
+	// 1. Create primary user via GitHub.
+	ghAuth := runSameTabOAuthExchange(t, h, "github", "gh-primary", "login", "")
+	token, _ := ghAuth["token"].(string)
+	ghRecord, _ := ghAuth["record"].(map[string]any)
+	userID, _ := ghRecord["id"].(string)
+	if ghRecord["email"] != "primary@github.example" || userID == "" {
+		t.Fatalf("unexpected GitHub auth record: %v", ghRecord)
+	}
+
+	// 2. Link secondary Google account via connect flow.
+	proofResp := runSameTabOAuthExchange(t, h, "google", "g-secondary", "connect", token)
+	proof, _ := proofResp["meta"].(map[string]any)["proof"].(string)
+	if proof == "" {
+		t.Fatalf("expected proof in connect exchange meta: %v", proofResp)
+	}
+	connResp, _ := doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", token, map[string]any{"proof": proof}, nil, http.StatusOK)
+	if len(connResp["accounts"].([]any)) != 2 {
+		t.Fatalf("expected 2 linked accounts after connect, got %v", connResp["accounts"])
+	}
+
+	// 3. Sign in via same-tab OAuth using the secondary Google account.
+	secResp := runSameTabOAuthExchange(t, h, "google", "g-secondary", "login", "")
+	secRecord, _ := secResp["record"].(map[string]any)
+	secMeta, _ := secResp["meta"].(map[string]any)
+	if secRecord["id"] != userID || secRecord["email"] != "primary@github.example" {
+		t.Fatalf("unexpected record on secondary Google login: %v", secRecord)
+	}
+	if secMeta["email"] != "secondary@gmail.com" {
+		t.Fatalf("meta.email = %v, want secondary@gmail.com", secMeta["email"])
+	}
+
+	// 4. Repeat login with empty OAuth2User.Email keeps _externalAuths.email and backfills meta.email.
+	repeatResp := runSameTabOAuthExchange(t, h, "google", "g-sec-empty", "login", "")
+	repeatRecord, _ := repeatResp["record"].(map[string]any)
+	repeatMeta, _ := repeatResp["meta"].(map[string]any)
+	if repeatRecord["id"] != userID || repeatRecord["email"] != "primary@github.example" {
+		t.Fatalf("unexpected record on repeat empty-email login: %v", repeatRecord)
+	}
+	if repeatMeta["email"] != "secondary@gmail.com" {
+		t.Fatalf("repeat login meta.email = %v, want secondary@gmail.com", repeatMeta["email"])
+	}
+
+	link, err := app.FindFirstExternalAuthByExpr(dbx.HashExp{
+		"provider":   pbauth.ProviderGoogle,
+		"providerId": "sub-sec-g",
+	})
+	if err != nil {
+		t.Fatalf("find linked Google identity: %v", err)
+	}
+	if got := link.GetString("email"); got != "secondary@gmail.com" {
+		t.Fatalf("_externalAuths.email = %q, want secondary@gmail.com", got)
+	}
+}
+
+func TestSameTabOAuthExchangeStripsAcceptEncodingUnderGzip(t *testing.T) {
+	idp := mockidp.New(t)
+	idp.Register("g-gzip", mockidp.User{
+		Subject: "sub-gzip-1",
+		Email:   "gzip@gmail.com",
+		Name:    "Gzip User",
+	})
+
+	app := newClonedTestApp(t)
+	cfg := pbauth.Config{
+		Providers: idp.Providers(),
+	}
+	pbauth.Register(app, cfg)
+	if err := pbauth.ApplySettings(app, cfg); err != nil {
+		t.Fatalf("apply settings: %v", err)
+	}
+	app.Settings().RateLimits.Enabled = false
+
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatalf("new router: %v", err)
+	}
+	router.Bind(apis.Gzip())
+	if err := app.OnServe().Trigger(&core.ServeEvent{App: app, Router: router}); err != nil {
+		t.Fatalf("trigger OnServe: %v", err)
+	}
+	h, err := router.BuildMux()
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+
+	startReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth/google/start?return_to=%2Fapp", nil)
+	startReq.Host = "app.example.test"
+	startRec := httptest.NewRecorder()
+	h.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusFound {
+		t.Fatalf("start status = %d, want 302", startRec.Code)
+	}
+	loc, err := url.Parse(startRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse start location: %v", err)
+	}
+	stateCookie := findStateCookie(startRec)
+	if stateCookie == nil {
+		t.Fatal("missing oauth state cookie")
+	}
+
+	cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth2-redirect?code=g-gzip&state="+url.QueryEscape(loc.Query().Get("state")), nil)
+	cbReq.Host = "app.example.test"
+	cbReq.AddCookie(stateCookie)
+	cbRec := httptest.NewRecorder()
+	h.ServeHTTP(cbRec, cbReq)
+	if cbRec.Code != http.StatusSeeOther {
+		t.Fatalf("callback status = %d, want 303", cbRec.Code)
+	}
+	cbLoc, err := url.Parse(cbRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse callback location: %v", err)
+	}
+	frag, _ := url.ParseQuery(cbLoc.Fragment)
+	ticket := frag.Get("pbauth_ticket")
+
+	body, err := json.Marshal(map[string]string{"ticket": ticket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exReq := httptest.NewRequest(http.MethodPost, "/api/auth/oauth/exchange", bytes.NewReader(body))
+	exReq.Header.Set("Content-Type", "application/json")
+	exReq.Header.Set("Accept-Encoding", "gzip")
+	exRec := httptest.NewRecorder()
+	h.ServeHTTP(exRec, exReq)
+	if exRec.Code != http.StatusOK {
+		t.Fatalf("exchange status = %d, want 200; body=%s", exRec.Code, exRec.Body.String())
+	}
+	if ce := exRec.Header().Get("Content-Encoding"); ce != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", ce)
+	}
+
+	gr, err := gzip.NewReader(bytes.NewReader(exRec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("gzip.NewReader failed: %v", err)
+	}
+	raw, err := io.ReadAll(gr)
+	if err != nil {
+		t.Fatalf("read gzip body failed: %v", err)
+	}
+	if err := gr.Close(); err != nil {
+		t.Fatalf("close gzip reader failed: %v", err)
+	}
+
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("single-gzip decoded body is not valid JSON: %v; raw=%q", err, string(raw))
+	}
+	recObj, _ := out["record"].(map[string]any)
+	metaObj, _ := out["meta"].(map[string]any)
+	if tok, _ := out["token"].(string); tok == "" || recObj["email"] != "gzip@gmail.com" || metaObj["email"] != "gzip@gmail.com" {
+		t.Fatalf("unexpected decoded gzip payload: %v", out)
 	}
 }

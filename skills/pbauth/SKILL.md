@@ -13,15 +13,16 @@ Run the zero-dependency static auditor (add `--url http://127.0.0.1:8090` when a
 
 ```bash
 node skills/pbauth/scripts/audit-repo.mjs /path/to/repo
+node skills/pbauth/scripts/audit-repo.mjs /path/to/repo --fix
 node skills/pbauth/scripts/audit-repo.mjs /path/to/repo --url http://127.0.0.1:8090
 ```
 
-It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hint` 1-click remembered login, missing `prompt=select_account`, broad `Path: "/"` OAuth cookies, missing `Cache-Control` headers, missing Microsoft `xms_edov` (`any_verified`) checks, outdated PocketBase versions (`< v0.40.6`), heavy auth stacks (`~130 MiB` to `3 GB`) alongside PocketBase + `pbauth` (`~37 MiB`), and repeated `tests.NewTestApp(t.TempDir())` calls in `*_test.go` without a pre-migrated `templateDir` / `sync.Once` template pattern.
+It flags outdated or mismatched `github.com/fcakyon/pbauth` and `pocketbase-auth` dependencies, missing `pbauth.RegisterMigrations()` calls alongside `pbauth.Register(...)`, remembered OAuth logins saving `record.email` instead of preferring `auth.meta?.email`, popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hint` 1-click remembered login, missing `prompt=select_account`, broad `Path: "/"` OAuth cookies, missing `Cache-Control` headers, missing Microsoft `xms_edov` (`any_verified`) checks, outdated PocketBase versions (`< v0.40.6`), heavy auth stacks (`~130 MiB` to `3 GB`) alongside PocketBase + `pbauth` (`~37 MiB`), and repeated `tests.NewTestApp(t.TempDir())` calls in `*_test.go` without a pre-migrated `templateDir` / `sync.Once` template pattern. Passing `--fix` (or calling `fixRepo`) automatically updates `go.mod` and `package.json` to the target `pbauth` release, rewrites remembered OAuth `record.email` calls to prefer `auth.meta?.email`, and emits `fixed` plus `agentInstructions` for any remaining steps.
 
 ## 2. Go backend setup (PocketBase v0.40.6)
 
 1. Add or upgrade dependencies: `go get github.com/pocketbase/pocketbase@v0.40.6 github.com/fcakyon/pbauth@latest`
-2. Call `pbauth.RegisterMigrations()` before `app.Bootstrap()`.
+2. Call `pbauth.RegisterMigrations()` before `app.Bootstrap()` so `_externalAuths` gets the non-unique `(collectionRef, recordRef, provider)` index and `email` column during migrations (preserving linked identity emails even when repeat OAuth logins omit email).
 3. Call `pbauth.Register(app, cfg)` with `pbauth.Config`:
    - Leave `Providers: nil` to auto-load configured providers from environment variables (`GOOGLE_CLIENT_*`, `MICROSOFT_CLIENT_*`, `GITHUB_CLIENT_*`, `APPLE_CLIENT_*` or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`, `HF_CLIENT_*`, `CHATGPT_CLIENT_*`).
    - Use `AllowedProviders` to restrict which canonical or PocketBase names (`google`, `microsoft`, `github`, `apple`, `huggingface`/`oidc`, `chatgpt`/`oidc2`) the app accepts.
@@ -45,6 +46,7 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 3. Render `<AuthCard client={client} onAuthenticated={...} />` (`brand` omitted by default, compact single-row `1..6` provider grids, solid hero remembered login, editable identifier-first email reveal, tinted footer band, 6-digit OTP verification/reset by default, optional passwordless OTP, and built-in `en` plus tree-shakeable `pocketbase-auth/locales/*` packs with `PBAuthProvider` and RTL support). Dedicated routes can wrap it in `<AuthPage>` with an optional `<AuthFeaturePanel>`. It finishes a same-tab redirect only while mounted on the return page, so a header **Sign in** goes to a sign-in page, or the app owns the return for a dialog. Read "Who finishes the redirect on the return page" in the [integration reference](references/integration.md) for both patterns and their acceptance checks.
 4. Render `<LinkedAccounts client={client} />` inside authenticated settings so users can view, add (multiple accounts per provider when allowed), and safely unlink providers.
 5. Never read `localStorage` saved login metadata before verified authentication or trust it for authorization.
+6. In custom OAuth exchange or remembered-login handlers outside `createPBAuthClient(pb)`, always prefer `(typeof auth.meta?.email === "string" && auth.meta.email.trim()) || auth.record.email` (or `meta?.email`) over `auth.record.email` alone. Multi-account sign-ins return the primary user's email in `record.email` and the linked identity's email in `meta.email`, while email-password logins keep `auth.record.email`.
 
 ## 5. OAuth 2.1 server and MCP setup (`pbauth/oauth` + `pocketbase-auth/oauth`)
 

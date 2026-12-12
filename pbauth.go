@@ -508,10 +508,32 @@ func finalizeOAuth2Login(authEvent *core.RecordAuthRequestEvent, oauthEvent *cor
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if link != nil && link.GetString("email") != oauthEvent.OAuth2User.Email {
-		link.Set("email", oauthEvent.OAuth2User.Email)
-		if err := authEvent.App.Save(link); err != nil {
-			return err
+	if link != nil {
+		rawEmail := oauthEvent.OAuth2User.Email
+		email := strings.TrimSpace(rawEmail)
+		if email != "" {
+			if rawEmail != email {
+				oauthEvent.OAuth2User.Email = email
+				if meta, ok := authEvent.Meta.(map[string]any); ok && meta != nil {
+					meta["email"] = email
+				}
+			}
+			if link.GetString("email") != email {
+				link.Set("email", email)
+				if err := authEvent.App.Save(link); err != nil {
+					return err
+				}
+			}
+		} else if savedEmail := strings.TrimSpace(link.GetString("email")); savedEmail != "" {
+			oauthEvent.OAuth2User.Email = savedEmail
+			if meta, ok := authEvent.Meta.(map[string]any); ok && meta != nil {
+				meta["email"] = savedEmail
+			}
+		} else if rawEmail != "" {
+			oauthEvent.OAuth2User.Email = ""
+			if meta, ok := authEvent.Meta.(map[string]any); ok && meta != nil {
+				meta["email"] = ""
+			}
 		}
 	}
 

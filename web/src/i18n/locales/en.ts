@@ -112,6 +112,11 @@ export const en: PBAuthLocalePack = {
     connectedSuccess: "Connected {provider}{emailSuffix}.",
     mergedSuccess: "Combined both accounts.",
     unlinkedSuccess: "Unlinked {provider}{emailSuffix}.",
+    mergeConfirmHeading: "Combine accounts?",
+    mergeConfirmPrompt:
+      "This {provider}{emailSuffix} sign-in already belongs to another account. Confirm one of your current sign-ins to combine them.",
+    mergeConfirmWithButton: "Confirm with {provider}{emailSuffix}",
+    cancelButton: "Cancel",
 
     redirectCancelled: "{provider} sign-in was cancelled. Nothing changed.",
     redirectExpired: "{provider} sign-in took too long and expired. Try again.",

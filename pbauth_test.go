@@ -1153,26 +1153,26 @@ func TestOnAccountProofReservedProtectionAndOnAccountConnect(t *testing.T) {
 				sawOwnedOwner = true
 			}
 			return map[string]any{
-					// Reserved overrides MUST be ignored
-					"provider": "spoofed",
-					"identity": "spoofed",
-					"email":    "spoofed@evil.test",
-					"owner":    "spoofed-owner",
-					"exp":      int64(1),
-					"iat":      int64(1),
-					"nbf":      int64(1),
-					"sub":      "spoofed-sub",
-					// Custom claims preserved
-					"custom_scope": "read:org",
-				}, map[string]any{
-					// Reserved meta overrides MUST be ignored
-					"proof":    "spoofed-proof",
-					"owner":    "spoofed-owner",
-					"email":    "spoofed@evil.test",
-					"provider": "spoofed",
-					// Custom meta preserved
-					"workspace": "acme",
-				}, nil
+				// Reserved overrides MUST be ignored
+				"provider": "spoofed",
+				"identity": "spoofed",
+				"email":    "spoofed@evil.test",
+				"owner":    "spoofed-owner",
+				"exp":      int64(1),
+				"iat":      int64(1),
+				"nbf":      int64(1),
+				"sub":      "spoofed-sub",
+				// Custom claims preserved
+				"custom_scope": "read:org",
+			}, map[string]any{
+				// Reserved meta overrides MUST be ignored
+				"proof":    "spoofed-proof",
+				"owner":    "spoofed-owner",
+				"email":    "spoofed@evil.test",
+				"provider": "spoofed",
+				// Custom meta preserved
+				"workspace": "acme",
+			}, nil
 		},
 		OnAccountConnect: func(tx core.App, canonical *core.Record, claims map[string]any, extra json.RawMessage) error {
 			connectClaimScope, _ = claims["custom_scope"].(string)
@@ -1232,5 +1232,83 @@ func TestOnAccountProofReservedProtectionAndOnAccountConnect(t *testing.T) {
 	oauthSignIn(t, h, pbauth.ProviderGitHub, "gh-owned", mainTok, true, http.StatusOK)
 	if !sawOwnedOwner {
 		t.Fatalf("expected OnAccountProof to receive non-nil owner record")
+	}
+}
+
+func TestEmptyRepeatOAuthEmailPreservesLinkedEmailAndBackfillsProofAndSync(t *testing.T) {
+	idp := mockidp.New(t)
+	unverified := false
+	idp.Register("gh-main", mockidp.User{Subject: "9201", Email: "primary@github.example", Username: "ghmain"})
+	idp.Register("g-link", mockidp.User{Subject: "sub-link-g", Email: "secondary@gmail.com"})
+	idp.Register("g-link-empty", mockidp.User{Subject: "sub-link-g", Email: "ignored@gmail.com", EmailVerified: &unverified})
+
+	var syncedEmails []string
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+		OnUserSync: func(app core.App, record *core.Record, oauthUser *auth.AuthUser, isNew bool) error {
+			syncedEmails = append(syncedEmails, oauthUser.Email)
+			return nil
+		},
+	})
+
+	mainAuth := oauthSignIn(t, h, pbauth.ProviderGitHub, "gh-main", "", false, http.StatusOK)
+	mainTok := mainAuth["token"].(string)
+	mainID := mainAuth["record"].(map[string]any)["id"].(string)
+
+	// Connect secondary Google identity with email.
+	proofMeta := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-link", mainTok, true, http.StatusOK)["meta"].(map[string]any)
+	doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", mainTok, map[string]any{
+		"proof": proofMeta["proof"],
+	}, nil, http.StatusOK)
+
+	// 1. Repeat OAuth login with empty OAuth2User.Email backfills OnUserSync and meta.email without erasing _externalAuths.email.
+	repeatAuth := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-link-empty", "", false, http.StatusOK)
+	if len(syncedEmails) == 0 || syncedEmails[len(syncedEmails)-1] != "secondary@gmail.com" {
+		t.Fatalf("OnUserSync received %v, want trailing secondary@gmail.com", syncedEmails)
+	}
+	if got := repeatAuth["meta"].(map[string]any)["email"]; got != "secondary@gmail.com" {
+		t.Fatalf("repeat auth meta.email = %v, want secondary@gmail.com", got)
+	}
+
+	// 2. handleAccountProof for the linked identity with empty OAuth2User.Email falls back to identity email in both meta and JWT claims.
+	emptyProofResp := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-link-empty", mainTok, true, http.StatusOK)
+	emptyProofMeta := emptyProofResp["meta"].(map[string]any)
+	if emptyProofMeta["email"] != "secondary@gmail.com" {
+		t.Fatalf("proof meta.email = %v, want secondary@gmail.com", emptyProofMeta["email"])
+	}
+	mainRec, err := app.FindRecordById("users", mainID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsedClaims, err := security.ParseJWT(emptyProofMeta["proof"].(string), mainRec.TokenKey()+"pbauth-account-proof")
+	if err != nil {
+		t.Fatalf("parse proof JWT: %v", err)
+	}
+	if parsedClaims["email"] != "secondary@gmail.com" {
+		t.Fatalf("proof JWT email = %v, want secondary@gmail.com", parsedClaims["email"])
+	}
+
+	// 3. connectAccountHandler does not overwrite a saved link email with an empty proof email.
+	emptyEmailProof, err := security.NewJWT(jwt.MapClaims{
+		"provider": pbauth.ProviderGoogle,
+		"identity": "sub-link-g",
+		"email":    "",
+		"owner":    mainID,
+	}, mainRec.TokenKey()+"pbauth-account-proof", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connRes, _ := doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", mainTok, map[string]any{
+		"proof": emptyEmailProof,
+	}, nil, http.StatusOK)
+	var gotGoogleEmail string
+	for _, raw := range connRes["accounts"].([]any) {
+		m := raw.(map[string]any)
+		if m["provider"] == "google" {
+			gotGoogleEmail, _ = m["email"].(string)
+		}
+	}
+	if gotGoogleEmail != "secondary@gmail.com" {
+		t.Fatalf("connect overwrote saved identity email to %q, want secondary@gmail.com", gotGoogleEmail)
 	}
 }

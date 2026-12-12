@@ -101,6 +101,9 @@ export function createPBAuthClient(
 ): PBAuthClient {
   const users = () => pb.collection(collection);
   let inflightMethods: Promise<PublicMethods> | null = null;
+  let lastAccounts: ConnectedAccount[] = [];
+  const oauthEmail = (auth: RecordAuthResponse): unknown =>
+    (typeof auth.meta?.email === "string" && auth.meta.email.trim()) || auth.record?.email;
   const remember = (email: unknown, provider: ProviderId | "email") =>
     saveRemembered(storage, rememberKey, typeof email === "string" && email ? { email, provider } : null);
 
@@ -215,23 +218,33 @@ export function createPBAuthClient(
         requestKey: null,
       });
       if (mode === "login") {
+        session()?.removeItem(MERGE_KEY);
         pb.authStore.save(auth.token, auth.record);
-        if (provider) remember(auth.record.email, provider);
+        if (provider) remember(oauthEmail(auth), provider);
         return { kind: "login", auth, provider };
       }
       // A connect never switches the session to the proved account, so ownership is checked before anything is saved.
       const proof = proofOf(auth, provider ?? "google");
-      const mine = !proof.owner || proof.owner === pb.authStore.record?.id;
       const pending = session()?.getItem(MERGE_KEY) ?? "";
       session()?.removeItem(MERGE_KEY);
-      if (!mine) return { kind: "connect", proof, conflict: true };
-      if (pending && proof.owner) {
+      if (pending) {
+        if (!proof.owner || proof.owner !== pb.authStore.record?.id) {
+          return {
+            kind: "error",
+            reason: "failed",
+            provider,
+            message: "Choose a sign-in connected to your current account. Nothing changed.",
+          };
+        }
         await connectSocialAccount(pending, { currentProof: proof.proof, merge: true });
         return { kind: "connect", proof, conflict: false, merged: true };
       }
+      const mine = !proof.owner || proof.owner === pb.authStore.record?.id;
+      if (!mine) return { kind: "connect", proof, conflict: true };
       await connectSocialAccount(proof.proof);
       return { kind: "connect", proof, conflict: false };
     } catch (error) {
+      session()?.removeItem(MERGE_KEY);
       const verb = mode === "login" ? `Sign in with ${label}` : label;
       return {
         kind: "error",
@@ -299,7 +312,7 @@ export function createPBAuthClient(
       const opts = optionsOf<ProviderSignInOptions>(options);
       if (flow === "redirect") return start(provider, "login", opts);
       const auth = await oauth(provider, {}, opts.emailHint);
-      remember(auth.record.email, provider);
+      remember(oauthEmail(auth), provider);
       return auth;
     },
 
@@ -364,8 +377,22 @@ export function createPBAuthClient(
 
     async listConnectedAccounts(signal) {
       const raw = await pb.send<AccountsList>(`${routePrefix}/accounts`, { signal, requestKey: null });
+      const accounts = raw.accounts.map((a): ConnectedAccount => ({ ...a, provider: toPBProvider(a.provider) }));
+      lastAccounts = accounts;
+      const saved = readRemembered(storage, rememberKey);
+      if (saved && saved.provider !== "email") {
+        const providerAccounts = accounts.filter((a) => toProviderId(a.provider) === saved.provider);
+        if (!providerAccounts.some((a) => a.email && a.email.toLowerCase() === saved.email.toLowerCase())) {
+          const withEmail = providerAccounts.filter((a) => Boolean(a.email));
+          if (withEmail.length === 1 && providerAccounts.length === 1) {
+            saveRemembered(storage, rememberKey, { provider: saved.provider, email: withEmail[0].email });
+          } else if (providerAccounts.every((a) => Boolean(a.email))) {
+            saveRemembered(storage, rememberKey, null);
+          }
+        }
+      }
       return {
-        accounts: raw.accounts.map((a): ConnectedAccount => ({ ...a, provider: toPBProvider(a.provider) })),
+        accounts,
         providers: pbKeyed(raw.providers),
         max_per_provider: pbKeyed(raw.max_per_provider),
       };
@@ -375,6 +402,7 @@ export function createPBAuthClient(
       const { mergeProof, ...opts } = optionsOf<ProveOptions>(options);
       if (flow === "redirect") {
         if (mergeProof) session()?.setItem(MERGE_KEY, mergeProof);
+        else session()?.removeItem(MERGE_KEY);
         return start(provider, "connect", opts);
       }
       return proofOf(await oauth(provider, { headers: { [proofHeader]: "1" } }, opts.emailHint), provider);
@@ -384,6 +412,23 @@ export function createPBAuthClient(
 
     async disconnectSocialAccount(id) {
       await pb.send(`${routePrefix}/accounts/${encodeURIComponent(id)}`, { method: "DELETE", requestKey: null });
+      const removed = lastAccounts.find((a) => a.id === id);
+      if (removed) {
+        lastAccounts = lastAccounts.filter((a) => a.id !== id);
+        const saved = readRemembered(storage, rememberKey);
+        if (saved && saved.provider === toProviderId(removed.provider)) {
+          const matchesRemoved = removed.email && saved.email.toLowerCase() === removed.email.toLowerCase();
+          const hasMatchingRemaining = lastAccounts.some(
+            (a) =>
+              toProviderId(a.provider) === saved.provider &&
+              a.email &&
+              a.email.toLowerCase() === saved.email.toLowerCase(),
+          );
+          if (matchesRemoved || (!removed.email && !hasMatchingRemaining)) {
+            saveRemembered(storage, rememberKey, null);
+          }
+        }
+      }
     },
 
     readRememberedLogin: () => readRemembered(storage, rememberKey),
@@ -407,11 +452,13 @@ export function createPBAuthClient(
         let pending = exchanges.get(ticket);
         if (!pending) {
           const mode = fragment.get("pbauth_mode") === "connect" ? "connect" : "login";
+          if (mode === "login") session()?.removeItem(MERGE_KEY);
           pending = exchange(ticket, mode, toProviderId(fragment.get("pbauth_provider") ?? ""));
           exchanges.set(ticket, pending);
         }
         return pending;
       }
+      session()?.removeItem(MERGE_KEY);
       const why: RedirectError = reason === "cancelled" || reason === "expired" ? reason : "failed";
       const provider = toProviderId(url.searchParams.get("auth_provider") ?? "");
       return Promise.resolve({

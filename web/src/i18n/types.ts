@@ -117,6 +117,10 @@ export type PBAuthMessages = {
   connectedSuccess: string;
   mergedSuccess: string;
   unlinkedSuccess: string;
+  mergeConfirmHeading: string;
+  mergeConfirmPrompt: string;
+  mergeConfirmWithButton: string;
+  cancelButton: string;
 
   // Redirect & Error messages
   redirectCancelled: string;

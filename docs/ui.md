@@ -79,6 +79,9 @@ Every prop aside from `client` and `onAuthenticated` is optional:
 | `returnTo`                               | current path and query | Same-site destination after provider redirect                         |
 | `initialPhase`                           | `"sign-in"`            | Opens `"sign-in"`, `"sign-up"`, `"forgot"`, or `"otp-request"`        |
 | `initialEmail`                           | none                   | Prefills the email field before user input                            |
+| `emailFlow`                              | `"split"`              | Uses identifier-first `"split"` email sign-in or shows email and password together with `"combined"` |
+| `nameField`                              | `true`                 | Includes the optional name field in `"sign-up"`. Pass `false` to omit it |
+| `signupTerms`                            | none                   | Required checkbox node shown above the submit button in `"sign-up"`   |
 | `verifyToken`, `resetToken`              | none                   | Confirms a verification link or opens new-password entry              |
 | `minPasswordLength`                      | from `/methods` or `8` | Minimum accepted password length                                      |
 | `methods`                                | fetched automatically  | Preloaded `PublicMethods` object to skip initial fetch                |
@@ -226,6 +229,19 @@ Place `<LinkedAccounts />` in account settings so signed-in people can view conn
 ![LinkedAccounts card listing connected Google and GitHub accounts above Add a sign-in options](assets/screenshots/linked.webp)
 
 The final remaining sign-in locks to a neutral **Connected** badge until another login is added or password unlinking is enabled. Read [link several sign-ins to one account](linking.md) for server proof verification, `OnAccountConnect`, and `OnMerge`.
+
+Every prop aside from `client` is optional:
+
+| Prop                          | Default               | Effect                                                                                                      |
+| ----------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `theme`                       | `"auto"`              | Picks `"light"`, `"dark"`, or ancestor/OS theme                                                             |
+| `appearance`                  | `"card"`              | Use `"embedded"` to let the host set the width, padding, and background                                     |
+| `allowMultiple`               | `true`                | Allows linking more than one account per provider up to the server limit                                    |
+| `allowMerge`                  | `false`               | Renders an inline merge confirmation box inside the component when `onMergeConflict` is omitted             |
+| `title`                       | `"Sign-in accounts"`  | Custom heading, or `false` to keep it for screen readers only and omit the default description              |
+| `description`                 | built-in copy         | Custom subtitle, or `false` to omit it                                                                      |
+| `onChange`, `onMergeConflict` | none                  | Callbacks for account list changes and custom merge-conflict dialogs                                        |
+| `locale`, `dir`, `messages`   | `"en"`, `"ltr"`       | Locale code or pack, Right-to-Left (RTL) override, and copy overrides                                       |
 
 ## Localize and mirror for RTL
 

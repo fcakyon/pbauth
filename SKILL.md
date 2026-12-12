@@ -9,7 +9,7 @@ The cross-harness plugin manifests at the repository root (`plugin.json` for Ant
 
 ## Backend checklist
 
-1. Call `pbauth.RegisterMigrations()` before `app.Bootstrap()`.
+1. Call `pbauth.RegisterMigrations()` before `app.Bootstrap()` so `_externalAuths` gets the non-unique multi-account index and `email` column during migrations (and preserves linked identity emails across repeat logins).
 2. Call `pbauth.Register(app, cfg)` with `pbauth.Config` (`EmailAuth: pbauth.EmailAuthFromEnv()`, `ExposeMethodsRoute: true`).
 3. Leave `Config.Providers` nil to load Google, Microsoft, GitHub, Apple (static secret or `.p8`), Hugging Face (`oidc`), and ChatGPT (`oidc2`) from environment variables.
 4. Set `PUBLIC_URL`, `MAIL_FROM`, and `SMTP_URL` when using email verification or password reset.
@@ -20,6 +20,7 @@ The cross-harness plugin manifests at the repository root (`plugin.json` for Ant
 1. Import `"pocketbase-auth/pbauth.css"` and create the client with `createPBAuthClient(pb)` (defaults to `flow: "redirect"` same-tab OAuth2 and `rememberKey: "pbauth.lastLogin"`, with concurrent `getMethods()` request coalescing).
 2. Render `<AuthCard client={client} onAuthenticated={...} />` on the page the redirect returns to (`brand` is omitted by default so the header stays compact). A closed dialog can't finish the redirect, so see [Where the sign-in returns](docs/ui.md#where-the-sign-in-returns).
 3. Render `<LinkedAccounts client={client} />` inside authenticated settings.
+4. If you write custom OAuth exchange or remembered-login handlers, prefer `(typeof auth.meta?.email === "string" && auth.meta.email.trim()) || auth.record.email` over `auth.record.email` alone so secondary linked identities remember their own email (`createPBAuthClient(pb)` already handles this, while email-password flows keep `auth.record.email`).
 
 ## OAuth 2.1 server and MCP checklist
 
@@ -29,9 +30,10 @@ The cross-harness plugin manifests at the repository root (`plugin.json` for Ant
 
 ## Verification and auditing
 
-Run static + live repo audit, Go tests (`mockidp`), React unit tests, and the zero-credential live OAuth check:
+Run the static repo audit (add `--fix` to update `go.mod`, `package.json`, and remembered OAuth `auth.meta?.email` calls in place and print `agentInstructions`), live probe check, Go tests (`mockidp`), and React unit tests:
 
 ```bash
+node skills/pbauth/scripts/audit-repo.mjs /path/to/repo --fix
 node skills/pbauth/scripts/audit-repo.mjs /path/to/repo --url http://127.0.0.1:8090
 go vet ./... && go test -race -count=1 ./...
 cd web && npm run typecheck && npm test && npm run build

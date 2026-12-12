@@ -58,6 +58,12 @@ export type AuthCardProps = {
   layout?: "icons" | "labels";
   initialPhase?: "sign-in" | "sign-up" | "forgot" | "otp-request";
   initialEmail?: string;
+  /** emailFlow chooses identifier-first email entry ("split") or email and password together ("combined"). */
+  emailFlow?: "split" | "combined";
+  /** Pass false to omit the optional name input in sign-up. */
+  nameField?: boolean;
+  /** signupTerms renders a required consent checkbox above the sign-up submit button. */
+  signupTerms?: ReactNode;
   minPasswordLength?: number;
   onAuthenticated: (record: RecordModel) => void;
   legal?: ReactNode;
@@ -108,6 +114,9 @@ export function AuthCard({
   layout,
   initialPhase = "sign-in",
   initialEmail,
+  emailFlow = "split",
+  nameField = true,
+  signupTerms,
   minPasswordLength,
   onAuthenticated,
   legal,
@@ -133,10 +142,11 @@ export function AuthCard({
       initialEmail ??
       (tokenEmail(verifyToken || resetToken) || (remembered?.provider === "email" ? remembered.email : "")),
   );
-  const [emailStep, setEmailStep] = useState<1 | 2>(() => (email.trim() ? 2 : 1));
+  const [emailStep, setEmailStep] = useState<1 | 2>(() => (emailFlow === "combined" || email.trim() ? 2 : 1));
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [signupPassword, setSignupPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [otpId, setOtpId] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [cooldown, setCooldown] = useState(0);
@@ -221,8 +231,7 @@ export function AuthCard({
       // Navigation may still be loading after the host accepts the session.
       if (result.kind === "login") return onAuthenticated(result.auth.record);
       setFinishing(false);
-      if (result.kind === "error")
-        setMessage({ kind: "error", text: localizedRedirectError(result, mRef.current) });
+      if (result.kind === "error") setMessage({ kind: "error", text: localizedRedirectError(result, mRef.current) });
     });
     return () => {
       live = false;
@@ -267,6 +276,10 @@ export function AuthCard({
   }, [otpLength]);
 
   useEffect(() => {
+    if (emailFlow === "combined") setEmailStep(2);
+  }, [emailFlow]);
+
+  useEffect(() => {
     if (!focusPassword.current || view !== "sign-in" || emailStep !== 2) return;
     focusPassword.current = false;
     passwordInputRef.current?.focus();
@@ -274,7 +287,12 @@ export function AuthCard({
 
   if (finishing) {
     return (
-      <p className="pbauth pbauth-note pbauth-note--center" data-pbauth-theme={cardTheme} dir={resolvedDir} role="status">
+      <p
+        className="pbauth pbauth-note pbauth-note--center"
+        data-pbauth-theme={cardTheme}
+        dir={resolvedDir}
+        role="status"
+      >
         <span className="pbauth-spinner" aria-hidden="true" /> {m.signingInStatus}
       </p>
     );
@@ -284,9 +302,10 @@ export function AuthCard({
     focusHeading.current = true;
     setPhase(next);
     if (next === "sign-in") {
-      setEmailStep(nextEmailStep ?? (email.trim() ? 2 : 1));
+      setEmailStep(nextEmailStep ?? (emailFlow === "combined" || email.trim() ? 2 : 1));
     }
     setPassword("");
+    setAcceptedTerms(false);
     setOtpCode("");
     setInvalidTarget(null);
     if (next !== "verify-otp") {
@@ -394,7 +413,7 @@ export function AuthCard({
       void run(
         async () => {
           const verificationOn = !!resolved?.email_verification;
-          await client.signUpWithEmail(email, password, name.trim() || undefined, {
+          await client.signUpWithEmail(email, password, nameField ? name.trim() || undefined : undefined, {
             sendVerificationLink: verificationOn && verifyMode === "link",
           });
           if (!verificationOn) {
@@ -620,6 +639,10 @@ export function AuthCard({
     heading.current?.focus();
   };
 
+  const directSwitch =
+    !collapsed ||
+    (social.length === 1 && !emailOn && !otpLoginOn && !!savedProvider && PROVIDER_META[savedProvider].selectAccount);
+
   const lastUsedHeroId = `${id}-hero-last-used`;
   const rememberedBlock =
     saved && savedProvider && !(collapsed && others) ? (
@@ -659,7 +682,7 @@ export function AuthCard({
             type="button"
             className="pbauth-link"
             disabled={busy || !!provider}
-            onClick={collapsed ? () => toggleOthers(true) : switchAccount}
+            onClick={directSwitch ? switchAccount : () => toggleOthers(true)}
           >
             {collapsed ? m.signInWithAnotherAccount : m.useAnotherAccount}
           </button>
@@ -866,20 +889,34 @@ export function AuthCard({
             {emailField}
             {signup ? (
               <>
-                <div className="pbauth-field">
-                  <label className="pbauth-label" htmlFor={`${id}-name`}>
-                    {m.name} <span className="pbauth-label__hint">{m.optional}</span>
-                  </label>
-                  <input
-                    id={`${id}-name`}
-                    className="pbauth-input"
-                    name="name"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </div>
+                {nameField ? (
+                  <div className="pbauth-field">
+                    <label className="pbauth-label" htmlFor={`${id}-name`}>
+                      {m.name} <span className="pbauth-label__hint">{m.optional}</span>
+                    </label>
+                    <input
+                      id={`${id}-name`}
+                      className="pbauth-input"
+                      name="name"
+                      autoComplete="name"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                    />
+                  </div>
+                ) : null}
                 {passwordField(m.password)}
+                {signupTerms ? (
+                  <label className="pbauth-terms">
+                    <input
+                      type="checkbox"
+                      className="pbauth-terms__input"
+                      required
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
+                    />
+                    <span className="pbauth-terms__text">{signupTerms}</span>
+                  </label>
+                ) : null}
               </>
             ) : emailStep === 2 ? (
               <div className="pbauth-reveal">
@@ -906,7 +943,10 @@ export function AuthCard({
       );
     };
 
-    header = { title: signup ? m.signUpTitle : (title === false ? m.signInTitle : (title ?? m.signInTitle)), subtitle: signup ? undefined : description };
+    header = {
+      title: signup ? m.signUpTitle : title === false ? m.signInTitle : (title ?? m.signInTitle),
+      subtitle: signup ? undefined : description,
+    };
     body =
       load.kind === "failed" && !methods ? (
         <>
@@ -967,8 +1007,7 @@ export function AuthCard({
   }
 
   const isSignUp = view === "sign-up";
-  const showFooterSwitch =
-    (view === "sign-in" || isSignUp) && emailOn && !!resolved?.signup && !(collapsed && !others);
+  const showFooterSwitch = (view === "sign-in" || isSignUp) && emailOn && !!resolved?.signup && !(collapsed && !others);
   const showLegal = !!legal && (view === "sign-in" || isSignUp || view === "otp-request");
   const hasFooter = showFooterSwitch || showLegal;
 

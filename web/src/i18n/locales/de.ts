@@ -115,6 +115,11 @@ export const de: PBAuthLocalePack = {
     connectedSuccess: "{provider}{emailSuffix} verbunden.",
     mergedSuccess: "Beide Konten zusammengeführt.",
     unlinkedSuccess: "{provider}{emailSuffix} getrennt.",
+    mergeConfirmHeading: "Konten zusammenführen?",
+    mergeConfirmPrompt:
+      "Diese Anmeldung mit {provider}{emailSuffix} gehört bereits zu einem anderen Konto. Bestätige eine deiner aktuellen Anmeldungen, um beide Konten zusammenzuführen.",
+    mergeConfirmWithButton: "Mit {provider}{emailSuffix} bestätigen",
+    cancelButton: "Abbrechen",
 
     redirectCancelled: "Die Anmeldung mit {provider} wurde abgebrochen. Nichts wurde geändert.",
     redirectExpired: "Die Anmeldung mit {provider} ist abgelaufen. Bitte versuche es erneut.",

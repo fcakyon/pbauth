@@ -211,7 +211,13 @@ describe("SocialSignIn", () => {
 describe("AuthCard", () => {
   it("keeps the embedded sign-in region named and moves focus to the sign-up heading", async () => {
     render(
-      <AuthCard client={fakeClient()} methods={METHODS} appearance="embedded" title={false} onAuthenticated={vi.fn()} />,
+      <AuthCard
+        client={fakeClient()}
+        methods={METHODS}
+        appearance="embedded"
+        title={false}
+        onAuthenticated={vi.fn()}
+      />,
     );
     expect(screen.getByRole("region", { name: "Sign in" }).classList.contains("pbauth-card")).toBe(false);
     expect(screen.getByRole("heading", { name: "Sign in" }).classList.contains("pbauth-sr-only")).toBe(true);
@@ -906,6 +912,104 @@ describe("AuthCard", () => {
     expect(rtlContainer.querySelectorAll(".pbauth-otp__slot")).toHaveLength(8);
     expect(rtlContainer.querySelectorAll(".pbauth-otp__sep")).toHaveLength(0);
   });
+
+  it("omits the optional name field when nameField is false and requires signupTerms with reset on phase switch", async () => {
+    const client = fakeClient();
+    const { container } = render(
+      <AuthCard
+        client={client}
+        methods={{ ...METHODS, email_verification: false }}
+        initialPhase="sign-up"
+        nameField={false}
+        signupTerms={
+          <>
+            I agree to the <a href="/terms">Terms</a>
+          </>
+        }
+        onAuthenticated={vi.fn()}
+      />,
+    );
+    expect(screen.queryByLabelText(/Name/)).toBeNull();
+    const checkbox = screen.getByRole("checkbox") as HTMLInputElement;
+    expect(checkbox.required).toBe(true);
+    expect(checkbox.checked).toBe(false);
+    expect(container.querySelector(".pbauth-terms__text a")?.getAttribute("href")).toBe("/terms");
+
+    type("Email", "ada@example.com");
+    type("Password", "long enough");
+    // Unchecked required checkbox blocks submission.
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(client.signUpWithEmail).not.toHaveBeenCalled();
+
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+
+    // Switching phases resets acceptance.
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+
+    type("Email", "ada@example.com");
+    type("Password", "long enough");
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() =>
+      expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "long enough", undefined, {
+        sendVerificationLink: false,
+      }),
+    );
+  });
+
+  it("supports combined emailFlow without auto-focusing password and preserves step 2 across phase switches", async () => {
+    const client = fakeClient();
+    const onAuthenticated = vi.fn();
+    render(<AuthCard client={client} methods={METHODS} emailFlow="combined" onAuthenticated={onAuthenticated} />);
+    const pwInput = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(pwInput).not.toBe(document.activeElement);
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+
+    type("Email", "ada@example.com");
+    type("Password", "correct horse");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(client.signInWithEmail).toHaveBeenCalledWith("ada@example.com", "correct horse");
+  });
+
+  it("launches the account chooser directly for a single selectAccount provider in collapsed mode", () => {
+    const googleOnly = remembering({ email: "ada@gmail.com", provider: "google" });
+    const { unmount } = render(
+      <AuthCard
+        client={googleOnly}
+        methods={{ ...METHODS, providers: { google: true }, email_password: false, otp_login: false }}
+        rememberedStyle="collapsed"
+        returnTo="/app"
+        onAuthenticated={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with another account" }));
+    expect(googleOnly.saveRememberedLogin).toHaveBeenCalledWith(null);
+    expect(googleOnly.signInWithProvider).toHaveBeenCalledWith("google", { returnTo: "/app" });
+    expect(screen.queryByRole("button", { name: "Use saved account" })).toBeNull();
+    unmount();
+
+    // Non-selectAccount single provider still opens the chooser view with Use saved account.
+    const githubOnly = remembering({ email: "ada@github.com", provider: "github" });
+    render(
+      <AuthCard
+        client={githubOnly}
+        methods={{ ...METHODS, providers: { github: true }, email_password: false, otp_login: false }}
+        rememberedStyle="collapsed"
+        onAuthenticated={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with another account" }));
+    expect(githubOnly.signInWithProvider).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Use saved account" })).toBeTruthy();
+  });
 });
 
 describe("AuthPage", () => {
@@ -1100,12 +1204,94 @@ describe("LinkedAccounts", () => {
     await onMergeConflict.mock.calls[0][0].confirmWith("google", "ada@gmail.com");
     expect(client.connectSocialAccount).toHaveBeenCalledWith("p", { currentProof: "mine", merge: true });
   });
+
+  it("supports embedded appearance, sr-only title, omitted description, and clears matching remembered login on unlink", async () => {
+    const saveRememberedLogin = vi.fn();
+    const client = fakeClient({
+      listConnectedAccounts: listing(LIST),
+      readRememberedLogin: () => ({ email: "ada@work.com", provider: "google" }),
+      saveRememberedLogin,
+    });
+    const { container, rerender } = render(
+      <LinkedAccounts client={client} appearance="embedded" title={false} description={false} />,
+    );
+    const region = await screen.findByRole("region", { name: "Sign-in accounts" });
+    expect(region.classList.contains("pbauth-embedded")).toBe(true);
+    expect(region.classList.contains("pbauth-card")).toBe(false);
+    expect(screen.getByRole("heading", { name: "Sign-in accounts" }).classList.contains("pbauth-sr-only")).toBe(true);
+    expect(container.querySelector(".pbauth-card__subtitle")).toBeNull();
+
+    // Unlinking a non-matching account keeps remembered login.
+    fireEvent.click(screen.getByRole("button", { name: "Unlink GitHub ada@github.com…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unlink GitHub ada@github.com" }));
+    await screen.findByText(/Unlinked GitHub/);
+    expect(saveRememberedLogin).not.toHaveBeenCalled();
+
+    // Unlinking the matching account clears remembered login.
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@work.com…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@work.com" }));
+    await waitFor(() => expect(saveRememberedLogin).toHaveBeenCalledWith(null));
+
+    // Omitting description with title={false} also omits default subtitle, while explicit description renders.
+    rerender(<LinkedAccounts client={client} title={false} />);
+    expect(container.querySelector(".pbauth-card__subtitle")).toBeNull();
+    rerender(<LinkedAccounts client={client} title={false} description="Manage logins" />);
+    expect(container.querySelector(".pbauth-card__subtitle")?.textContent).toBe("Manage logins");
+  });
+
+  it("renders an inline merge confirmation panel when allowMerge is true and merges on confirmation", async () => {
+    const prove = vi
+      .fn()
+      .mockResolvedValueOnce({ proof: "theirs", owner: "other", provider: "microsoft", email: "ada@outlook.com" })
+      .mockResolvedValueOnce({ proof: "theirs", owner: "other", provider: "microsoft", email: "ada@outlook.com" })
+      .mockResolvedValueOnce({ proof: "wrong", owner: "other", provider: "google", email: "wrong@gmail.com" })
+      .mockResolvedValueOnce({ proof: "mine", owner: "me", provider: "google", email: "ada@gmail.com" });
+    const client = fakeClient({ listConnectedAccounts: listing(LIST), proveSocialAccount: prove });
+    render(<LinkedAccounts client={client} allowMerge />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Microsoft account" }));
+    const box = await screen.findByRole("region", { name: "Combine accounts?" });
+    expect(box.classList.contains("pbauth-merge-box")).toBe(true);
+    expect(within(box).getByText(/Microsoft \(ada@outlook.com\)/)).toBeTruthy();
+    expect(within(box).getByRole("button", { name: "Confirm with Google (ada@gmail.com)" })).toBeTruthy();
+    expect(within(box).getByRole("button", { name: "Confirm with Google (ada@work.com)" })).toBeTruthy();
+    expect(within(box).getByRole("button", { name: "Confirm with GitHub (ada@github.com)" })).toBeTruthy();
+
+    // Cancel closes the panel without connecting.
+    fireEvent.click(within(box).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Combine accounts?" })).toBeNull();
+    expect(client.connectSocialAccount).not.toHaveBeenCalled();
+
+    // Re-open conflict, test wrong account error keeping panel open, then confirm with matching account.
+    fireEvent.click(screen.getByRole("button", { name: "Connect Microsoft account" }));
+    const box2 = await screen.findByRole("region", { name: "Combine accounts?" });
+    fireEvent.click(within(box2).getByRole("button", { name: "Confirm with Google (ada@gmail.com)" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.messages.conflictWrongAccount);
+    expect(screen.getByRole("region", { name: "Combine accounts?" })).toBeTruthy();
+
+    fireEvent.click(within(box2).getByRole("button", { name: "Confirm with Google (ada@gmail.com)" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Combine accounts?" })).toBeNull());
+    expect(client.connectSocialAccount).toHaveBeenCalledWith("theirs", { currentProof: "mine", merge: true });
+    expect((await screen.findByRole("status")).textContent).toBe(en.messages.mergedSuccess);
+  });
+
+  it("opens inline merge confirmation when a redirect returns a conflict and allowMerge is true", async () => {
+    const proof = { proof: "theirs", owner: "other", provider: "microsoft" as const, email: "ada@outlook.com" };
+    const client = fakeClient({
+      listConnectedAccounts: listing(LIST),
+      completeRedirect: vi.fn(async () => ({ kind: "connect", proof, conflict: true }) as const),
+    });
+    render(<LinkedAccounts client={client} allowMerge />);
+    const box = await screen.findByRole("region", { name: "Combine accounts?" });
+    expect(within(box).getByRole("button", { name: "Confirm with Google (ada@gmail.com)" })).toBeTruthy();
+  });
 });
 
 type OAuthConfig = {
   urlCallback: (url: string) => void;
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
   requestKey: string;
+  headers?: Record<string, string>;
 };
 
 describe("createPBAuthClient", () => {
@@ -1113,7 +1299,10 @@ describe("createPBAuthClient", () => {
     const users = {
       authWithOAuth2: vi.fn(async (config: OAuthConfig): Promise<RecordAuthResponse> => {
         config.urlCallback("https://provider.example/auth?client_id=x");
-        return { ...AUTH, meta: { proof: "proof", owner: "", provider: "oidc2", email: "a@b.c" } };
+        if (config.headers?.[DEFAULT_PROOF_HEADER]) {
+          return { ...AUTH, meta: { proof: "proof", owner: "", provider: "oidc2", email: "a@b.c" } };
+        }
+        return { ...AUTH, meta: { email: AUTH.record.email } };
       }),
       listAuthMethods: vi.fn(),
       authWithPassword: vi.fn(async () => AUTH),
@@ -1419,6 +1608,105 @@ describe("createPBAuthClient", () => {
     expect(pb.send).toHaveBeenLastCalledWith("/api/auth/accounts/a%2Fb", { method: "DELETE", requestKey: null });
     expect(client.currentUserId()).toBe("me");
   });
+
+  it("remembers auth.meta.email on multi-account popup login and falls back when meta.email is blank", async () => {
+    const { users, client } = fakePb();
+    stubPopup();
+    users.authWithOAuth2.mockResolvedValueOnce({
+      token: "t",
+      record: { ...AUTH.record, email: "akyon@ee.bilkent.edu.tr" },
+      meta: { email: "fatihcagatayakyon@gmail.com" },
+    });
+    await client.signInWithProvider("google");
+    expect(client.readRememberedLogin()).toEqual({
+      email: "fatihcagatayakyon@gmail.com",
+      provider: "google",
+    });
+
+    users.authWithOAuth2.mockResolvedValueOnce({
+      token: "t",
+      record: { ...AUTH.record, email: "akyon@ee.bilkent.edu.tr" },
+      meta: { email: "   " },
+    });
+    await client.signInWithProvider("google");
+    expect(client.readRememberedLogin()).toEqual({
+      email: "akyon@ee.bilkent.edu.tr",
+      provider: "google",
+    });
+  });
+
+  it("self-heals stale remembered logins in listConnectedAccounts and clears matching ones on disconnect", async () => {
+    const { pb, client } = fakePb();
+
+    // 1. Repairs stale remembered login when exactly 1 link of that provider exists with an email.
+    client.saveRememberedLogin({ email: "akyon@ee.bilkent.edu.tr", provider: "google" });
+    pb.send.mockResolvedValueOnce({
+      accounts: [{ id: "g1", provider: "google", email: "fatihcagatayakyon@gmail.com" }],
+      providers: { google: true },
+    });
+    await client.listConnectedAccounts();
+    expect(client.readRememberedLogin()).toEqual({
+      email: "fatihcagatayakyon@gmail.com",
+      provider: "google",
+    });
+
+    // 2. Clears stale remembered login when 2 links of that provider exist and none matches.
+    client.saveRememberedLogin({ email: "akyon@ee.bilkent.edu.tr", provider: "google" });
+    pb.send.mockResolvedValueOnce({
+      accounts: [
+        { id: "g1", provider: "google", email: "ada@gmail.com" },
+        { id: "g2", provider: "google", email: "fatih@gmail.com" },
+      ],
+      providers: { google: true },
+    });
+    await client.listConnectedAccounts();
+    expect(client.readRememberedLogin()).toBeNull();
+
+    // 3. Clears stale remembered login when that provider is no longer linked.
+    client.saveRememberedLogin({ email: "akyon@ee.bilkent.edu.tr", provider: "google" });
+    pb.send.mockResolvedValueOnce({
+      accounts: [{ id: "h1", provider: "github", email: "ada@github.com" }],
+      providers: { google: true, github: true },
+    });
+    await client.listConnectedAccounts();
+    expect(client.readRememberedLogin()).toBeNull();
+
+    // 4. Keeps remembered login when the provider link has no shared email or when email is the remembered method.
+    client.saveRememberedLogin({ email: "ada@hf.co", provider: "huggingface" });
+    pb.send.mockResolvedValueOnce({
+      accounts: [{ id: "hf1", provider: "oidc", email: "" }],
+      providers: { oidc: true },
+    });
+    await client.listConnectedAccounts();
+    expect(client.readRememberedLogin()).toEqual({ email: "ada@hf.co", provider: "huggingface" });
+
+    client.saveRememberedLogin({ email: "ada@example.com", provider: "email" });
+    pb.send.mockResolvedValueOnce({ accounts: [], providers: {} });
+    await client.listConnectedAccounts();
+    expect(client.readRememberedLogin()).toEqual({ email: "ada@example.com", provider: "email" });
+
+    // 5. disconnectSocialAccount clears matching remembered login (case-insensitive) and leaves non-matching ones.
+    pb.send.mockResolvedValueOnce({
+      accounts: [
+        { id: "g1", provider: "google", email: "fatihcagatayakyon@gmail.com" },
+        { id: "h1", provider: "github", email: "ada@github.com" },
+      ],
+      providers: { google: true, github: true },
+    });
+    await client.listConnectedAccounts();
+    client.saveRememberedLogin({ email: "FATIHcagatayakyon@gmail.com", provider: "google" });
+
+    pb.send.mockResolvedValueOnce(null);
+    await client.disconnectSocialAccount("h1");
+    expect(client.readRememberedLogin()).toEqual({
+      email: "FATIHcagatayakyon@gmail.com",
+      provider: "google",
+    });
+
+    pb.send.mockResolvedValueOnce(null);
+    await client.disconnectSocialAccount("g1");
+    expect(client.readRememberedLogin()).toBeNull();
+  });
 });
 
 describe("same-tab redirect flow", () => {
@@ -1624,6 +1912,76 @@ describe("same-tab redirect flow", () => {
     expect(await client.completeRedirect()).toEqual({ kind: "none" });
     expect(pb.send).not.toHaveBeenCalled();
     expect(here()).toBe("/#pbauth_ticket=T-popup&pbauth_mode=login");
+  });
+
+  it("remembers auth.meta.email instead of auth.record.email in redirect login", async () => {
+    const { pb, client } = redirectPb();
+    pb.send.mockResolvedValueOnce({
+      token: "t",
+      record: { ...AUTH.record, email: "akyon@ee.bilkent.edu.tr" },
+      meta: { email: "fatihcagatayakyon@gmail.com" },
+    });
+    const res = await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=T-multi-login&pbauth_mode=login&pbauth_provider=google",
+    );
+    expect(res).toMatchObject({ kind: "login", provider: "google" });
+    expect(client.readRememberedLogin()).toEqual({
+      email: "fatihcagatayakyon@gmail.com",
+      provider: "google",
+    });
+  });
+
+  it("clears pendingMerge on non-merge actions and rejects unowned or wrong-owner proofs during merge", async () => {
+    const { visited } = stubLocation("/settings");
+    const { pb, client } = redirectPb();
+
+    // proveSocialAccount without mergeProof clears stale pbauth.pendingMerge.
+    sessionStorage.setItem("pbauth.pendingMerge", "stale-merge");
+    void client.proveSocialAccount("google");
+    expect(visited().pathname).toBe("/api/auth/oauth/google/start");
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+
+    // completeRedirect with mode=login clears stale pbauth.pendingMerge.
+    sessionStorage.setItem("pbauth.pendingMerge", "stale-merge");
+    await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=T-clear-login&pbauth_mode=login&pbauth_provider=google",
+    );
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+
+    // completeRedirect with auth_error clears stale pbauth.pendingMerge.
+    sessionStorage.setItem("pbauth.pendingMerge", "stale-merge");
+    await client.completeRedirect("http://localhost:3000/?auth_error=cancelled&auth_provider=google");
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+
+    // completeRedirect with pendingMerge rejects an unowned proof (owner: "") instead of connecting it.
+    sessionStorage.setItem("pbauth.pendingMerge", "theirs");
+    pb.send.mockResolvedValueOnce(proofReply("", "unowned"));
+    const unowned = await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=C-merge-unowned&pbauth_mode=connect&pbauth_provider=google",
+    );
+    expect(unowned).toEqual({
+      kind: "error",
+      reason: "failed",
+      provider: "google",
+      message: "Choose a sign-in connected to your current account. Nothing changed.",
+    });
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+    expect(pb.send).toHaveBeenCalledTimes(2);
+
+    // completeRedirect with pendingMerge rejects a proof owned by another user instead of returning conflict.
+    sessionStorage.setItem("pbauth.pendingMerge", "theirs");
+    pb.send.mockResolvedValueOnce(proofReply("other", "someone-else"));
+    const wrongOwner = await client.completeRedirect(
+      "http://localhost:3000/#pbauth_ticket=C-merge-wrong&pbauth_mode=connect&pbauth_provider=google",
+    );
+    expect(wrongOwner).toEqual({
+      kind: "error",
+      reason: "failed",
+      provider: "google",
+      message: "Choose a sign-in connected to your current account. Nothing changed.",
+    });
+    expect(sessionStorage.getItem("pbauth.pendingMerge")).toBeNull();
+    expect(pb.send).toHaveBeenCalledTimes(3);
   });
 });
 

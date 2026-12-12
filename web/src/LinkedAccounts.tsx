@@ -42,12 +42,30 @@ const order = (provider: string): number => {
  * provider, and the card finishes the connection when the tab comes back.
  *
  * The last account never offers Unlink, so nobody can lock themselves out. A sign-in owned by another account shows
- * a safe error unless `onMergeConflict` lets the app offer combining both accounts.
+ * a safe error unless `allowMerge` or `onMergeConflict` lets the app offer combining both accounts.
  */
+export type LinkedAccountsProps = {
+  client: PBAuthClient;
+  theme?: Theme;
+  /** Use embedded when the host page supplies the surrounding surface. */
+  appearance?: "card" | "embedded";
+  allowMultiple?: boolean;
+  /** allowMerge shows an inline merge confirmation panel when a provider belongs to another account and onMergeConflict is omitted. */
+  allowMerge?: boolean;
+  /** Pass false to keep the title available only to screen readers and omit the default description. */
+  title?: string | false;
+  /** Pass false to omit the subtitle. */
+  description?: ReactNode | false;
+  onChange?: (accounts: ConnectedAccount[]) => void;
+  onMergeConflict?: (conflict: MergeConflict) => void;
+} & PBAuthLocaleProps;
+
 export function LinkedAccounts({
   client,
   theme = "auto",
+  appearance = "card",
   allowMultiple = true,
+  allowMerge = false,
   title,
   description,
   onChange,
@@ -55,15 +73,7 @@ export function LinkedAccounts({
   locale,
   dir,
   messages,
-}: {
-  client: PBAuthClient;
-  theme?: Theme;
-  allowMultiple?: boolean;
-  title?: string;
-  description?: ReactNode;
-  onChange?: (accounts: ConnectedAccount[]) => void;
-  onMergeConflict?: (conflict: MergeConflict) => void;
-} & PBAuthLocaleProps): ReactNode {
+}: LinkedAccountsProps): ReactNode {
   const id = useId();
   const { dir: resolvedDir, messages: m } = usePBAuthLocale({ locale, dir, messages });
   const mRef = useRef(m);
@@ -73,10 +83,15 @@ export function LinkedAccounts({
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
   const [unlinking, setUnlinking] = useState("");
+  const [pendingMerge, setPendingMerge] = useState<MergeConflict | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const [focus, setFocus] = useState<{ find: () => HTMLElement | null | undefined }>();
   const rows = useRef(new Map<string, HTMLLIElement>());
   const connectedHeading = useRef<HTMLHeadingElement>(null);
+  const allowMergeRef = useRef(allowMerge);
+  allowMergeRef.current = allowMerge;
+  const onMergeConflictRef = useRef(onMergeConflict);
+  onMergeConflictRef.current = onMergeConflict;
 
   const redirect = useRef<Promise<RedirectResult>>(null);
 
@@ -90,20 +105,26 @@ export function LinkedAccounts({
   // A sign-in owned by another account is refused, unless the app lets the person combine both accounts.
   const conflictOn = (proof: AccountProof, current: ConnectedAccount[]) => {
     const msg = mRef.current;
-    if (!onMergeConflict) {
+    const mergeHandler = onMergeConflictRef.current;
+    if (!mergeHandler && !allowMergeRef.current) {
       const label = PROVIDER_META[proof.provider].label;
       throw new Error(formatMessage(msg.conflictAlreadyOwned, { provider: label }));
     }
-    onMergeConflict({
+    const conflict: MergeConflict = {
       proof,
       accounts: current,
       confirmWith: async (mine, emailHint) => {
         const own = await client.proveSocialAccount(mine, { emailHint, mergeProof: proof.proof });
-        if (own.owner !== client.currentUserId()) throw new Error(mRef.current.conflictWrongAccount);
+        if (!own.owner || own.owner !== client.currentUserId()) throw new Error(mRef.current.conflictWrongAccount);
         await client.connectSocialAccount(proof.proof, { currentProof: own.proof, merge: true });
         await reload();
       },
-    });
+    };
+    if (mergeHandler) {
+      mergeHandler(conflict);
+    } else {
+      setPendingMerge(conflict);
+    }
   };
 
   useEffect(() => {
@@ -160,6 +181,7 @@ export function LinkedAccounts({
   const connect = (provider: ProviderId) => {
     const label = PROVIDER_META[provider].label;
     setMessage(null);
+    setPendingMerge(null);
     setBusy(provider);
     client
       .proveSocialAccount(provider)
@@ -184,12 +206,46 @@ export function LinkedAccounts({
       .finally(() => setBusy(null));
   };
 
+  const confirmMerge = (conflict: MergeConflict, account: ConnectedAccount, providerId: ProviderId) => {
+    setMessage(null);
+    setBusy(`merge:${account.id}`);
+    conflict
+      .confirmWith(providerId, account.email || undefined)
+      .then(() => {
+        setPendingMerge(null);
+        setMessage({ kind: "success", text: mRef.current.mergedSuccess });
+      })
+      .catch((error) =>
+        setMessage({
+          kind: "error",
+          text: errorMessage(error, mRef.current),
+        }),
+      )
+      .finally(() => setBusy(null));
+  };
+
   const unlink = (account: ConnectedAccount) => {
     setMessage(null);
+    setPendingMerge(null);
     setBusy(account.id);
     client
       .disconnectSocialAccount(account.id)
       .then(async () => {
+        const saved = client.readRememberedLogin();
+        const providerId = toProviderId(account.provider);
+        if (saved && providerId && saved.provider === providerId) {
+          const matchesRemoved = account.email && saved.email.toLowerCase() === account.email.toLowerCase();
+          const hasMatchingRemaining = accounts.some(
+            (a) =>
+              a.id !== account.id &&
+              toProviderId(a.provider) === providerId &&
+              a.email &&
+              a.email.toLowerCase() === saved.email.toLowerCase(),
+          );
+          if (matchesRemoved || (!account.email && !hasMatchingRemaining)) {
+            client.saveRememberedLogin(null);
+          }
+        }
         setUnlinking("");
         await reload();
         setMessage({
@@ -369,6 +425,60 @@ export function LinkedAccounts({
             </ul>
           </section>
         ) : null}
+        {pendingMerge ? (
+          <div className="pbauth-merge-box" role="region" aria-labelledby={`${id}-merge`}>
+            <h3 className="pbauth-merge-box__title" id={`${id}-merge`}>
+              {m.mergeConfirmHeading}
+            </h3>
+            <p className="pbauth-merge-box__prompt">
+              {formatMessage(m.mergeConfirmPrompt, {
+                provider: PROVIDER_META[pendingMerge.proof.provider].label,
+                emailSuffix: pendingMerge.proof.email ? ` (${pendingMerge.proof.email})` : "",
+              })}
+            </p>
+            <div className="pbauth-merge-box__actions">
+              {pendingMerge.accounts.map((account) => {
+                const pid = toProviderId(account.provider);
+                if (!pid) return null;
+                const key = `merge:${account.id}`;
+                const label = formatMessage(m.mergeConfirmWithButton, {
+                  provider: PROVIDER_META[pid].label,
+                  emailSuffix: account.email ? ` (${account.email})` : "",
+                });
+                return (
+                  <button
+                    key={account.id}
+                    type="button"
+                    className="pbauth-button pbauth-button--secondary"
+                    disabled={!!busy}
+                    aria-busy={busy === key || undefined}
+                    onClick={() => confirmMerge(pendingMerge, account, pid)}
+                  >
+                    {busy === key ? (
+                      <span className="pbauth-spinner" aria-hidden="true" />
+                    ) : (
+                      <ProviderLogo provider={pid} />
+                    )}
+                    <span className="pbauth-merge-box__label" title={label}>
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="pbauth-link pbauth-link--small pbauth-merge-box__cancel"
+                disabled={!!busy}
+                onClick={() => {
+                  setPendingMerge(null);
+                  setMessage(null);
+                }}
+              >
+                {m.cancelButton}
+              </button>
+            </div>
+          </div>
+        ) : null}
         {message ? (
           <p
             className={`pbauth-alert pbauth-alert--${message.kind}`}
@@ -381,24 +491,27 @@ export function LinkedAccounts({
     );
   }
 
+  const subtitle =
+    description === false || description === null
+      ? null
+      : description !== undefined
+        ? description
+        : title === false
+          ? null
+          : m.linkedAccountsDescription;
+
   return (
     <section
-      className="pbauth pbauth-card pbauth-linked"
+      className={`pbauth pbauth-${appearance} pbauth-linked`}
       data-pbauth-theme={theme}
       dir={resolvedDir}
       aria-labelledby={`${id}-title`}
     >
       <header className="pbauth-card__header pbauth-linked__header">
-        <h2 className="pbauth-card__title" id={`${id}-title`}>
-          {title ?? m.linkedAccountsTitle}
+        <h2 className={title === false ? "pbauth-sr-only" : "pbauth-card__title"} id={`${id}-title`}>
+          {title === false ? m.linkedAccountsTitle : (title ?? m.linkedAccountsTitle)}
         </h2>
-        {description !== undefined ? (
-          description ? (
-            <p className="pbauth-card__subtitle">{description}</p>
-          ) : null
-        ) : (
-          <p className="pbauth-card__subtitle">{m.linkedAccountsDescription}</p>
-        )}
+        {subtitle ? <p className="pbauth-card__subtitle">{subtitle}</p> : null}
       </header>
       <div className="pbauth-card__body">{body}</div>
     </section>

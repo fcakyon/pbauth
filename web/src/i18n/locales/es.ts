@@ -113,6 +113,11 @@ export const es: PBAuthLocalePack = {
     connectedSuccess: "{provider}{emailSuffix} conectado.",
     mergedSuccess: "Ambas cuentas combinadas.",
     unlinkedSuccess: "{provider}{emailSuffix} desvinculado.",
+    mergeConfirmHeading: "¿Combinar cuentas?",
+    mergeConfirmPrompt:
+      "Este inicio de sesión con {provider}{emailSuffix} ya pertenece a otra cuenta. Confirma uno de tus inicios de sesión actuales para combinarlas.",
+    mergeConfirmWithButton: "Confirmar con {provider}{emailSuffix}",
+    cancelButton: "Cancelar",
 
     redirectCancelled: "Se canceló el inicio de sesión con {provider}. No cambió nada.",
     redirectExpired: "El inicio de sesión con {provider} tardó demasiado y caducó. Inténtalo de nuevo.",

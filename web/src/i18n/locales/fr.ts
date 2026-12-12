@@ -113,6 +113,11 @@ export const fr: PBAuthLocalePack = {
     connectedSuccess: "{provider}{emailSuffix} connecté.",
     mergedSuccess: "Les deux comptes ont été fusionnés.",
     unlinkedSuccess: "{provider}{emailSuffix} dissocié.",
+    mergeConfirmHeading: "Fusionner les comptes ?",
+    mergeConfirmPrompt:
+      "Cette connexion {provider}{emailSuffix} appartient déjà à un autre compte. Confirmez l’une de vos connexions actuelles pour les fusionner.",
+    mergeConfirmWithButton: "Confirmer avec {provider}{emailSuffix}",
+    cancelButton: "Annuler",
 
     redirectCancelled: "La connexion avec {provider} a été annulée. Rien n’a changé.",
     redirectExpired: "La connexion avec {provider} a expiré. Veuillez réessayer.",

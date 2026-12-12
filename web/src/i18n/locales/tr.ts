@@ -113,6 +113,11 @@ export const tr: PBAuthLocalePack = {
     connectedSuccess: "{provider}{emailSuffix} bağlandı.",
     mergedSuccess: "İki hesap birleştirildi.",
     unlinkedSuccess: "{provider}{emailSuffix} bağlantısı kesildi.",
+    mergeConfirmHeading: "Hesaplar birleştirilsin mi?",
+    mergeConfirmPrompt:
+      "Bu {provider}{emailSuffix} girişi zaten başka bir hesaba ait. İkisini birleştirmek için mevcut giriş yöntemlerinden birini doğrula.",
+    mergeConfirmWithButton: "{provider}{emailSuffix} ile doğrula",
+    cancelButton: "İptal",
 
     redirectCancelled: "{provider} girişi iptal edildi. Hiçbir değişiklik yapılmadı.",
     redirectExpired: "{provider} girişi zaman aşımına uğradı. Tekrar dene.",

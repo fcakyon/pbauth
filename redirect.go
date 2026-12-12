@@ -358,12 +358,14 @@ func handleOAuthExchange(e *core.RequestEvent, cfg Config, nextHandler http.Hand
 	innerReq.URL.RawQuery = ""
 	innerReq.URL.Fragment = ""
 	innerReq.RequestURI = targetPath
+	innerReq.TransferEncoding = nil
 	innerReq.ContentLength = int64(len(payload))
 	innerReq.Body = io.NopCloser(bytes.NewReader(payload))
 	innerReq.GetBody = func() (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader(payload)), nil
 	}
 
+	innerReq.Header.Del("Accept-Encoding")
 	for _, hdr := range cfg.proofHeaders() {
 		innerReq.Header.Del(hdr)
 	}

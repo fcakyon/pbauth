@@ -125,15 +125,20 @@ func handleAccountProof(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) er
 		ownerRecord = record
 	}
 
+	proofEmail := strings.TrimSpace(e.OAuth2User.Email)
+	if proofEmail == "" && identity != nil {
+		proofEmail = strings.TrimSpace(identity.GetString("email"))
+	}
+
 	claims := jwt.MapClaims{
 		"provider": e.ProviderName,
 		"identity": e.OAuth2User.Id,
-		"email":    e.OAuth2User.Email,
+		"email":    proofEmail,
 		"owner":    owner,
 	}
 	meta := map[string]any{
 		"owner":    owner,
-		"email":    e.OAuth2User.Email,
+		"email":    proofEmail,
 		"provider": CanonicalProviderKey(e.ProviderName),
 	}
 
@@ -250,7 +255,8 @@ func connectAccountHandler(e *core.RequestEvent, cfg Config) error {
 	provider := PocketBaseProviderName(providerRaw)
 	identity, _ := claims["identity"].(string)
 	owner, _ := claims["owner"].(string)
-	email, _ := claims["email"].(string)
+	emailRaw, _ := claims["email"].(string)
+	email := strings.TrimSpace(emailRaw)
 
 	if provider == "" || identity == "" || !cfg.isProviderAllowed(provider) {
 		return e.BadRequestError("Invalid account confirmation.", nil)
@@ -302,7 +308,8 @@ func connectAccountHandler(e *core.RequestEvent, cfg Config) error {
 			firstProviderRaw, _ := first["provider"].(string)
 			firstProvider := PocketBaseProviderName(firstProviderRaw)
 			firstIdentity, _ := first["identity"].(string)
-			firstEmail, _ := first["email"].(string)
+			firstEmailRaw, _ := first["email"].(string)
+			firstEmail := strings.TrimSpace(firstEmailRaw)
 
 			firstLink, err := tx.FindFirstExternalAuthByExpr(dbx.HashExp{
 				"collectionRef": col.Id,
@@ -375,7 +382,9 @@ func connectAccountHandler(e *core.RequestEvent, cfg Config) error {
 			link.SetProviderId(identity)
 		}
 
-		link.Set("email", email)
+		if email != "" || link.GetString("email") == "" {
+			link.Set("email", email)
+		}
 		if err := tx.Save(link); err != nil {
 			return err
 		}

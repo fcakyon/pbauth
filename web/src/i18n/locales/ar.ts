@@ -112,6 +112,11 @@ export const ar: PBAuthLocalePack = {
     connectedSuccess: "تم ربط {provider}{emailSuffix}.",
     mergedSuccess: "تم دمج الحسابين.",
     unlinkedSuccess: "تم إلغاء ربط {provider}{emailSuffix}.",
+    mergeConfirmHeading: "دمج الحسابين؟",
+    mergeConfirmPrompt:
+      "تسجيل الدخول عبر {provider}{emailSuffix} مرتبط بالفعل بحساب آخر. أكّد إحدى طرق تسجيل الدخول الحالية لديك لدمجهما.",
+    mergeConfirmWithButton: "التأكيد عبر {provider}{emailSuffix}",
+    cancelButton: "إلغاء",
 
     redirectCancelled: "تم إلغاء تسجيل الدخول عبر {provider}. لم يتغير شيء.",
     redirectExpired: "انتهت مهلة تسجيل الدخول عبر {provider}. حاول مرة أخرى.",

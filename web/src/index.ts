@@ -31,7 +31,7 @@ export {
   type ResolvedPBAuthLocale,
   type TextDirection,
 } from "./i18n";
-export { LinkedAccounts, type MergeConflict } from "./LinkedAccounts";
+export { LinkedAccounts, type LinkedAccountsProps, type MergeConflict } from "./LinkedAccounts";
 export { DEFAULT_REMEMBER_KEY } from "./remembered";
 export { PROVIDER_LOGOS, ProviderLogo } from "./ProviderLogo";
 export { PROVIDER_IDS, PROVIDER_META, toPBProvider, toProviderId, type ProviderMeta } from "./providers";
