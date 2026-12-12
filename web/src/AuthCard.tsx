@@ -176,7 +176,7 @@ export function AuthCard({
   }, [client, rememberedStyle]);
 
   useEffect(() => {
-    if (methods) return;
+    if (methods || finishing) return;
     const controller = new AbortController();
     setLoad({ kind: "loading" });
     client.getMethods(controller.signal).then(
@@ -186,7 +186,7 @@ export function AuthCard({
       },
     );
     return () => controller.abort();
-  }, [client, methods, attempt]);
+  }, [client, methods, attempt, finishing]);
 
   // StrictMode replays effects, and a verification token works once, so each token is confirmed once.
   useEffect(() => {
@@ -218,9 +218,10 @@ export function AuthCard({
     let live = true;
     void redirect.current.then((result) => {
       if (!live) return;
+      // Navigation may still be loading after the host accepts the session.
+      if (result.kind === "login") return onAuthenticated(result.auth.record);
       setFinishing(false);
-      if (result.kind === "login") onAuthenticated(result.auth.record);
-      else if (result.kind === "error")
+      if (result.kind === "error")
         setMessage({ kind: "error", text: localizedRedirectError(result, mRef.current) });
     });
     return () => {
@@ -270,6 +271,14 @@ export function AuthCard({
     focusPassword.current = false;
     passwordInputRef.current?.focus();
   }, [view, emailStep]);
+
+  if (finishing) {
+    return (
+      <p className="pbauth pbauth-note pbauth-note--center" data-pbauth-theme={cardTheme} dir={resolvedDir} role="status">
+        <span className="pbauth-spinner" aria-hidden="true" /> {m.signingInStatus}
+      </p>
+    );
+  }
 
   const move = (next: AuthPhase, note: Message = null, nextEmailStep?: 1 | 2) => {
     focusHeading.current = true;
@@ -912,10 +921,6 @@ export function AuthCard({
             {m.tryAgain}
           </button>
         </>
-      ) : finishing ? (
-        <p className="pbauth-note pbauth-note--center" role="status">
-          <span className="pbauth-spinner" aria-hidden="true" /> {m.signingInStatus}
-        </p>
       ) : !resolved ? (
         <p className="pbauth-note pbauth-note--center" role="status">
           {m.loadingOptionsStatus}
@@ -963,7 +968,7 @@ export function AuthCard({
 
   const isSignUp = view === "sign-up";
   const showFooterSwitch =
-    !finishing && (view === "sign-in" || isSignUp) && emailOn && !!resolved?.signup && !(collapsed && !others);
+    (view === "sign-in" || isSignUp) && emailOn && !!resolved?.signup && !(collapsed && !others);
   const showLegal = !!legal && (view === "sign-in" || isSignUp || view === "otp-request");
   const hasFooter = showFooterSwitch || showLegal;
 
