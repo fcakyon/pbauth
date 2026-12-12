@@ -125,15 +125,20 @@ func handleAccountProof(e *core.RecordAuthWithOAuth2RequestEvent, cfg Config) er
 		ownerRecord = record
 	}
 
+	proofEmail := e.OAuth2User.Email
+	if proofEmail == "" && identity != nil {
+		proofEmail = identity.GetString("email")
+	}
+
 	claims := jwt.MapClaims{
 		"provider": e.ProviderName,
 		"identity": e.OAuth2User.Id,
-		"email":    e.OAuth2User.Email,
+		"email":    proofEmail,
 		"owner":    owner,
 	}
 	meta := map[string]any{
 		"owner":    owner,
-		"email":    e.OAuth2User.Email,
+		"email":    proofEmail,
 		"provider": CanonicalProviderKey(e.ProviderName),
 	}
 

@@ -77,6 +77,7 @@ const REDIRECT_COPY: Record<RedirectError, (label: string) => string> = {
   cancelled: (label) => `${label} sign-in was cancelled. Nothing changed.`,
   expired: (label) => `${label} sign-in took too long and expired. Try again.`,
   failed: (label) => `${label} sign-in didn’t finish. Try again, or choose another way to sign in.`,
+  "wrong-account": () => "Choose a sign-in connected to your current account. Nothing changed.",
 };
 
 /**
@@ -216,19 +217,27 @@ export function createPBAuthClient(
       });
       if (mode === "login") {
         pb.authStore.save(auth.token, auth.record);
-        if (provider) remember(auth.record.email, provider);
+        if (provider) remember(auth.meta?.email || auth.record.email, provider);
         return { kind: "login", auth, provider };
       }
       // A connect never switches the session to the proved account, so ownership is checked before anything is saved.
       const proof = proofOf(auth, provider ?? "google");
-      const mine = !proof.owner || proof.owner === pb.authStore.record?.id;
       const pending = session()?.getItem(MERGE_KEY) ?? "";
       session()?.removeItem(MERGE_KEY);
-      if (!mine) return { kind: "connect", proof, conflict: true };
-      if (pending && proof.owner) {
+      const owned = proof.owner === pb.authStore.record?.id;
+      if (pending && !owned) {
+        return {
+          kind: "error",
+          reason: "wrong-account",
+          provider,
+          message: REDIRECT_COPY["wrong-account"](label),
+        };
+      }
+      if (pending) {
         await connectSocialAccount(pending, { currentProof: proof.proof, merge: true });
         return { kind: "connect", proof, conflict: false, merged: true };
       }
+      if (proof.owner && !owned) return { kind: "connect", proof, conflict: true };
       await connectSocialAccount(proof.proof);
       return { kind: "connect", proof, conflict: false };
     } catch (error) {
@@ -299,7 +308,7 @@ export function createPBAuthClient(
       const opts = optionsOf<ProviderSignInOptions>(options);
       if (flow === "redirect") return start(provider, "login", opts);
       const auth = await oauth(provider, {}, opts.emailHint);
-      remember(auth.record.email, provider);
+      remember(auth.meta?.email || auth.record.email, provider);
       return auth;
     },
 
@@ -375,6 +384,7 @@ export function createPBAuthClient(
       const { mergeProof, ...opts } = optionsOf<ProveOptions>(options);
       if (flow === "redirect") {
         if (mergeProof) session()?.setItem(MERGE_KEY, mergeProof);
+        else session()?.removeItem(MERGE_KEY);
         return start(provider, "connect", opts);
       }
       return proofOf(await oauth(provider, { headers: { [proofHeader]: "1" } }, opts.emailHint), provider);

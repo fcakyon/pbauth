@@ -93,7 +93,9 @@ export function localizedRedirectError(
       ? messages.redirectCancelled
       : result.reason === "expired"
         ? messages.redirectExpired
-        : messages.redirectFailed;
+        : result.reason === "wrong-account"
+          ? messages.conflictWrongAccount
+          : messages.redirectFailed;
   const localized = formatMessage(key, { provider: label });
   if (
     result.reason === "failed" &&

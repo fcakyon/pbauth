@@ -19,10 +19,11 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/auth"
+	"github.com/pocketbase/pocketbase/tools/hook"
 	"github.com/pocketbase/pocketbase/tools/security"
 )
 
-func setupTestServer(t *testing.T, cfg pbauth.Config) (*tests.TestApp, http.Handler) {
+func setupTestServer(t *testing.T, cfg pbauth.Config, middlewares ...*hook.Handler[*core.RequestEvent]) (*tests.TestApp, http.Handler) {
 	t.Helper()
 	app := newClonedTestApp(t)
 
@@ -36,6 +37,7 @@ func setupTestServer(t *testing.T, cfg pbauth.Config) (*tests.TestApp, http.Hand
 	if err != nil {
 		t.Fatalf("new router: %v", err)
 	}
+	router.Bind(middlewares...)
 	if err := app.OnServe().Trigger(&core.ServeEvent{App: app, Router: router}); err != nil {
 		t.Fatalf("trigger OnServe: %v", err)
 	}
@@ -1233,4 +1235,59 @@ func TestOnAccountProofReservedProtectionAndOnAccountConnect(t *testing.T) {
 	if !sawOwnedOwner {
 		t.Fatalf("expected OnAccountProof to receive non-nil owner record")
 	}
+}
+
+func TestEmptyRepeatOAuthEmailPreservesLinkedEmailAndBackfillsProofAndSync(t *testing.T) {
+	idp := mockidp.New(t)
+	unverified := false
+	idp.Register("gh-main", mockidp.User{Subject: "9201", Email: "primary@github.example", Username: "ghmain"})
+	idp.Register("g-link", mockidp.User{Subject: "sub-link-g", Email: "secondary@gmail.com"})
+	idp.Register("g-link-empty", mockidp.User{Subject: "sub-link-g", Email: "ignored@gmail.com", EmailVerified: &unverified})
+
+	var syncedEmails []string
+	app, h := setupTestServer(t, pbauth.Config{
+		Providers: idp.Providers(),
+		OnUserSync: func(app core.App, record *core.Record, oauthUser *auth.AuthUser, isNew bool) error {
+			syncedEmails = append(syncedEmails, oauthUser.Email)
+			return nil
+		},
+	})
+
+	mainAuth := oauthSignIn(t, h, pbauth.ProviderGitHub, "gh-main", "", false, http.StatusOK)
+	mainTok := mainAuth["token"].(string)
+	mainID := mainAuth["record"].(map[string]any)["id"].(string)
+
+	// Connect secondary Google identity with email.
+	proofMeta := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-link", mainTok, true, http.StatusOK)["meta"].(map[string]any)
+	doJSON(t, h, http.MethodPost, "/api/auth/accounts/connect", mainTok, map[string]any{
+		"proof": proofMeta["proof"],
+	}, nil, http.StatusOK)
+
+	// 1. Repeat OAuth login with empty OAuth2User.Email backfills OnUserSync and meta.email without erasing _externalAuths.email.
+	repeatAuth := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-link-empty", "", false, http.StatusOK)
+	if len(syncedEmails) == 0 || syncedEmails[len(syncedEmails)-1] != "secondary@gmail.com" {
+		t.Fatalf("OnUserSync received %v, want trailing secondary@gmail.com", syncedEmails)
+	}
+	if got := repeatAuth["meta"].(map[string]any)["email"]; got != "secondary@gmail.com" {
+		t.Fatalf("repeat auth meta.email = %v, want secondary@gmail.com", got)
+	}
+
+	// 2. handleAccountProof for the linked identity with empty OAuth2User.Email falls back to identity email in both meta and JWT claims.
+	emptyProofResp := oauthSignIn(t, h, pbauth.ProviderGoogle, "g-link-empty", mainTok, true, http.StatusOK)
+	emptyProofMeta := emptyProofResp["meta"].(map[string]any)
+	if emptyProofMeta["email"] != "secondary@gmail.com" {
+		t.Fatalf("proof meta.email = %v, want secondary@gmail.com", emptyProofMeta["email"])
+	}
+	mainRec, err := app.FindRecordById("users", mainID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsedClaims, err := security.ParseJWT(emptyProofMeta["proof"].(string), mainRec.TokenKey()+"pbauth-account-proof")
+	if err != nil {
+		t.Fatalf("parse proof JWT: %v", err)
+	}
+	if parsedClaims["email"] != "secondary@gmail.com" {
+		t.Fatalf("proof JWT email = %v, want secondary@gmail.com", parsedClaims["email"])
+	}
+
 }
