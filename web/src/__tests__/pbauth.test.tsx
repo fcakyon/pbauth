@@ -531,7 +531,27 @@ describe("AuthCard", () => {
     expect(emailInput.getAttribute("aria-describedby")).toBeNull();
   });
 
+  it("keeps only the pending status from ticket arrival through navigation", async () => {
+    window.history.replaceState(null, "", "/signin#pbauth_ticket=once&pbauth_provider=google");
+    const client = fakeClient({ completeRedirect: vi.fn(async () => ({ kind: "login", auth: AUTH }) as const) });
+    const onAuthenticated = vi.fn();
+    render(
+      <StrictMode>
+        <AuthCard client={client} onAuthenticated={onAuthenticated} legal={<a href="/privacy">Privacy</a>} />
+      </StrictMode>,
+    );
+    expect(screen.getByRole("status").textContent).toContain(en.messages.signingInStatus);
+    expect(screen.queryByRole("heading")).toBeNull();
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(AUTH.record));
+    expect(client.completeRedirect).toHaveBeenCalledOnce();
+    expect(client.getMethods).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toContain(en.messages.signingInStatus);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("shows the message of a redirect that came back with an error", async () => {
+    window.history.replaceState(null, "", "/signin#pbauth_ticket=expired");
     const client = fakeClient({
       completeRedirect: vi.fn(
         async () =>
@@ -543,7 +563,8 @@ describe("AuthCard", () => {
           }) as const,
       ),
     });
-    render(<AuthCard client={client} methods={METHODS} onAuthenticated={() => {}} />);
+    render(<AuthCard client={client} onAuthenticated={() => {}} />);
+    expect(await screen.findByRole("button", { name: "Continue with Apple" })).toBeTruthy();
     expect((await screen.findByRole("alert")).textContent).toBe("Apple sign-in took too long and expired. Try again.");
   });
 
