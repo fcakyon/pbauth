@@ -678,7 +678,6 @@ images();
 write("404.html", notFound());
 write("llms.txt", llms());
 write("CNAME", "pbauth.akyonlabs.com\n");
-write(".nojekyll", "");
 write("robots.txt", `User-agent: *\nAllow: /\nSitemap: ${ORIGIN}/sitemap.xml\n`);
 write("sitemap.xml", sitemap(["/", ...DOCS.map((d) => `/docs/${d.slug}/`), "/demo/"]));
 console.log(`Built ${ORIGIN} into ${OUT}`);
