@@ -80,7 +80,7 @@ EmailAuth: pbauth.EmailAuthConfig{
 },
 ```
 
-Link emails (`"link"` mode verification and reset, and email change) open `PUBLIC_URL` plus `LinkPath` (`PBAUTH_EMAIL_LINK_PATH`, default `/`) with a `?verify=`, `?reset=` or `?email-change=` token, never PocketBase’s `/_/` dashboard. Pass the first two to `AuthCard` as `verifyToken` and `resetToken`. pbauth has no email change screen, so an app that sets `AllowEmailChange` reads `?email-change=` itself and calls PocketBase’s `confirmEmailChange(token, password)`. In `"otp"` mode pbauth refuses PocketBase’s `request-verification` and `request-password-reset` endpoints, so only code emails go out.
+Link emails (`"link"` mode verification and reset, and email change) open `PUBLIC_URL` plus `LinkPath` (`PBAUTH_EMAIL_LINK_PATH`, default `/`) with a `?verify=`, `?reset=` or `?email-change=` token, never PocketBase’s `/_/` dashboard. Pass the first two to `AuthCard` as `verifyToken` and `resetToken`. pbauth has no email change screen, so an app that sets `AllowEmailChange` reads `?email-change=` itself and calls PocketBase’s `confirmEmailChange(token, password)`. In `"otp"` mode PocketBase’s `request-verification` and `request-password-reset` endpoints send nothing and answer `204` as they do for an unknown email, so only code emails go out and the status reveals no account.
 
 Set these outgoing mail server (SMTP) variables to deliver verification and reset messages:
 

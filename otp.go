@@ -442,7 +442,7 @@ func buildEmailTemplateContext(app core.App, cfg EmailAuthConfig, email, code, o
 func rewriteMail(e *core.MailerRecordEvent, cfg EmailAuthConfig, key, code, otpID, linkParam string, purpose EmailPurpose, expires time.Duration) {
 	ctx := buildEmailTemplateContext(e.App, cfg, e.Message.To[0].Address, code, otpID, purpose, popMailLocale(e.App, e.Record.Id, key), expires)
 	if linkParam != "" {
-		ctx.Link = appendQuery(ctx.AppURL+cmp.Or(cfg.LinkPath, "/"), url.Values{linkParam: {e.Meta["token"].(string)}})
+		ctx.Link = appendQuery(ctx.AppURL+"/"+strings.TrimPrefix(cfg.LinkPath, "/"), url.Values{linkParam: {e.Meta["token"].(string)}})
 	}
 	e.Message.Subject, e.Message.HTML, e.Message.Text = renderEmail(cfg, ctx)
 }

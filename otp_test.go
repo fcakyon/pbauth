@@ -52,11 +52,14 @@ func TestOTPVerifyConfirmAndPreHijackProtection(t *testing.T) {
 		"passwordConfirm": "verysecret123",
 	}, nil, http.StatusOK)
 
-	// OTP mode refuses PocketBase's link endpoints, whose links no page would open
+	// OTP mode sends no mail from PocketBase's link endpoints, whose links no page would open,
+	// and answers a known email like an unknown one
 	for _, path := range []string{"request-verification", "request-password-reset"} {
-		doJSON(t, h, http.MethodPost, "/api/collections/users/"+path, "", map[string]any{
-			"email": "otpuser@example.com",
-		}, nil, http.StatusForbidden)
+		for _, email := range []string{"otpuser@example.com", "nobody@example.com"} {
+			doJSON(t, h, http.MethodPost, "/api/collections/users/"+path, "", map[string]any{
+				"email": email,
+			}, nil, http.StatusNoContent)
+		}
 	}
 
 	// AllowEmail blocks disallowed email
@@ -375,6 +378,7 @@ func TestOTPRateLimiting(t *testing.T) {
 }
 
 func TestOTPLinkFallbackMode(t *testing.T) {
+	var rendered []pbauth.EmailTemplateContext
 	app, h := setupTestServer(t, pbauth.Config{
 		ExposeMethodsRoute: true,
 		EmailAuth: pbauth.EmailAuthConfig{
@@ -382,8 +386,12 @@ func TestOTPLinkFallbackMode(t *testing.T) {
 			AllowSignup:       true,
 			VerificationMode:  pbauth.EmailModeLink,
 			PasswordResetMode: pbauth.EmailModeLink,
-			LinkPath:          "/login",
+			LinkPath:          "login",
 			Theme:             pbauth.EmailTheme{LogoURL: "https://acme.test/logo.png", Light: pbauth.EmailColors{Accent: "#4f46e5"}},
+			RenderEmail: func(ctx pbauth.EmailTemplateContext) (string, string, string, bool) {
+				rendered = append(rendered, ctx)
+				return "", "", "", false
+			},
 		},
 	})
 
@@ -424,6 +432,10 @@ func TestOTPLinkFallbackMode(t *testing.T) {
 	}
 	if !strings.Contains(app.TestMailer.LastMessage().Text, "30 minutes") {
 		t.Fatalf("reset link mail should state the 30 minute token lifetime:\n%s", app.TestMailer.LastMessage().Text)
+	}
+	if len(rendered) != 2 || rendered[0].Purpose != pbauth.EmailPurposeVerify || rendered[0].Locale != "ar" ||
+		rendered[1].Purpose != pbauth.EmailPurposeReset || rendered[1].Link != "http://localhost:8090/login?reset="+resetToken || rendered[1].Code != "" {
+		t.Fatalf("RenderEmail should receive each link mail with its purpose, locale and link: %+v", rendered)
 	}
 }
 
