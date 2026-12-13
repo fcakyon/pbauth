@@ -305,8 +305,8 @@ func Register(app core.App, cfg Config) {
 }
 
 // ApplySettings applies the _externalAuths schema update, SMTP/rate-limit settings,
-// auth collection rules (email/password, signup, verification, session duration),
-// and OAuth2 provider configurations.
+// auth collection rules (email/password, signup, verification, session duration,
+// no new-location login alert), and OAuth2 provider configurations.
 func ApplySettings(app core.App, cfg Config) error {
 	return applySettingsInternal(app, cfg, true)
 }
@@ -351,6 +351,10 @@ func applySettingsInternal(app core.App, cfg Config, withProviders bool) error {
 	col.OTP.Enabled = cfg.EmailAuth.EnablePasswordlessOTP
 	col.OTP.Length = cfg.EmailAuth.effectiveOTPLength()
 	col.OTP.Duration = cfg.EmailAuth.effectiveOTPDurationSeconds()
+
+	// PocketBase mails this alert on every new IP or browser version, social sign-ins
+	// included, and it asks people to change a password they may not have.
+	col.AuthAlert.Enabled = false
 
 	if cfg.SessionDuration > 0 {
 		dur := int64(cfg.SessionDuration.Seconds())

@@ -76,7 +76,7 @@ Set these outgoing mail server (SMTP) variables to deliver verification and rese
 | `MAIL_FROM`  | Sender header such as `Acme <hi@acme.dev>`                                                            |
 | `SMTP_URL`   | `smtp://user:pass@host` for STARTTLS on port `587`, or `smtps://user:pass@host` for TLS on port `465` |
 
-pbauth enforces native PocketBase rate limits of 10 password login attempts per minute and 5 verification or reset emails per minute. When `Config.AllowEmail` is set, it also gates email signup, verification, password reset, and email changes.
+pbauth enforces native PocketBase rate limits of 10 password login attempts per minute and 5 verification or reset emails per minute, and turns off PocketBase’s “Login from a new location” email, which fires on every new IP or browser version. When `Config.AllowEmail` is set, it also gates email signup, verification, password reset, and email changes.
 
 ## How same-tab sign-in works
 
