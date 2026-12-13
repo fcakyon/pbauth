@@ -16,6 +16,8 @@ node skills/pbauth/scripts/audit-repo.mjs /path/to/repo
 node skills/pbauth/scripts/audit-repo.mjs /path/to/repo --url http://127.0.0.1:8090
 ```
 
+Inspect a rendered email for every enabled flow, including defaults stored outside source. The `stock-pocketbase-template` check only finds literal links and copy in source and templates. Stock `/_/#/auth/confirm-…` links require the PocketBase dashboard. With `no_ui`, verify each link opens the app’s confirmation route. `ApplySettings` alone does not install the mail hooks.
+
 It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hint` 1-click remembered login, missing `prompt=select_account`, broad `Path: "/"` OAuth cookies, missing `Cache-Control` headers, missing Microsoft `xms_edov` (`any_verified`) checks, outdated PocketBase versions (`< v0.40.6`), heavy auth stacks (`~130 MiB` to `3 GB`) alongside PocketBase + `pbauth` (`~37 MiB`), and repeated `tests.NewTestApp(t.TempDir())` calls in `*_test.go` without a pre-migrated `templateDir` / `sync.Once` template pattern.
 
 ## 2. Go backend setup (PocketBase v0.40.6)

@@ -29,6 +29,7 @@ const SKIP_DIRS = new Set([
   "analysis",
 ]);
 
+const TEMPLATE_EXTS = new Set([".html", ".gohtml", ".tmpl", ".tpl", ".json"]);
 const CODE_EXTS = new Set([
   ".go",
   ".ts",
@@ -61,6 +62,7 @@ function walkFiles(dir, out = []) {
     const ext = extname(entry.name);
     if (
       CODE_EXTS.has(ext) ||
+      (TEMPLATE_EXTS.has(ext) && !entry.name.endsWith("-lock.json")) ||
       entry.name === "go.mod" ||
       entry.name === "package.json"
     ) {
@@ -287,6 +289,7 @@ export function auditRepo(targetDir) {
   const packageJsonFiles = [];
   const goCode = [];
   const webCode = [];
+  const templates = [];
 
   for (const file of files) {
     const rel = relative(root, file);
@@ -299,6 +302,8 @@ export function auditRepo(targetDir) {
       packageJsonFiles.push({ rel, text });
     } else if (ext === ".go") {
       goCode.push({ rel, text });
+    } else if (TEMPLATE_EXTS.has(ext)) {
+      templates.push({ rel, text });
     } else {
       webCode.push({ rel, text });
     }
@@ -350,6 +355,24 @@ export function auditRepo(targetDir) {
       message: "PocketBase Go backend does not import github.com/fcakyon/pbauth for same-tab PKCE OAuth, remembered login, nOAuth protection, and multi-account linking.",
       fix: "go get github.com/fcakyon/pbauth@v0.1.2 and call pbauth.RegisterMigrations() + pbauth.Register(app, cfg).",
     });
+  }
+
+  for (const f of [...nonTestGo, ...nonTestWeb, ...templates]) {
+    const lines = lineHits(
+      f.text,
+      /\/_\/#\/auth\/confirm-(?:verification|password-reset|email-change)\b|Thanks,\s*<br\s*\/?>(?:\s|\\n)*\{APP_NAME\} team|We noticed a login to your \{APP_NAME\} account from a new location/,
+    );
+    if (lines.length) {
+      findings.push({
+        id: "stock-pocketbase-template",
+        severity: "medium",
+        category: "ux",
+        file: f.rel,
+        lines,
+        message: "This source contains a stock PocketBase email or dashboard link. Check the rendered message for each enabled flow.",
+        fix: "Use pbauth.Register for mail hooks or customize the template and point links at a route your app serves.",
+      });
+    }
   }
 
   // 2. Frontend UX & popup vs same-tab redirect checks
