@@ -301,9 +301,8 @@ describe("AuthCard", () => {
     type("Password", "long enough");
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     await screen.findByRole("heading", { name: "Check your email" });
-    expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "long enough", "Ada", {
-      sendVerificationLink: true,
-    });
+    expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "long enough", "Ada");
+    expect(client.requestEmailVerification).toHaveBeenCalledWith("ada@example.com");
     expect(screen.getByText("ada@example.com")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Resend confirmation email" }));
     expect((await screen.findByRole("status")).textContent).toMatch(/another confirmation/);
@@ -606,9 +605,8 @@ describe("AuthCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
 
     await screen.findByRole("heading", { name: "Enter verification code" });
-    expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "supersecret", undefined, {
-      sendVerificationLink: false,
-    });
+    expect(client.signUpWithEmail).toHaveBeenCalledWith("ada@example.com", "supersecret", undefined);
+    expect(client.requestEmailVerification).not.toHaveBeenCalled();
     expect(client.requestEmailVerificationOTP).toHaveBeenCalledWith("ada@example.com");
 
     // Resend button starts in 30s cooldown, counts down, and enables resend
@@ -1313,7 +1311,7 @@ describe("createPBAuthClient", () => {
       { email: "ada@example.com", password: "pw123456", passwordConfirm: "pw123456", name: "Ada" },
       expect.anything(),
     );
-    expect(users.requestVerification).toHaveBeenCalledWith("ada@example.com", expect.anything());
+    expect(users.requestVerification).not.toHaveBeenCalled();
     await client.confirmPasswordReset("tok", "newpw123");
     expect(users.confirmPasswordReset).toHaveBeenCalledWith("tok", "newpw123", "newpw123", expect.anything());
   });

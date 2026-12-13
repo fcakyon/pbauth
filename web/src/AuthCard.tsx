@@ -394,12 +394,11 @@ export function AuthCard({
       void run(
         async () => {
           const verificationOn = !!resolved?.email_verification;
-          await client.signUpWithEmail(email, password, name.trim() || undefined, {
-            sendVerificationLink: verificationOn && verifyMode === "link",
-          });
+          await client.signUpWithEmail(email, password, name.trim() || undefined);
           if (!verificationOn) {
             onAuthenticated((await client.signInWithEmail(email, password)).record);
           } else if (verifyMode === "link") {
+            await client.requestEmailVerification(email);
             move("check-email");
           } else {
             const res = await client.requestEmailVerificationOTP(email);

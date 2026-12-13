@@ -52,6 +52,13 @@ func TestOTPVerifyConfirmAndPreHijackProtection(t *testing.T) {
 		"passwordConfirm": "verysecret123",
 	}, nil, http.StatusOK)
 
+	// OTP mode refuses PocketBase's link endpoints, whose links no page would open
+	for _, path := range []string{"request-verification", "request-password-reset"} {
+		doJSON(t, h, http.MethodPost, "/api/collections/users/"+path, "", map[string]any{
+			"email": "otpuser@example.com",
+		}, nil, http.StatusForbidden)
+	}
+
 	// AllowEmail blocks disallowed email
 	doJSON(t, h, http.MethodPost, "/api/auth/otp/verify/request", "", map[string]any{
 		"email": "blocked@gmail.com",

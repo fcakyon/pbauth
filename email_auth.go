@@ -342,6 +342,10 @@ func bindEmailAuthHooks(app core.App, cfg Config) {
 		if !cfg.EmailAuth.Enabled {
 			return e.ForbiddenError("Email verification is disabled.", nil)
 		}
+		// In OTP mode a link has no page to open, so only the code routes send mail.
+		if cfg.EmailAuth.effectiveVerificationMode() != EmailModeLink {
+			return e.ForbiddenError("Verify with an email code instead.", nil)
+		}
 		if cfg.AllowEmail != nil && e.Record != nil && !cfg.AllowEmail(e.Record.Email()) {
 			return e.ForbiddenError("This email address is not allowed.", nil)
 		}
@@ -362,6 +366,9 @@ func bindEmailAuthHooks(app core.App, cfg Config) {
 	app.OnRecordRequestPasswordResetRequest(colName).BindFunc(func(e *core.RecordRequestPasswordResetRequestEvent) error {
 		if !cfg.EmailAuth.Enabled || cfg.EmailAuth.DisablePasswordReset {
 			return e.ForbiddenError("Password reset is disabled.", nil)
+		}
+		if cfg.EmailAuth.effectivePasswordResetMode() != EmailModeLink {
+			return e.ForbiddenError("Reset with an email code instead.", nil)
 		}
 		if cfg.AllowEmail != nil && e.Record != nil && !cfg.AllowEmail(e.Record.Email()) {
 			return e.ForbiddenError("This email address is not allowed.", nil)

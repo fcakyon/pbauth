@@ -318,13 +318,8 @@ export function createPBAuthClient(
       return auth;
     },
 
-    async signUpWithEmail(email, password, name, options) {
-      const record = await users().create({ email, password, passwordConfirm: password, name }, { requestKey: null });
-      if (options?.sendVerificationLink !== false) {
-        await users().requestVerification(email, { requestKey: null });
-      }
-      return record;
-    },
+    signUpWithEmail: (email, password, name) =>
+      users().create({ email, password, passwordConfirm: password, name }, { requestKey: null }),
 
     requestEmailVerification: (email) => users().requestVerification(email, { requestKey: null }),
     confirmEmailVerification: (token) => users().confirmVerification(token, { requestKey: null }),

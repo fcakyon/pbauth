@@ -43,6 +43,8 @@ func TestEmailAuthSignupVerifyResetAndPolicy(t *testing.T) {
 			Enabled:           true,
 			AllowSignup:       true,
 			MinPasswordLength: 10,
+			VerificationMode:  pbauth.EmailModeLink,
+			PasswordResetMode: pbauth.EmailModeLink,
 		},
 		AllowEmail: func(email string) bool {
 			return strings.HasSuffix(strings.ToLower(email), "@example.com")
@@ -264,6 +266,7 @@ func TestEmailChangeAllowedWithAllowEmailGate(t *testing.T) {
 			Enabled:          true,
 			AllowSignup:      true,
 			AllowEmailChange: true,
+			VerificationMode: pbauth.EmailModeLink,
 		},
 		AllowEmail: func(email string) bool {
 			return strings.HasSuffix(strings.ToLower(email), "@example.com")
