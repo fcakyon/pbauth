@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/hook"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 
 	// EmailModeOTP verifies emails and resets passwords with short numeric codes.
 	EmailModeOTP = "otp"
-	// EmailModeLink uses PocketBase's built-in email confirmation and reset links.
+	// EmailModeLink emails confirmation and reset links to EmailAuthConfig.LinkPath.
 	EmailModeLink = "link"
 
 	defaultOTPLength      = 6
@@ -55,9 +56,14 @@ type EmailAuthConfig struct {
 	// LocaleFromRequest optionally resolves a BCP-47 locale tag from the HTTP request;
 	// defaults to the primary subtag of Accept-Language, then "en".
 	LocaleFromRequest func(*http.Request) string
-	// RenderEmail optionally overrides default localized OTP email templates.
+	// RenderEmail optionally overrides pbauth's localized code and link emails.
 	// Return ok=false to fall back to pbauth's built-in localized template.
 	RenderEmail func(EmailTemplateContext) (subject, html, text string, ok bool)
+	// Theme sets the logo and colors of every auth email pbauth sends.
+	Theme EmailTheme
+	// LinkPath is the app page, relative to Meta.AppURL, that reads ?verify=,
+	// ?reset= and ?email-change= tokens from email links (default "/").
+	LinkPath string
 }
 
 // MethodsInfo is the public authentication capability payload returned by
@@ -108,6 +114,7 @@ func EmailAuthFromEnv() EmailAuthConfig {
 		EnablePasswordlessOTP:    parseEnvBool("PBAUTH_OTP_LOGIN"),
 		OTPLength:                otpLen,
 		OTPDuration:              otpDur,
+		LinkPath:                 strings.TrimSpace(os.Getenv("PBAUTH_EMAIL_LINK_PATH")),
 	}
 }
 
@@ -335,9 +342,15 @@ func bindEmailAuthHooks(app core.App, cfg Config) {
 		if !cfg.EmailAuth.Enabled {
 			return e.ForbiddenError("Email verification is disabled.", nil)
 		}
+		// In OTP mode a link has no page to open, so only the code routes send mail.
+		// Answer like PocketBase does for an unknown email so the status reveals no account.
+		if cfg.EmailAuth.effectiveVerificationMode() != EmailModeLink {
+			return e.NoContent(http.StatusNoContent)
+		}
 		if cfg.AllowEmail != nil && e.Record != nil && !cfg.AllowEmail(e.Record.Email()) {
 			return e.ForbiddenError("This email address is not allowed.", nil)
 		}
+		stashMailLocale(e.App, e.Record.Id, string(EmailPurposeVerify), resolveRequestLocale(e.Request, cfg.EmailAuth))
 		return e.Next()
 	})
 
@@ -355,9 +368,13 @@ func bindEmailAuthHooks(app core.App, cfg Config) {
 		if !cfg.EmailAuth.Enabled || cfg.EmailAuth.DisablePasswordReset {
 			return e.ForbiddenError("Password reset is disabled.", nil)
 		}
+		if cfg.EmailAuth.effectivePasswordResetMode() != EmailModeLink {
+			return e.NoContent(http.StatusNoContent)
+		}
 		if cfg.AllowEmail != nil && e.Record != nil && !cfg.AllowEmail(e.Record.Email()) {
 			return e.ForbiddenError("This email address is not allowed.", nil)
 		}
+		stashMailLocale(e.App, e.Record.Id, string(EmailPurposeReset), resolveRequestLocale(e.Request, cfg.EmailAuth))
 		return e.Next()
 	})
 
@@ -378,6 +395,7 @@ func bindEmailAuthHooks(app core.App, cfg Config) {
 		if cfg.AllowEmail != nil && !cfg.AllowEmail(e.NewEmail) {
 			return e.ForbiddenError("This email address is not allowed.", nil)
 		}
+		stashMailLocale(e.App, e.Record.Id, string(EmailPurposeEmailChange), resolveRequestLocale(e.Request, cfg.EmailAuth))
 		return e.Next()
 	})
 
@@ -390,6 +408,21 @@ func bindEmailAuthHooks(app core.App, cfg Config) {
 		}
 		return e.Next()
 	})
+
+	// Render PocketBase's link emails in pbauth's layout so its stock templates,
+	// which link to the /_/ dashboard that no_ui builds don't serve, never go out.
+	linkMail := func(purpose EmailPurpose, param string, token func(*core.Collection) core.TokenConfig) *hook.Handler[*core.MailerRecordEvent] {
+		return &hook.Handler[*core.MailerRecordEvent]{
+			Priority: -10,
+			Func: func(e *core.MailerRecordEvent) error {
+				rewriteMail(e, cfg.EmailAuth, string(purpose), "", "", param, purpose, token(e.Record.Collection()).DurationTime())
+				return e.Next()
+			},
+		}
+	}
+	app.OnMailerRecordVerificationSend(colName).Bind(linkMail(EmailPurposeVerify, "verify", func(c *core.Collection) core.TokenConfig { return c.VerificationToken }))
+	app.OnMailerRecordPasswordResetSend(colName).Bind(linkMail(EmailPurposeReset, "reset", func(c *core.Collection) core.TokenConfig { return c.PasswordResetToken }))
+	app.OnMailerRecordEmailChangeSend(colName).Bind(linkMail(EmailPurposeEmailChange, "email-change", func(c *core.Collection) core.TokenConfig { return c.EmailChangeToken }))
 
 	bindOTPHooks(app, cfg)
 }

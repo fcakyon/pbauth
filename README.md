@@ -18,11 +18,11 @@ pbauth extends PocketBase with same-tab OAuth2, One-Time Password (OTP) email fl
 
 ![pbauth compared with PocketBase alone across 9 features including 6-digit OTP verify and reset, RTL localization, and an OAuth 2.1 and MCP server](docs/assets/feature-matrix.svg)
 
-| Capability              | Default behavior                                                                                          | Guide                                                                 |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| 6-digit email OTP       | Verify signups and reset passwords with codes (`"link"` fallback and passwordless OTP sign-in supported)  | [Email and OTP](docs/providers.md#email-and-otp)                      |
-| Built-in localization   | Tree-shakeable UI and email packs for `en`, `tr`, `ar` (RTL), `es`, `fr`, and `de` with partial overrides | [Localize and mirror for RTL](docs/ui.md#localize-and-mirror-for-rtl) |
-| Account lifecycle hooks | Customize OAuth record creation, proof claims, and transactional account connections                      | [Configure the Go plugin](docs/providers.md#configure-the-go-plugin)  |
+| Capability              | Default behavior                                                                                                                        | Guide                                                                 |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 6-digit email OTP       | Verify signups and reset passwords with codes in emails themed to your brand (`"link"` fallback and passwordless OTP sign-in supported) | [Email and OTP](docs/providers.md#email-and-otp)                      |
+| Built-in localization   | Tree-shakeable UI and email packs for `en`, `tr`, `ar` (RTL), `es`, `fr`, and `de` with partial overrides                               | [Localize and mirror for RTL](docs/ui.md#localize-and-mirror-for-rtl) |
+| Account lifecycle hooks | Customize OAuth record creation, proof claims, and transactional account connections                                                    | [Configure the Go plugin](docs/providers.md#configure-the-go-plugin)  |
 
 ## PocketBase plugin
 

@@ -94,12 +94,7 @@ export type PBAuthClient = {
   /** signInWithProvider navigates this tab to the provider by default, so its promise settles only in popup mode. */
   signInWithProvider(provider: ProviderId, options?: string | ProviderSignInOptions): Promise<RecordAuthResponse>;
   signInWithEmail(email: string, password: string): Promise<RecordAuthResponse>;
-  signUpWithEmail(
-    email: string,
-    password: string,
-    name?: string,
-    options?: { sendVerificationLink?: boolean },
-  ): Promise<RecordModel>;
+  signUpWithEmail(email: string, password: string, name?: string): Promise<RecordModel>;
   requestEmailVerification(email: string): Promise<boolean>;
   confirmEmailVerification(token: string): Promise<boolean>;
   requestPasswordReset(email: string): Promise<boolean>;

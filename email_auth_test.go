@@ -43,6 +43,8 @@ func TestEmailAuthSignupVerifyResetAndPolicy(t *testing.T) {
 			Enabled:           true,
 			AllowSignup:       true,
 			MinPasswordLength: 10,
+			VerificationMode:  pbauth.EmailModeLink,
+			PasswordResetMode: pbauth.EmailModeLink,
 		},
 		AllowEmail: func(email string) bool {
 			return strings.HasSuffix(strings.ToLower(email), "@example.com")
@@ -212,11 +214,12 @@ func TestEmailAuthEnvAndSMTPFromEnv(t *testing.T) {
 	t.Setenv("PBAUTH_OTP_LOGIN", "true")
 	t.Setenv("PBAUTH_OTP_LENGTH", "8")
 	t.Setenv("PBAUTH_OTP_DURATION_SECONDS", "420")
+	t.Setenv("PBAUTH_EMAIL_LINK_PATH", " /login ")
 
 	ea := pbauth.EmailAuthFromEnv()
 	if !ea.Enabled || !ea.AllowSignup || ea.DisableEmailVerification || ea.DisablePasswordReset || !ea.AllowEmailChange ||
 		ea.MinPasswordLength != 12 || ea.VerificationMode != "link" || ea.PasswordResetMode != "otp" ||
-		!ea.EnablePasswordlessOTP || ea.OTPLength != 8 || ea.OTPDuration != 420*time.Second {
+		!ea.EnablePasswordlessOTP || ea.OTPLength != 8 || ea.OTPDuration != 420*time.Second || ea.LinkPath != "/login" {
 		t.Fatalf("unexpected EmailAuthFromEnv: %+v", ea)
 	}
 
@@ -263,6 +266,7 @@ func TestEmailChangeAllowedWithAllowEmailGate(t *testing.T) {
 			Enabled:          true,
 			AllowSignup:      true,
 			AllowEmailChange: true,
+			VerificationMode: pbauth.EmailModeLink,
 		},
 		AllowEmail: func(email string) bool {
 			return strings.HasSuffix(strings.ToLower(email), "@example.com")
@@ -299,8 +303,13 @@ func TestEmailChangeAllowedWithAllowEmailGate(t *testing.T) {
 		"newEmail": "second@example.com",
 	}, nil, http.StatusNoContent)
 	waitForMailCount(t, app, 2)
+	changeToken := extractTokenFromLastMail(t, app)
+	assertThemedLinkMail(t, app.TestMailer.LastMessage(), "http://localhost:8090/?email-change="+changeToken, "Confirm your new email")
+	if to := app.TestMailer.LastMessage().To[0].Address; to != "second@example.com" {
+		t.Fatalf("email change mail went to %q, want the new address", to)
+	}
 	doJSON(t, h, http.MethodPost, "/api/collections/users/confirm-email-change", tok, map[string]any{
-		"token":    extractTokenFromLastMail(t, app),
+		"token":    changeToken,
 		"password": "verysecret123",
 	}, nil, http.StatusNoContent)
 

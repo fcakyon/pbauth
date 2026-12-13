@@ -317,6 +317,12 @@ components:
 - **Cache headers**: `Cache-Control: no-store` on `/oauth/{provider}/start` and `/oauth/exchange`, `Cache-Control: private, no-store` with `Vary: Authorization` on `/accounts*`, and `Cache-Control: public, max-age=60, stale-while-revalidate=300` on `/methods`.
 - **Single-use ticket**: the client exchanges `pbauth_ticket` once through `POST /api/auth/oauth/exchange` even when React StrictMode runs the effect twice, removes only the five redirect keys from the URL and shares one in-flight `getMethods()` call.
 
+### Auth emails
+
+- **Layout**: a 560 px column on the page color, a brand row (an optional 28 px logo on its own 1 px bordered surface tile, then the app name at 17 px weight 600), and one 14 px rounded card with a 22 px heading, one 15 px line, the code or one button and a 13 px muted note that merges the expiry with the did-not-ask line. No accent bars.
+- **Code block**: 30 px weight 600 system mono, 6 px letter spacing, `dir="ltr"`, on the page color with a 1 px border and an 8 px radius. Buttons use the accent with accent ink and an 8 px radius.
+- **Tokens** (`EmailColors`, overridden per app with `EmailAuthConfig.Theme`): light page `#f8fafc`, surface `#ffffff`, border `#e5e7eb`, ink `#111827`, muted `#6b7280`, accent `#111827`, accent ink `#ffffff`. Dark page `#0b0e12`, surface `#13161b`, border `#24282b`, ink `#f4f4f5`, muted `#a1a1aa`, accent `#f4f4f5`, accent ink `#0b0e12`. Light colors render inline, and dark colors apply only inside the `prefers-color-scheme: dark` block under a `light only` color-scheme meta.
+
 ## Do's and Don'ts
 
 - **Do** keep `<AuthCard />` brandless unless the host app passes `brand`.
@@ -327,3 +333,4 @@ components:
 - **Don't** put URL or license footers, tiny badges or nested dark cards inside OG images.
 - **Don't** scope OAuth state cookies to `/` when `/api/oauth2-redirect` is the only reader.
 - **Don't** use a dense comparison table where a chart shows the answer.
+- **Don't** put a code in an email subject or inbox preview, or link an email to PocketBase’s `/_/` dashboard.

@@ -98,7 +98,7 @@ Key behavior built into the OTP screens:
 - **Autofill and paste cleanup**: Uses `inputMode="numeric"` and `autoComplete="one-time-code"`, stripping spaces or dashes on paste
 - **30s resend cooldown**: Disables duplicate requests for 30s while letting visitors return via **Back to sign in**
 - **Passwordless opt-in**: Shows **Sign in with a one-time code** when `methods.otp_login` is `true`
-- **Link fallback**: Preserves `"link"` mode emails and `?verify=` / `?reset=` token links automatically
+- **Link fallback**: In `"link"` mode, emails open `PBAUTH_EMAIL_LINK_PATH` with a `?verify=` or `?reset=` token. Read it on that page and pass it as `verifyToken` or `resetToken`
 
 ### Last-used account
 
