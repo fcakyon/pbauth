@@ -318,3 +318,29 @@ func TestEmailChangeAllowedWithAllowEmailGate(t *testing.T) {
 		"password": "verysecret123",
 	}, nil, http.StatusOK)
 }
+
+func TestNewLocationLoginSendsNoAlert(t *testing.T) {
+	app, h := setupTestServer(t, pbauth.Config{EmailAuth: pbauth.EmailAuthConfig{Enabled: true}})
+
+	users, _ := app.FindCollectionByNameOrId("users")
+	if users.AuthAlert.Enabled {
+		t.Fatal("expected ApplySettings to disable the new-location login alert")
+	}
+	user := core.NewRecord(users)
+	user.SetEmail("traveler@example.com")
+	user.SetPassword("verysecret123")
+	user.SetVerified(true)
+	if err := app.Save(user); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, agent := range []string{"Chrome/140", "Chrome/141"} {
+		doJSON(t, h, http.MethodPost, "/api/collections/users/auth-with-password", "", map[string]any{
+			"identity": "traveler@example.com",
+			"password": "verysecret123",
+		}, map[string]string{"User-Agent": agent}, http.StatusOK)
+	}
+	if n := app.TestMailer.TotalSend(); n != 0 {
+		t.Fatalf("new-location login sent %d mail(s), want none", n)
+	}
+}
