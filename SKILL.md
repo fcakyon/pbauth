@@ -13,7 +13,7 @@ The cross-harness plugin manifests at the repository root (`plugin.json` for Ant
 2. Call `pbauth.Register(app, cfg)` with `pbauth.Config` (`EmailAuth: pbauth.EmailAuthFromEnv()`, `ExposeMethodsRoute: true`).
 3. Leave `Config.Providers` nil to load Google, Microsoft, GitHub, Apple (static secret or `.p8`), Hugging Face (`oidc`), and ChatGPT (`oidc2`) from environment variables.
 4. Set `PUBLIC_URL`, `MAIL_FROM`, and `SMTP_URL` when using email verification or password reset.
-5. Read [provider setup guide](skills/pbauth/references/provider-setup.md) for app registration steps (Apple Services ID + `.p8`, Entra `xms_edov`, GitHub App permissions, Hugging Face JWKS) and official vendor links.
+5. Read [provider setup guide](skills/pbauth/references/provider-setup.md) for app registration steps (Google Branding, Audience, and Branding Verification, Apple Services ID + `.p8`, Entra Branding & properties + `xms_edov`, GitHub App permissions, Hugging Face JWKS) and official vendor links. For Google OAuth deployments, configuring Branding (App name, logo, homepage, `/privacy`), publishing Audience (`In production`), and submitting **Google Auth Platform Branding Verification** are part of the default setup flow once `<PUBLIC_URL>` is live so Google's consent screen displays `"Sign in to <App Name>"` instead of `"Sign in to <root-domain>"`.
 
 ## Frontend checklist
 
