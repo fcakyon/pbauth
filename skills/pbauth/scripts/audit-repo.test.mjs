@@ -189,3 +189,15 @@ func TestMigrationUp(t *testing.T) {
   const report = auditRepo(repo);
   assert.equal(report.findings.length, 0);
 });
+
+test("reports stock mail links and copy in app code without counting test fixtures", (t) => {
+  const repo = makeTempGoRepo(t, {
+    "mail.go": 'package app\nconst link = "{APP_URL}/_/#/auth/confirm-password-reset/{TOKEN}"',
+    "mail_test.go": 'const want = "/_/#/auth/confirm-verification/{TOKEN}"',
+    "mail.html": "Thanks,<br>{APP_NAME} team",
+    "mail.json": '{"url":"/_/#/auth/confirm-email-change/{TOKEN}"}',
+    "login.ts": 'const link = "/?verify={TOKEN}"',
+  });
+  const hits = auditRepo(repo).findings.filter((f) => f.id === "stock-pocketbase-template");
+  assert.deepEqual(hits.map((f) => [f.file, f.lines]).sort(), [["mail.go", [2]], ["mail.html", [1]], ["mail.json", [1]]]);
+});
