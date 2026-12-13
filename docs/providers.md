@@ -43,19 +43,20 @@ A fixed `APPLE_CLIENT_SECRET` still works if you prefer to rotate secrets outsid
 
 Call `pbauth.EmailAuthFromEnv()` for `Config.EmailAuth` to configure password sign-in, 6-digit email OTP verification, and password reset from environment variables:
 
-| Variable                            | Default | Effect                                            |
-| ----------------------------------- | ------- | ------------------------------------------------- |
-| `PBAUTH_EMAIL_AUTH`                 | `false` | Enables email and password sign-in                |
-| `PBAUTH_EMAIL_SIGNUP`               | `false` | Allows new account registration by email          |
-| `PBAUTH_MIN_PASSWORD_LENGTH`        | `8`     | Minimum accepted password length                  |
-| `PBAUTH_DISABLE_EMAIL_VERIFICATION` | `false` | Lets unverified accounts sign in                  |
-| `PBAUTH_DISABLE_PASSWORD_RESET`     | `false` | Disables password reset flows                     |
-| `PBAUTH_ALLOW_EMAIL_CHANGE`         | `false` | Lets signed-in accounts change their email        |
-| `PBAUTH_VERIFICATION_MODE`          | `"otp"` | Selects `"otp"` 6-digit codes or `"link"` emails  |
-| `PBAUTH_PASSWORD_RESET_MODE`        | `"otp"` | Selects `"otp"` 6-digit codes or `"link"` emails  |
-| `PBAUTH_OTP_LOGIN`                  | `false` | Turns on passwordless email OTP sign-in           |
-| `PBAUTH_OTP_LENGTH`                 | `6`     | Numeric code length, clamped between `6` and `10` |
-| `PBAUTH_OTP_DURATION_SECONDS`       | `300`   | Code expiration lifetime in seconds               |
+| Variable                            | Default | Effect                                                               |
+| ----------------------------------- | ------- | -------------------------------------------------------------------- |
+| `PBAUTH_EMAIL_AUTH`                 | `false` | Enables email and password sign-in                                   |
+| `PBAUTH_EMAIL_SIGNUP`               | `false` | Allows new account registration by email                             |
+| `PBAUTH_MIN_PASSWORD_LENGTH`        | `8`     | Minimum accepted password length                                     |
+| `PBAUTH_DISABLE_EMAIL_VERIFICATION` | `false` | Lets unverified accounts sign in                                     |
+| `PBAUTH_DISABLE_PASSWORD_RESET`     | `false` | Disables password reset flows                                        |
+| `PBAUTH_ALLOW_EMAIL_CHANGE`         | `false` | Lets signed-in accounts change their email                           |
+| `PBAUTH_VERIFICATION_MODE`          | `"otp"` | Selects `"otp"` 6-digit codes or `"link"` emails                     |
+| `PBAUTH_PASSWORD_RESET_MODE`        | `"otp"` | Selects `"otp"` 6-digit codes or `"link"` emails                     |
+| `PBAUTH_OTP_LOGIN`                  | `false` | Turns on passwordless email OTP sign-in                              |
+| `PBAUTH_OTP_LENGTH`                 | `6`     | Numeric code length, clamped between `6` and `10`                    |
+| `PBAUTH_OTP_DURATION_SECONDS`       | `300`   | Code expiration lifetime in seconds                                  |
+| `PBAUTH_EMAIL_LINK_PATH`            | `/`     | App page that reads `?verify=`, `?reset=` and `?email-change=` links |
 
 Signup verification and password reset default to `"otp"` mode with strict purpose scoping so verification codes can’t replay on passwordless or reset routes:
 
@@ -66,13 +67,26 @@ Signup verification and password reset default to `"otp"` mode with strict purpo
 | Passwordless login | PocketBase `requestOTP` and `authWithOTP`                  | Enabled when `EnablePasswordlessOTP` or `PBAUTH_OTP_LOGIN` is on   |
 
 > [!TIP]
-> Built-in OTP and link emails localize across `en`, `tr`, `ar` with Right-to-Left (RTL) layout, `es`, `fr`, and `de` from `Accept-Language` or `LocaleFromRequest`. Override any message template with `EmailAuthConfig.RenderEmail`, and see [verify and reset with email OTP](ui.md#verify-and-reset-with-email-otp) for the React UI.
+> Built-in OTP and link emails localize across `en`, `tr`, `ar` with Right-to-Left (RTL) layout, `es`, `fr`, and `de` from `Accept-Language` or `LocaleFromRequest`. Each one shows your app name, a heading, one line, the code or one button, and a note with the real expiry. Codes never appear in the subject or inbox preview. Override any message with `EmailAuthConfig.RenderEmail`, which also receives link emails: render `ctx.Link` when it is set, since `ctx.Code` is empty then. See [verify and reset with email OTP](ui.md#verify-and-reset-with-email-otp) for the React UI.
+
+Set `EmailAuthConfig.Theme` to match your brand. Empty fields keep pbauth’s neutral palette, and each empty `Dark` field reuses the matching `Light` field, so a one-palette brand stays the same in dark mode:
+
+```go
+EmailAuth: pbauth.EmailAuthConfig{
+	Theme: pbauth.EmailTheme{
+		LogoURL: "https://acme.dev/logo.png", // absolute HTTPS, shown at 28 × 28 px
+		Light:   pbauth.EmailColors{Accent: "#4f46e5", AccentInk: "#ffffff"},
+	},
+},
+```
+
+Link emails (`"link"` mode verification and reset, and email change) open `PUBLIC_URL` plus `LinkPath` (`PBAUTH_EMAIL_LINK_PATH`, default `/`) with a `?verify=`, `?reset=` or `?email-change=` token, never PocketBase’s `/_/` dashboard. Pass the first two to `AuthCard` as `verifyToken` and `resetToken`. pbauth has no email change screen, so an app that sets `AllowEmailChange` reads `?email-change=` itself and calls PocketBase’s `confirmEmailChange(token, password)`.
 
 Set these outgoing mail server (SMTP) variables to deliver verification and reset messages:
 
 | Variable     | Effect                                                                                                |
 | ------------ | ----------------------------------------------------------------------------------------------------- |
-| `PUBLIC_URL` | Base URL used inside link-mode confirmation emails                                                    |
+| `PUBLIC_URL` | Base URL of the links in link-mode and email change emails                                            |
 | `MAIL_FROM`  | Sender header such as `Acme <hi@acme.dev>`                                                            |
 | `SMTP_URL`   | `smtp://user:pass@host` for STARTTLS on port `587`, or `smtps://user:pass@host` for TLS on port `465` |
 

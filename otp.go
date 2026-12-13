@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -26,13 +27,13 @@ const (
 	otpPurposeReset  = "reset"
 
 	otpAttemptsStorePrefix = "__pbauth_otp_att_"
-	otpLocaleStorePrefix   = "__pbauth_otp_loc_"
-	otpLocaleTTL           = 60 * time.Second
+	mailLocaleStorePrefix  = "__pbauth_mail_loc_"
+	mailLocaleTTL          = 60 * time.Second
 )
 
 var (
 	otpAttemptsMu sync.Mutex
-	otpLocaleMu   sync.Mutex
+	mailLocaleMu  sync.Mutex
 )
 
 type otpAttemptState struct {
@@ -40,7 +41,7 @@ type otpAttemptState struct {
 	expiresAt time.Time
 }
 
-type pendingOTPLocale struct {
+type pendingMailLocale struct {
 	locale    string
 	expiresAt time.Time
 }
@@ -89,7 +90,7 @@ func bindOTPHooks(app core.App, cfg Config) {
 				return e.ForbiddenError("This account is not authorized to sign in.", nil)
 			}
 			if e.Record != nil && e.Password != "" {
-				stashOTPLocale(e.App, e.Record.Id, e.Password, resolveRequestLocale(e.Request, cfg.EmailAuth))
+				stashMailLocale(e.App, e.Record.Id, e.Password, resolveRequestLocale(e.Request, cfg.EmailAuth))
 			}
 			return e.Next()
 		},
@@ -106,12 +107,7 @@ func bindOTPHooks(app core.App, cfg Config) {
 			if code == "" {
 				return e.Next()
 			}
-			locale := popOTPLocale(e.App, e.Record.Id, code)
-			ctx := buildEmailTemplateContext(e.App, e.Record.Email(), code, otpID, EmailPurposeOTPLogin, locale, cfg.EmailAuth.effectiveOTPDuration())
-			subject, htmlBody, textBody := renderEmail(cfg.EmailAuth, ctx)
-			e.Message.Subject = subject
-			e.Message.HTML = htmlBody
-			e.Message.Text = textBody
+			rewriteMail(e, cfg.EmailAuth, code, code, otpID, "", EmailPurposeOTPLogin, cfg.EmailAuth.effectiveOTPDuration())
 			return e.Next()
 		},
 	})
@@ -220,7 +216,7 @@ func handleOTPRequest(e *core.RequestEvent, cfg Config, otpPurpose string, mailP
 	}
 
 	locale := resolveRequestLocale(e.Request, cfg.EmailAuth)
-	ctx := buildEmailTemplateContext(e.App, record.Email(), code, otp.Id, mailPurpose, locale, cfg.EmailAuth.effectiveOTPDuration())
+	ctx := buildEmailTemplateContext(e.App, cfg.EmailAuth, record.Email(), code, otp.Id, mailPurpose, locale, cfg.EmailAuth.effectiveOTPDuration())
 	subject, htmlBody, textBody := renderEmail(cfg.EmailAuth, ctx)
 
 	meta := e.App.Settings().Meta
@@ -425,7 +421,7 @@ func normalizeAndValidateEmail(raw string) (string, bool) {
 	return trimmed, true
 }
 
-func buildEmailTemplateContext(app core.App, email, code, otpID string, purpose EmailPurpose, locale string, expires time.Duration) EmailTemplateContext {
+func buildEmailTemplateContext(app core.App, cfg EmailAuthConfig, email, code, otpID string, purpose EmailPurpose, locale string, expires time.Duration) EmailTemplateContext {
 	meta := app.Settings().Meta
 	return EmailTemplateContext{
 		AppName: cmp.Or(strings.TrimSpace(meta.AppName), strings.TrimSpace(meta.SenderName), "pbauth"),
@@ -436,7 +432,19 @@ func buildEmailTemplateContext(app core.App, email, code, otpID string, purpose 
 		Purpose: purpose,
 		Locale:  locale,
 		Expires: expires,
+		Theme:   cfg.Theme.resolved(),
 	}
+}
+
+// rewriteMail renders a PocketBase mailer event's message in pbauth's layout,
+// in the locale stashed under key. A link email passes the query parameter that
+// carries e.Meta["token"] to cfg.LinkPath.
+func rewriteMail(e *core.MailerRecordEvent, cfg EmailAuthConfig, key, code, otpID, linkParam string, purpose EmailPurpose, expires time.Duration) {
+	ctx := buildEmailTemplateContext(e.App, cfg, e.Message.To[0].Address, code, otpID, purpose, popMailLocale(e.App, e.Record.Id, key), expires)
+	if linkParam != "" {
+		ctx.Link = appendQuery(ctx.AppURL+cmp.Or(cfg.LinkPath, "/"), url.Values{linkParam: {e.Meta["token"].(string)}})
+	}
+	e.Message.Subject, e.Message.HTML, e.Message.Text = renderEmail(cfg, ctx)
 }
 
 func recordFailedOTPAttempt(app core.App, otp *core.OTP, cfg EmailAuthConfig) {
@@ -474,28 +482,30 @@ func clearOTPAttempts(app core.App, otpID string) {
 	otpAttemptsMu.Unlock()
 }
 
-func stashOTPLocale(app core.App, recordID, code, locale string) {
-	if app == nil || recordID == "" || code == "" {
+// stashMailLocale keeps the request locale for a PocketBase mail that goes out
+// in the background, under key: the OTP code or the link email's purpose.
+func stashMailLocale(app core.App, recordID, key, locale string) {
+	if app == nil || recordID == "" || key == "" {
 		return
 	}
 	now := time.Now()
-	key := otpLocaleStorePrefix + recordID + ":" + code
-	otpLocaleMu.Lock()
-	pruneExpiredOTPLocales(app, now)
-	app.Store().Set(key, pendingOTPLocale{locale: locale, expiresAt: now.Add(otpLocaleTTL)})
-	otpLocaleMu.Unlock()
+	storeKey := mailLocaleStorePrefix + recordID + ":" + key
+	mailLocaleMu.Lock()
+	pruneExpiredMailLocales(app, now)
+	app.Store().Set(storeKey, pendingMailLocale{locale: locale, expiresAt: now.Add(mailLocaleTTL)})
+	mailLocaleMu.Unlock()
 }
 
-func popOTPLocale(app core.App, recordID, code string) string {
-	if app == nil || recordID == "" || code == "" {
+func popMailLocale(app core.App, recordID, key string) string {
+	if app == nil || recordID == "" || key == "" {
 		return "en"
 	}
-	key := otpLocaleStorePrefix + recordID + ":" + code
-	otpLocaleMu.Lock()
-	raw := app.Store().Get(key)
-	app.Store().Remove(key)
-	otpLocaleMu.Unlock()
-	if entry, ok := raw.(pendingOTPLocale); ok && entry.locale != "" && !time.Now().After(entry.expiresAt) {
+	storeKey := mailLocaleStorePrefix + recordID + ":" + key
+	mailLocaleMu.Lock()
+	raw := app.Store().Get(storeKey)
+	app.Store().Remove(storeKey)
+	mailLocaleMu.Unlock()
+	if entry, ok := raw.(pendingMailLocale); ok && entry.locale != "" && !time.Now().After(entry.expiresAt) {
 		return entry.locale
 	}
 	return "en"
@@ -512,11 +522,11 @@ func pruneExpiredOTPStoreEntries(app core.App, now time.Time) {
 	}
 }
 
-func pruneExpiredOTPLocales(app core.App, now time.Time) {
+func pruneExpiredMailLocales(app core.App, now time.Time) {
 	store := app.Store()
 	for _, key := range store.Keys() {
-		if strings.HasPrefix(key, otpLocaleStorePrefix) {
-			if st, ok := store.Get(key).(pendingOTPLocale); ok && now.After(st.expiresAt) {
+		if strings.HasPrefix(key, mailLocaleStorePrefix) {
+			if st, ok := store.Get(key).(pendingMailLocale); ok && now.After(st.expiresAt) {
 				store.Remove(key)
 			}
 		}

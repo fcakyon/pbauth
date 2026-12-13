@@ -9,6 +9,7 @@ import (
 
 	"github.com/fcakyon/pbauth"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/mailer"
 )
 
 var otpCodePattern = regexp.MustCompile(`\b(\d{6,10})\b`)
@@ -81,8 +82,8 @@ func TestOTPVerifyConfirmAndPreHijackProtection(t *testing.T) {
 	waitForMailCount(t, app, 1)
 	msg := app.TestMailer.LastMessage()
 	code := extractOTPCodeFromText(t, msg.Text)
-	if len(code) != 6 || !strings.Contains(msg.HTML, code) {
-		t.Fatalf("expected 6-digit code %q in both Text and HTML; subject=%q", code, msg.Subject)
+	if len(code) != 6 || !strings.Contains(msg.HTML, code) || strings.Contains(msg.Subject, code) {
+		t.Fatalf("expected 6-digit code %q in Text and HTML but not in subject %q", code, msg.Subject)
 	}
 
 	// Pre-hijacking protection: valid code with WRONG password MUST fail and leave user unverified
@@ -374,6 +375,8 @@ func TestOTPLinkFallbackMode(t *testing.T) {
 			AllowSignup:       true,
 			VerificationMode:  pbauth.EmailModeLink,
 			PasswordResetMode: pbauth.EmailModeLink,
+			LinkPath:          "/login",
+			Theme:             pbauth.EmailTheme{LogoURL: "https://acme.test/logo.png", Light: pbauth.EmailColors{Accent: "#4f46e5"}},
 		},
 	})
 
@@ -395,11 +398,38 @@ func TestOTPLinkFallbackMode(t *testing.T) {
 	}, nil, http.StatusOK)
 	doJSON(t, h, http.MethodPost, "/api/collections/users/request-verification", "", map[string]any{
 		"email": "link@example.com",
-	}, nil, http.StatusNoContent)
+	}, map[string]string{"Accept-Language": "ar"}, http.StatusNoContent)
 	waitForMailCount(t, app, 1)
+	verifyToken := extractTokenFromLastMail(t, app)
+	assertThemedLinkMail(t, app.TestMailer.LastMessage(), "http://localhost:8090/login?verify="+verifyToken, "تأكيد بريدك الإلكتروني")
 	doJSON(t, h, http.MethodPost, "/api/collections/users/confirm-verification", "", map[string]any{
-		"token": extractTokenFromLastMail(t, app),
+		"token": verifyToken,
 	}, nil, http.StatusNoContent)
+
+	doJSON(t, h, http.MethodPost, "/api/collections/users/request-password-reset", "", map[string]any{
+		"email": "link@example.com",
+	}, nil, http.StatusNoContent)
+	waitForMailCount(t, app, 2)
+	resetToken := extractTokenFromLastMail(t, app)
+	assertThemedLinkMail(t, app.TestMailer.LastMessage(), "http://localhost:8090/login?reset="+resetToken, "Reset your password")
+	if html := app.TestMailer.LastMessage().HTML; !strings.Contains(html, `src="https://acme.test/logo.png"`) || !strings.Contains(html, "background-color:#4f46e5") {
+		t.Fatalf("sent link mail should use the configured theme:\n%s", html)
+	}
+	if !strings.Contains(app.TestMailer.LastMessage().Text, "30 minutes") {
+		t.Fatalf("reset link mail should state the 30 minute token lifetime:\n%s", app.TestMailer.LastMessage().Text)
+	}
+}
+
+// assertThemedLinkMail checks that a link email uses pbauth's layout with one button to link and never PocketBase's /_/ dashboard.
+func assertThemedLinkMail(t *testing.T, msg mailer.Message, link, heading string) {
+	t.Helper()
+	if !strings.Contains(msg.HTML, `<meta name="color-scheme" content="light only">`) || !strings.Contains(msg.HTML, `<a class="action-ink" href="`+link+`"`) ||
+		!strings.Contains(msg.HTML, heading) || !strings.Contains(msg.Text, link) {
+		t.Fatalf("expected themed link mail to %s with heading %q, got subject=%q\n%s\n%s", link, heading, msg.Subject, msg.HTML, msg.Text)
+	}
+	if strings.Contains(msg.HTML, "/_/") || strings.Contains(msg.Text, "/_/") || strings.Contains(msg.Subject, "eyJ") {
+		t.Fatalf("link mail leaks the /_/ dashboard or the token:\n%s", msg.HTML)
+	}
 }
 
 func TestLocalizedEmailsAcceptLanguageAndRenderEmail(t *testing.T) {
@@ -415,7 +445,7 @@ func TestLocalizedEmailsAcceptLanguageAndRenderEmail(t *testing.T) {
 			RenderEmail: func(ctx pbauth.EmailTemplateContext) (string, string, string, bool) {
 				customCalls++
 				if ctx.Locale == "ja" {
-					return "JA:" + ctx.Code, "<p>JA:" + ctx.Code + "</p>", "JA:" + ctx.Code, true
+					return "JA", "<p>JA:" + ctx.Code + "</p>", "JA:" + ctx.Code, true
 				}
 				return "", "", "", false
 			},
@@ -436,10 +466,10 @@ func TestLocalizedEmailsAcceptLanguageAndRenderEmail(t *testing.T) {
 	}{
 		{"Accept-Language", "tr-TR,en;q=0.8", "E-postanı doğrula", "doğrulama kodu"},
 		{"Accept-Language", "ar-SA,en;q=0.5", `dir="rtl"`, "رمز التحقق"},
-		{"Accept-Language", "es-ES", "Verifica tu correo", "Código de verificación"},
-		{"Accept-Language", "fr-FR", "Vérifiez votre adresse", "Code de vérification"},
+		{"Accept-Language", "es-ES", "Verifica tu correo", "código de verificación"},
+		{"Accept-Language", "fr-FR", "Vérifiez votre adresse", "code de vérification"},
 		{"Accept-Language", "de-DE", "E-Mail-Adresse bestätigen", "Bestätigungscode"},
-		{"X-Custom-Locale", "ja", "<p>JA:", "JA:"},
+		{"X-Custom-Locale", "ja", "<p>JA:", "JA"},
 	}
 
 	for idx, tc := range cases {
@@ -454,8 +484,8 @@ func TestLocalizedEmailsAcceptLanguageAndRenderEmail(t *testing.T) {
 		if !strings.Contains(msg.Subject, tc.wantSubj) {
 			t.Fatalf("locale %q subject = %q, want %q", tc.headerVal, msg.Subject, tc.wantSubj)
 		}
-		if strings.TrimSpace(msg.Text) == "" {
-			t.Fatalf("locale %q missing plain-text email body", tc.headerVal)
+		if code := extractOTPCodeFromText(t, msg.Text); strings.Contains(msg.Subject, code) {
+			t.Fatalf("locale %q subject %q leaks code %q", tc.headerVal, msg.Subject, code)
 		}
 	}
 
@@ -470,5 +500,45 @@ func TestLocalizedEmailsAcceptLanguageAndRenderEmail(t *testing.T) {
 	}
 	if customCalls < len(cases)+1 {
 		t.Fatalf("expected RenderEmail called for every email, got %d calls", customCalls)
+	}
+}
+
+func TestDefaultEmailTemplateEscapesAndThemes(t *testing.T) {
+	theme := pbauth.EmailTheme{
+		LogoURL: "https://owneval.com/apple-touch-icon.png",
+		Light:   pbauth.EmailColors{Page: "#090d1c", Surface: "#0f1529", Border: "#1f2747", Ink: "#f1f3ff", Muted: "#8c96bf", Accent: "#ffd21e", AccentInk: "#191400"},
+	}
+	subject, html, text := pbauth.DefaultEmailTemplate(pbauth.EmailTemplateContext{
+		AppName: `<b>Acme</b> & "Co"`,
+		Code:    "482913",
+		Purpose: pbauth.EmailPurposeVerify,
+		Expires: 5 * time.Minute,
+		Theme:   theme,
+	})
+	if strings.Contains(subject, "482913") || !strings.Contains(text, "482913") || !strings.Contains(text, "5 minutes") {
+		t.Fatalf("subject must omit the code and text must carry it with the expiry: subject=%q text=%q", subject, text)
+	}
+	preview := html[strings.Index(html, `<div style="display:none`):]
+	preview = preview[:strings.Index(preview, "</div>")]
+	if strings.Contains(preview, "482913") || !strings.Contains(html, ">482913</div>") {
+		t.Fatalf("code must render in the code block but not the hidden preview %q", preview)
+	}
+	if strings.Contains(html, "<b>Acme") || !strings.Contains(html, `alt="&lt;b&gt;Acme&lt;/b&gt; &amp; &#34;Co&#34;"`) || !strings.Contains(html, `&lt;b&gt;Acme&lt;/b&gt; &amp; &#34;Co&#34;</td>`) {
+		t.Fatalf("app name markup must be escaped:\n%s", html)
+	}
+	if !strings.Contains(html, `<img class="ink" src="https://owneval.com/apple-touch-icon.png" width="28" height="28"`) || strings.Contains(html, "ZgotmplZ") {
+		t.Fatalf("expected the logo tile and no rejected values:\n%s", html)
+	}
+	for _, color := range []string{"#090d1c", "#0f1529", "#1f2747", "#f1f3ff", "#8c96bf"} {
+		// A one-palette theme keeps its colors in the dark block too.
+		if strings.Count(html, color) < 2 || !strings.Contains(html, color+"!important") {
+			t.Fatalf("theme color %s missing from inline or dark styles:\n%s", color, html)
+		}
+	}
+
+	_, plain, _ := pbauth.DefaultEmailTemplate(pbauth.EmailTemplateContext{AppName: "Acme", Link: "https://acme.test/?reset=tok", Purpose: pbauth.EmailPurposeReset, Expires: 72 * time.Hour})
+	if strings.Contains(plain, "<img") || !strings.Contains(plain, "#ffffff") || !strings.Contains(plain, "#0b0e12!important") ||
+		!strings.Contains(plain, `href="https://acme.test/?reset=tok"`) || !strings.Contains(plain, "3 days") {
+		t.Fatalf("default theme should show a wordmark, pbauth's palettes, one button and the expiry in days:\n%s", plain)
 	}
 }
