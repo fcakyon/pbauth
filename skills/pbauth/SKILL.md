@@ -33,7 +33,8 @@ It flags popup-only OAuth (`authWithOAuth2(` / `window.open`), missing `login_hi
 
 ## 3. Provider app setup and protocol rules
 
-- Read [provider app setup guide](references/provider-setup.md) for step-by-step instructions, required scopes/optional claims (Google, Apple Services ID + `.p8`, Microsoft Entra `xms_edov`, GitHub App vs OAuth App, Hugging Face OAuth + JWKS, ChatGPT), and official documentation links.
+- Read [provider app setup guide](references/provider-setup.md) for step-by-step instructions, required scopes/optional claims (Google Branding + Audience + Branding Verification, Apple Services ID + `.p8`, Microsoft Entra Branding & properties + `xms_edov`, GitHub App vs OAuth App, Hugging Face OAuth + JWKS, ChatGPT), and official documentation links.
+- For Google OAuth deployments, configuring Branding (App name, logo, homepage, `/privacy`), publishing Audience (`In production`), and submitting **Google Auth Platform Branding Verification** once `<PUBLIC_URL>` is live are part of the default setup flow so Google's consent screen displays `"Sign in to <App Name>"` instead of `"Sign in to <root-domain>"` (and configure **Entra ID -> App registrations -> Branding & properties** for Microsoft parity).
 - Every provider shares one callback URI: `<PUBLIC_URL>/api/oauth2-redirect`.
 - Same-tab flow runs through `GET <RoutePrefix>/oauth/{provider}/start`, `<PUBLIC_URL>/api/oauth2-redirect` (`__pbauth_oauth_state` cookie scoped strictly to `Path=/api/oauth2-redirect`), and `POST <RoutePrefix>/oauth/exchange` (`Cache-Control: no-store`).
 - Read [integration reference](references/integration.md) for return-destination validation, cache directives, `Store().Keys()` expiry pruning, Apple `user_cancelled_authorize` / `form_post`, Microsoft nOAuth defense, and remembered-profile rules.

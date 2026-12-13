@@ -6,9 +6,14 @@ Every provider below uses same-tab OAuth2 with PKCE `S256` (`GET <RoutePrefix>/o
 
 ## 1. Google
 
-1. Open Google Cloud Console (**APIs & Services -> Google Auth Platform -> Branding / Audience**) and configure your consent screen and verified domain (`<PUBLIC_URL>`).
-2. Create an OAuth client under **Clients -> Create client -> Web application**.
-3. Add Authorized redirect URI: `<PUBLIC_URL>/api/oauth2-redirect`.
+1. **Branding**: Open Google Cloud Console (**APIs & Services -> Google Auth Platform -> Branding**) and set:
+   - App name and a square App logo (`>= 120x120`)
+   - User support email and Developer contact email
+   - Authorized domains (your root domain)
+   - Application home page (`<PUBLIC_URL>`, with the app name and description visible in HTML `<title>` and `<h1>`)
+   - Application privacy policy link (`<PUBLIC_URL>/privacy`, publicly reachable without login and serving English when inspected by US reviewers)
+2. **Search Console ownership**: Verify ownership of the root authorized domain in Google Search Console under the same Google account managing the GCP project.
+3. **Audience & Branding Verification (default)**: Under **Audience**, click **Publish app** (`Testing` -> `In production`). Create the Web OAuth client under **Clients -> Create client -> Web application** with Authorized redirect URI `<PUBLIC_URL>/api/oauth2-redirect`. Once `<PUBLIC_URL>` and `<PUBLIC_URL>/privacy` are live, **submit Branding Verification in Verification Center** by default. Unverified External apps hide the custom App name and logo and display `"Sign in to <root-domain>"` instead of `"Sign in to <App Name>"`. Standard `openid`, `email`, and `profile` sign-in needs only Branding Verification (no CASA security audit and no verification video).
 4. Copy the Client ID and Client Secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 5. Best practices handled by `pbauth`: requests minimal `openid`, `email`, and `profile` scopes, verifies `email_verified`, uses immutable Google `sub` in `_externalAuths.providerId`, sends `login_hint` for 1-click remembered login, and passes `prompt=select_account` for fresh account switching.
 
@@ -41,7 +46,8 @@ Microsoft Entra ID requires verified-email defense against mutable `email` claim
 3. Under **Authentication -> Add a platform -> Web**, register `<PUBLIC_URL>/api/oauth2-redirect`.
 4. Under **Certificates & secrets -> Client secrets**, create a secret and copy its **Value** (not the Secret ID) into `MICROSOFT_CLIENT_SECRET`, alongside the Application (client) ID in `MICROSOFT_CLIENT_ID`.
 5. Under **Token configuration -> Add optional claim -> ID**, add `email` and `xms_edov` so Entra ID emits domain-verification status on organizational tokens.
-6. Best practices handled by `pbauth`: sets `Extra["idTokenEmailClaim"] = "any_verified"`, accepting `verified_primary_email` on consumer MSA and requiring `xms_edov=true` on Entra ID while failing closed on unverified claims.
+6. Under **Entra ID -> App registrations -> Branding & properties**, configure the **Display name**, **Logo**, **Home page URL** (`<PUBLIC_URL>`), and **Privacy statement URL** (`<PUBLIC_URL>/privacy`).
+7. Best practices handled by `pbauth`: sets `Extra["idTokenEmailClaim"] = "any_verified"`, accepting `verified_primary_email` on consumer MSA and requiring `xms_edov=true` on Entra ID while failing closed on unverified claims.
 
 Official documentation:
 - [Quickstart: Register an application with the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
