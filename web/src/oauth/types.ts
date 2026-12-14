@@ -67,7 +67,19 @@ export type PBOAuthClientOptions = {
   pbAuthOptions?: PBAuthClientOptions;
 };
 
-export type MCPClientId = "claude" | "chatgpt" | "claude-code" | "codex" | "vscode" | "cursor" | "gemini" | "t3-code";
+/** MCP_CLIENTS lists every MCP client in the order the setup card shows them. */
+export const MCP_CLIENTS = [
+  "claude",
+  "chatgpt",
+  "claude-code",
+  "codex",
+  "vscode",
+  "grok-build",
+  "antigravity",
+  "t3-code",
+] as const;
+
+export type MCPClientId = (typeof MCP_CLIENTS)[number];
 
 export type PBOAuthClient = {
   readonly pbAuth: PBAuthClient;

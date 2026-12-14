@@ -1487,11 +1487,6 @@ a.pbauth-button {
 }
 
 .pbauth-oauth-urlrow {
-  display: grid;
-  gap: 6px;
-}
-
-.pbauth-oauth-urlrow__field {
   display: flex;
   align-items: stretch;
   gap: 8px;

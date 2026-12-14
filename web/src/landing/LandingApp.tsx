@@ -8,7 +8,8 @@ import { PROVIDER_IDS, PROVIDER_META } from "../providers";
 import { ClientLogo } from "../oauth/ClientLogo";
 import { MCPSetupCard } from "../oauth/MCPSetupCard";
 import { OAuthConsentCard } from "../oauth/OAuthConsentCard";
-import type { VerifiedClientKind } from "../oauth/verifiedClient";
+import type { MCPClientId } from "../oauth/types";
+import { CLIENT_LABELS } from "../oauth/verifiedClient";
 import type { PublicMethods } from "../types";
 import { createDemoClient, createDemoOAuthClient, DEMO_OAUTH_REQUESTS, type DemoSettings } from "../demo/fakeClient";
 import { BetterAuthLogo, CopyIcon, MoonIcon, PBAuthMark, PocketBaseLogo, SunIcon, SupabaseLogo } from "./BrandMarks";
@@ -34,17 +35,7 @@ const DEMO_SETTINGS: DemoSettings = {
   conflictNext: () => false,
 };
 
-const AI_CLIENTS: readonly {
-  id: VerifiedClientKind;
-  label: string;
-}[] = [
-  { id: "claude", label: "Claude" },
-  { id: "chatgpt", label: "ChatGPT" },
-  { id: "codex", label: "Codex" },
-  { id: "vscode", label: "VS Code" },
-  { id: "cursor", label: "Cursor" },
-  { id: "t3-code", label: "T3 Code" },
-];
+const AI_CLIENTS: readonly MCPClientId[] = ["claude", "chatgpt", "codex", "vscode", "grok-build", "t3-code"];
 
 const INSTALL_CMDS: Record<"go" | "npm", { cmd: string; note: string }> = {
   go: {
@@ -483,7 +474,6 @@ export function LandingApp(): ReactNode {
                         mcpUrl="https://api.example.com/mcp"
                         serverName="Acme Notes"
                         defaultClient="claude"
-                        docsHref="/docs/oauth/"
                       />
                     </div>
                   </Tabs.Panel>
@@ -537,13 +527,13 @@ export function LandingApp(): ReactNode {
               </Card.Header>
               <Card.Content>
                 <div className="mt-2 flex flex-wrap gap-2" data-pbauth-theme="auto">
-                  {AI_CLIENTS.map((c) => (
+                  {AI_CLIENTS.map((id) => (
                     <span
-                      key={c.id}
+                      key={id}
                       className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface-secondary px-2.5 py-1.5 text-xs font-medium text-foreground"
                     >
-                      <ClientLogo kind={c.id} size={15} />
-                      <span>{c.label}</span>
+                      <ClientLogo kind={id} size={15} />
+                      <span>{CLIENT_LABELS[id]}</span>
                     </span>
                   ))}
                 </div>
