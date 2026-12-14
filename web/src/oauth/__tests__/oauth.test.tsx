@@ -629,7 +629,7 @@ describe("MCPSetupCard", () => {
     render(<MCPSetupCard mcpUrl="http://localhost:8090/mcp" serverName="Acme Notes" />);
 
     expect(screen.getByText("http://localhost:8090/mcp")).toBeTruthy();
-    expect(screen.getByText("Web connectors require a publicly reachable HTTPS URL.")).toBeTruthy();
+    expect(screen.getByText("Needs a public HTTPS URL.")).toBeTruthy();
 
     const claudeLink = screen.getByRole("link", { name: "Add Acme Notes to Claude" });
     const parsedClaude = new URL(claudeLink.getAttribute("href")!);
@@ -638,7 +638,8 @@ describe("MCPSetupCard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("http://localhost:8090/mcp"));
-    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy URL" }).textContent).toBe("Copied");
+    expect(screen.getByRole("status").textContent).toBe("Copied");
 
     const tabs = screen.getAllByRole("tab");
     expect(tabs).toHaveLength(8);
@@ -648,8 +649,8 @@ describe("MCPSetupCard", () => {
       "pbauth-client-logo--claude-code",
       "pbauth-client-logo--codex",
       "pbauth-client-logo--vscode",
-      "pbauth-client-logo--cursor",
-      "pbauth-client-logo--gemini",
+      "pbauth-client-logo--grok-build",
+      "pbauth-client-logo--antigravity",
       "pbauth-client-logo--t3-code",
     ]);
 
@@ -662,25 +663,29 @@ describe("MCPSetupCard", () => {
     expect(screen.getByRole("link", { name: "Add Acme Notes to Claude" })).toBeTruthy();
 
     fireEvent.keyDown(tabs[0], { key: "End" });
-    expect(screen.getByRole("tabpanel").textContent).toContain("t3_mcp_server_update");
+    expect(screen.getByRole("tabpanel").textContent).toContain('"name": "acme-notes"');
 
     fireEvent.keyDown(tabs[7], { key: "Home" });
     expect(screen.getByRole("link", { name: "Add Acme Notes to Claude" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: "VS Code" }));
     expect(screen.getByRole("tabpanel").textContent).toContain('"type": "http"');
-    fireEvent.click(screen.getByRole("button", { name: "Copy VS Code config" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy VS Code setup" }));
     await waitFor(() =>
       expect(writeText).toHaveBeenLastCalledWith(
         JSON.stringify({ servers: { "acme-notes": { type: "http", url: "http://localhost:8090/mcp" } } }, null, 2),
       ),
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: "Codex CLI" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Codex" }));
     expect(screen.getByRole("tabpanel").textContent).toContain("codex mcp add acme-notes");
+    expect(screen.queryByText("Needs a public HTTPS URL.")).toBeNull();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Gemini CLI" }));
-    expect(screen.getByRole("tabpanel").textContent).toContain("gemini mcp add --transport http acme-notes");
+    fireEvent.click(screen.getByRole("tab", { name: "Antigravity" }));
+    expect(screen.getByRole("tabpanel").textContent).toContain('agy mcp add acme-notes "http://localhost:8090/mcp"');
+
+    fireEvent.click(screen.getByRole("tab", { name: "Grok Build" }));
+    expect(screen.getByRole("tabpanel").textContent).toContain("~/.cursor/mcp.json");
 
     fireEvent.click(screen.getByRole("tab", { name: "Claude Code" }));
     expect(screen.getByRole("tabpanel").textContent).toContain(
@@ -694,59 +699,27 @@ describe("MCPSetupCard", () => {
     });
     vi.stubGlobal("navigator", { clipboard: { writeText } });
 
-    render(<MCPSetupCard mcpUrl="https://notes.example.com/mcp" serverName="Notes" defaultClient="cursor" />);
-    expect(screen.queryByText("Web connectors require a publicly reachable HTTPS URL.")).toBeNull();
+    render(<MCPSetupCard mcpUrl="https://notes.example.com/mcp" serverName="Notes" defaultClient="grok-build" />);
+    expect(screen.queryByText("Needs a public HTTPS URL.")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy Cursor config" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy Grok Build setup" }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(screen.queryByText("Copied")).toBeNull();
-    expect(screen.getByRole("button", { name: "Copy Cursor config" }).textContent).toBe("Copy");
+    expect(screen.getByRole("button", { name: "Copy Grok Build setup" }).textContent).toBe("Copy");
   });
 
-  it("calls onCopy on successful clipboard copy and renders safe docsHref links only", async () => {
-    const writeText = vi.fn(async () => undefined);
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
+  it("calls onCopy with the copied key and the selected client", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => undefined) } });
     const onCopy = vi.fn();
-
-    const { rerender } = render(
-      <MCPSetupCard
-        mcpUrl="https://notes.example.com/mcp"
-        serverName="Notes"
-        defaultClient="codex"
-        docsHref="/docs/mcp/"
-        docsLabel="Self-hosting & MCP guide"
-        onCopy={onCopy}
-      />,
+    render(
+      <MCPSetupCard mcpUrl="https://notes.example.com/mcp" serverName="Notes" defaultClient="codex" onCopy={onCopy} />,
     );
 
-    const docsLink = screen.getByRole("link", { name: "Self-hosting & MCP guide" });
-    expect(docsLink.getAttribute("href")).toBe("/docs/mcp/");
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy Codex CLI commands" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy Codex setup" }));
     await waitFor(() => expect(onCopy).toHaveBeenCalledWith("codex", "codex"));
 
     fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
     await waitFor(() => expect(onCopy).toHaveBeenCalledWith("url", "codex"));
-
-    rerender(
-      <MCPSetupCard
-        mcpUrl="https://notes.example.com/mcp"
-        serverName="Notes"
-        docsHref="javascript:alert(1)"
-        docsLabel="Bad link"
-      />,
-    );
-    expect(screen.queryByRole("link", { name: "Bad link" })).toBeNull();
-
-    rerender(
-      <MCPSetupCard
-        mcpUrl="https://notes.example.com/mcp"
-        serverName="Notes"
-        docsHref={"/\\evil.example"}
-        docsLabel="Backslash link"
-      />,
-    );
-    expect(screen.queryByRole("link", { name: "Backslash link" })).toBeNull();
   });
 
   it("localizes OAuthConsentCard, ConnectedApps, and MCPSetupCard with RTL support", async () => {

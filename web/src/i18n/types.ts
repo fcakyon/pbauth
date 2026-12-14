@@ -194,40 +194,21 @@ export type PBOAuthMessages = {
 
   // MCPSetupCard
   mcpSetupTitle: string;
-  mcpSetupDescription: string;
-  mcpDocsLinkLabel: string;
-  mcpServerUrlHeading: string;
+  /** Accessible name of the button that copies the MCP server URL. */
   copyUrlButton: string;
   copyButton: string;
   copiedButton: string;
+  /** Accessible name of a snippet copy button, with `{client}` as the app name. */
+  copySetupLabel: string;
   mcpClientTabsLabel: string;
   addToClaudeButton: string;
-  claudeHint: string;
   openChatGPTPluginsButton: string;
   chatgptHint: string;
   publicHttpsRequiredNote: string;
-  mcpUrlCopiedStatus: string;
-  mcpSetupCopiedStatus: string;
-  clientClaude: string;
-  clientChatGPT: string;
-  clientClaudeCode: string;
-  clientCodex: string;
-  clientVSCode: string;
-  clientCursor: string;
-  clientGemini: string;
-  clientT3Code: string;
-  snippetHintClaudeCode: string;
-  snippetCopyClaudeCode: string;
-  snippetHintCodex: string;
-  snippetCopyCodex: string;
   snippetHintVSCode: string;
-  snippetCopyVSCode: string;
-  snippetHintCursor: string;
-  snippetCopyCursor: string;
-  snippetHintGemini: string;
-  snippetCopyGemini: string;
+  snippetHintGrokBuild: string;
+  snippetHintAntigravity: string;
   snippetHintT3Code: string;
-  snippetCopyT3Code: string;
 };
 
 export type PBAuthLocalePack = {

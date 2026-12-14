@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
+import antigravity from "../logos/antigravity.svg?raw";
 import claude from "../logos/claude.svg?raw";
 import codexDark from "../logos/codex-dark.svg?raw";
 import codexLight from "../logos/codex-light.svg?raw";
 import cursorDark from "../logos/cursor-dark.svg?raw";
 import cursorLight from "../logos/cursor-light.svg?raw";
-import gemini from "../logos/gemini.svg?raw";
 import generic from "../logos/generic.svg?raw";
 import t3codeDark from "../logos/t3code-dark.svg?raw";
 import t3codeLight from "../logos/t3code-light.svg?raw";
@@ -13,22 +13,26 @@ import { InlineLogo, PROVIDER_LOGOS, type Logo } from "../ProviderLogo";
 import type { Theme } from "../types";
 import type { VerifiedClientInfo, VerifiedClientKind } from "./verifiedClient";
 
-/** CLIENT_LOGOS holds the official mark of every OAuth and MCP client kind, plus a neutral mark for other apps. */
+/**
+ * CLIENT_LOGOS holds the official mark of every OAuth and MCP client kind, plus a neutral mark for other apps.
+ * Grok Build kept the Cursor mark when Cursor was renamed.
+ */
 export const CLIENT_LOGOS: Readonly<Record<VerifiedClientKind, Logo>> = {
   claude: { color: claude },
   "claude-code": { color: claude },
   chatgpt: PROVIDER_LOGOS.chatgpt,
   codex: { light: codexLight, dark: codexDark },
-  cursor: { light: cursorLight, dark: cursorDark },
+  "grok-build": { light: cursorLight, dark: cursorDark },
   vscode: { color: vscode },
-  gemini: { color: gemini },
+  antigravity: { color: antigravity },
   "t3-code": { light: t3codeLight, dark: t3codeDark },
   generic: { color: generic },
 };
 
 /**
- * ClientLogo draws the official mark of an AI client (Claude, ChatGPT, Codex, Cursor, VS Code, Gemini, T3 Code) inline,
- * so it needs no network. Unverified and unknown apps get a neutral mark that takes the surrounding text color.
+ * ClientLogo draws the official mark of an AI client (Claude, ChatGPT, Codex, VS Code, Grok Build, Antigravity,
+ * T3 Code) inline, so it needs no network. Unverified and unknown apps get a neutral mark that takes the surrounding
+ * text color.
  */
 export function ClientLogo({
   kind,

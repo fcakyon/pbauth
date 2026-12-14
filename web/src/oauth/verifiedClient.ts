@@ -16,11 +16,16 @@ const PREDEFINED_CLIENT_KINDS: ReadonlyMap<string, VerifiedClientKind> = new Map
   ["chatgpt-connector", "chatgpt"],
 ]);
 
-const CLIENT_LABELS: Partial<Record<VerifiedClientKind, string>> = {
+/** CLIENT_LABELS names every MCP client. */
+export const CLIENT_LABELS: Readonly<Record<MCPClientId, string>> = {
   claude: "Claude",
-  "claude-code": "Claude Code",
   chatgpt: "ChatGPT",
+  "claude-code": "Claude Code",
   codex: "Codex",
+  vscode: "VS Code",
+  "grok-build": "Grok Build",
+  antigravity: "Antigravity",
+  "t3-code": "T3 Code",
 };
 
 export type VerifiedClientInfo = {
@@ -48,7 +53,7 @@ function vendorOf(host: string): keyof typeof VENDOR_HOSTS | undefined {
   );
 }
 
-function isLoopbackHost(hostname: string): boolean {
+export function isLoopbackHost(hostname: string): boolean {
   const lower = hostname.toLowerCase();
   return lower === "localhost" || lower === "127.0.0.1" || lower === "[::1]" || lower === "::1";
 }
@@ -84,7 +89,11 @@ export function resolveVerifiedClient(input: {
   } else if (vendor === "claude") {
     kind = /claude[\s-]*code/i.test(`${input.client_id} ${input.client_name ?? ""}`) ? "claude-code" : "claude";
   }
-  const label = input.client_name?.trim() || CLIENT_LABELS[kind] || host || input.client_id;
+  const label =
+    input.client_name?.trim() ||
+    (CLIENT_LABELS as Partial<Record<VerifiedClientKind, string>>)[kind] ||
+    host ||
+    input.client_id;
 
   return { verified, host, label, kind };
 }
