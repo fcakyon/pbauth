@@ -190,7 +190,7 @@ export const ar: PBAuthLocalePack = {
     snippetHintVSCode: "أضفه إلى .vscode/mcp.json:",
     snippetHintGrokBuild: "أضفه إلى ~/.cursor/mcp.json:",
     snippetHintAntigravity: "شغّله في الطرفية، ثم سجّل الدخول في agy عبر /mcp → Authenticate:",
-    snippetHintT3Code: "اطلب من وكيل T3 Code إضافة خادم MCP هذا:",
+    snippetHintT3Code: "اطلب من وكيل T3 Code استدعاء t3_mcp_server_update بهذا:",
   },
 };
 

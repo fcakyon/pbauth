@@ -192,7 +192,7 @@ export const tr: PBAuthLocalePack = {
     snippetHintVSCode: ".vscode/mcp.json dosyasına ekle:",
     snippetHintGrokBuild: "~/.cursor/mcp.json dosyasına ekle:",
     snippetHintAntigravity: "Terminalde çalıştır, ardından agy içinde /mcp → Authenticate ile giriş yap:",
-    snippetHintT3Code: "T3 Code ajanından bu MCP sunucusunu eklemesini iste:",
+    snippetHintT3Code: "T3 Code ajanından t3_mcp_server_update aracını şununla çağırmasını iste:",
   },
 };
 

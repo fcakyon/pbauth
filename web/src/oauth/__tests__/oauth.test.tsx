@@ -638,8 +638,8 @@ describe("MCPSetupCard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("http://localhost:8090/mcp"));
-    expect(screen.getByRole("button", { name: "Copy URL" }).textContent).toBe("Copied");
-    expect(screen.getByRole("status").textContent).toBe("Copied");
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Copied: http://localhost:8090/mcp");
 
     const tabs = screen.getAllByRole("tab");
     expect(tabs).toHaveLength(8);
@@ -663,7 +663,7 @@ describe("MCPSetupCard", () => {
     expect(screen.getByRole("link", { name: "Add Acme Notes to Claude" })).toBeTruthy();
 
     fireEvent.keyDown(tabs[0], { key: "End" });
-    expect(screen.getByRole("tabpanel").textContent).toContain('"name": "acme-notes"');
+    expect(screen.getByRole("tabpanel").textContent).toContain("t3_mcp_server_update");
 
     fireEvent.keyDown(tabs[7], { key: "Home" });
     expect(screen.getByRole("link", { name: "Add Acme Notes to Claude" })).toBeTruthy();
@@ -691,6 +691,16 @@ describe("MCPSetupCard", () => {
     expect(screen.getByRole("tabpanel").textContent).toContain(
       "claude mcp add --scope user --transport http acme-notes",
     );
+  });
+
+  it.each([
+    ["http://[::1]:8090/mcp", true],
+    ["http://LOCALHOST/mcp", true],
+    ["http://box.local/mcp", true],
+    ["not a url", true],
+  ])("shows the public HTTPS note for %s: %s", (mcpUrl, local) => {
+    render(<MCPSetupCard mcpUrl={mcpUrl} serverName="Notes" />);
+    expect(!!screen.queryByText("Needs a public HTTPS URL.")).toBe(local);
   });
 
   it("does not display Copied when clipboard write rejects", async () => {

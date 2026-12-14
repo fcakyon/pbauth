@@ -60,7 +60,7 @@ export function MCPSetupCard({
   const id = useId();
   const { dir: resolvedDir, oauth: o } = usePBAuthLocale({ locale, dir, oauth: messages });
   const [selected, setSelected] = useState<MCPClientId>(defaultClient);
-  const [copiedKey, setCopiedKey] = useState<string>("");
+  const [copied, setCopied] = useState<{ key: string; label: string } | null>(null);
 
   const slug = serverSlug?.trim() || slugifyServerName(serverName);
   const localUrl = isLocalMcpUrl(mcpUrl);
@@ -97,12 +97,12 @@ export function MCPSetupCard({
 
   const select = (client: MCPClientId) => {
     setSelected(client);
-    setCopiedKey("");
+    setCopied(null);
   };
 
-  const copy = async (key: string, value: string) => {
+  const copy = async (key: string, value: string, label: string) => {
     if (await copyToClipboard(value)) {
-      setCopiedKey(key);
+      setCopied({ key, label });
       onCopy?.(key, selected);
     }
   };
@@ -143,10 +143,10 @@ export function MCPSetupCard({
           <button
             type="button"
             className="pbauth-button pbauth-button--secondary pbauth-oauth-copy"
-            aria-label={o.copyUrlButton}
-            onClick={() => void copy("url", mcpUrl)}
+            aria-label={copied?.key === "url" ? undefined : o.copyUrlButton}
+            onClick={() => void copy("url", mcpUrl, mcpUrl)}
           >
-            {copiedKey === "url" ? o.copiedButton : o.copyButton}
+            {copied?.key === "url" ? o.copiedButton : o.copyButton}
           </button>
         </div>
 
@@ -206,10 +206,14 @@ export function MCPSetupCard({
                 <button
                   type="button"
                   className="pbauth-button pbauth-button--secondary pbauth-oauth-copy"
-                  aria-label={formatMessage(o.copySetupLabel, { client: CLIENT_LABELS[selected] })}
-                  onClick={() => void copy(selected, snippet.code)}
+                  aria-label={
+                    copied?.key === selected
+                      ? undefined
+                      : formatMessage(o.copySetupLabel, { client: CLIENT_LABELS[selected] })
+                  }
+                  onClick={() => void copy(selected, snippet.code, CLIENT_LABELS[selected])}
                 >
-                  {copiedKey === selected ? o.copiedButton : o.copyButton}
+                  {copied?.key === selected ? o.copiedButton : o.copyButton}
                 </button>
               </div>
             </>
@@ -217,7 +221,7 @@ export function MCPSetupCard({
         </div>
 
         <span className="pbauth-sr-only" role="status" aria-live="polite">
-          {copiedKey ? o.copiedButton : ""}
+          {copied ? `${o.copiedButton}: ${copied.label}` : ""}
         </span>
       </div>
     </section>
