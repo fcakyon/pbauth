@@ -185,11 +185,12 @@ export const ar: PBAuthLocalePack = {
     mcpClientTabsLabel: "تطبيق ذكاء اصطناعي",
     addToClaudeButton: "إضافة {serverName} إلى Claude",
     openChatGPTPluginsButton: "فتح إضافات ChatGPT",
-    chatgptHint: "في Plugins، اختر + → Add custom MCP server، وألصق الرابط، واختر OAuth ثم Create as a plugin.",
+    chatgptHint:
+      "في Plugins، اختر \u2066+ → Add custom MCP server\u2069، وألصق الرابط، واختر OAuth ثم Create as a plugin.",
     publicHttpsRequiredNote: "يتطلب رابط HTTPS عاماً.",
-    snippetHintVSCode: "أضفه إلى .vscode/mcp.json:",
-    snippetHintGrokBuild: "أضفه إلى ~/.cursor/mcp.json:",
-    snippetHintAntigravity: "شغّله في الطرفية، ثم سجّل الدخول في agy عبر /mcp → Authenticate:",
+    snippetHintVSCode: "أضفه إلى \u2066.vscode/mcp.json\u2069:",
+    snippetHintGrokBuild: "أضفه إلى \u2066~/.cursor/mcp.json\u2069:",
+    snippetHintAntigravity: "شغّله في الطرفية، ثم سجّل الدخول في agy عبر \u2066/mcp → Authenticate\u2069:",
     snippetHintT3Code: "اطلب من وكيل T3 Code استدعاء t3_mcp_server_update بهذا:",
   },
 };
