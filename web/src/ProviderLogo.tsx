@@ -57,18 +57,18 @@ export const InlineLogo = memo(function InlineLogo({
   size?: number;
   className?: string;
 }): ReactNode {
-  const markup =
-    "color" in logo
-      ? logo.color
-      : colorMode === "brand" && logo.brand
-        ? logo.brand
-        : theme === "light" || theme === "dark"
-          ? logo[theme]
-          : autoMarkup(logo);
+  const isColor = "color" in logo;
+  const markup = isColor
+    ? logo.color
+    : colorMode === "brand" && logo.brand
+      ? logo.brand
+      : theme === "light" || theme === "dark"
+        ? logo[theme]
+        : autoMarkup(logo);
   const style: CSSProperties | undefined = size ? { inlineSize: size, blockSize: size } : undefined;
   return (
     <span
-      className={`pbauth-logo${className ? ` ${className}` : ""}`}
+      className={`pbauth-logo${className ? ` ${className}` : ""}${isColor ? " pbauth-logo--color" : ""}`}
       data-pbauth-theme={theme === "auto" ? "auto" : undefined}
       style={style}
       aria-hidden="true"

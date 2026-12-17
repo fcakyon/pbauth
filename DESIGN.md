@@ -159,7 +159,7 @@ UI copy says what happened and what the user can do next. Keep protocol terms (O
 
 ### Component copy
 
-- **Remembered account button**: promoted solid primary button (`[Provider logo] Continue as {email}`) with a corner `Last used` pill and a centered `Use another account` link below (or `Sign in with another account` when collapsed). Email sign-in uses an identifier-first `Continue` step before revealing the password field in place, and a remembered email login opens on step 2 with an editable email input tagged with the corner `Last used` pill.
+- **Remembered account button**: promoted solid primary button (`[Provider logo] Continue as {email}`) with a corner `Last used` pill and a centered `Use another account` link below (or `Sign in with another account` when collapsed). Full-color provider logos (`google`, `microsoft`, `huggingface`) sit inside a 22 px circular white pill with 3 px padding so they keep contrast on dark or colored `--pbauth-primary` backgrounds, while monochrome marks switch to the opposite theme variant. Email sign-in uses an identifier-first `Continue` step before revealing the password field in place, and a remembered email login opens on step 2 with an editable email input tagged with the corner `Last used` pill.
 - **Availability and guards**: show `Not available` when `max_per_provider` is `0`. Keep a neutral message on the last remaining sign-in unless password unlink is allowed. A `409` conflict opens a merge prompt that survives the same-tab redirect through `pbauth.pendingMerge`.
 - **Markdown docs**: no semicolons and no em dashes.
 
@@ -295,7 +295,7 @@ components:
 
 ### Provider logos
 
-- Official SVG logos live in `web/src/logos/` (`google`, `microsoft`, `github`, `apple`, `huggingface`, `chatgpt`) and render at 18 × 18 px inside `.pbauth-logo`. The monochrome marks (`github`, `apple`, `chatgpt`) ship both colors, and `.pbauth-logo__light` and `.pbauth-logo__dark` show the one that matches the theme.
+- Official SVG logos live in `web/src/logos/` (`google`, `microsoft`, `github`, `apple`, `huggingface`, `chatgpt`) and render at 18 × 18 px inside `.pbauth-logo` (16 × 16 px inside the 22 px hero circular white pill with 3 px padding). The monochrome marks (`github`, `apple`, `chatgpt`) ship both colors, `.pbauth-logo__light` and `.pbauth-logo__dark` show the one that matches the theme, and full-color marks add `.pbauth-logo--color` for the hero backing pill.
 
 ### OTP slots
 
