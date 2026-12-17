@@ -955,6 +955,16 @@
   display: var(--pbauth-logo-light, block);
 }
 
+.pbauth-remembered--hero .pbauth-logo--color {
+  box-sizing: border-box;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
 .pbauth-remembered__text {
   display: flex;
   gap: 0.3em;

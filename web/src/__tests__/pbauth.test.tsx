@@ -132,6 +132,31 @@ describe("ProviderLogo", () => {
     expect(fills(container.querySelector(".pbauth-logo__dark")!)).toEqual(["#FFFFFF"]);
   });
 
+  it("marks full-color providers with pbauth-logo--color and excludes mono marks in theme mode", () => {
+    const { container } = render(
+      <>
+        {PROVIDER_IDS.map((id) => (
+          <ProviderLogo key={id} provider={id} />
+        ))}
+        {Object.keys(MONO).flatMap((id) =>
+          (["light", "dark", "auto"] as const).map((theme) => (
+            <ProviderLogo key={`${id}-${theme}`} provider={id} theme={theme} />
+          )),
+        )}
+      </>,
+    );
+    for (const id of Object.keys(COLOR)) {
+      const logos = container.querySelectorAll(`.pbauth-logo--${id}`);
+      expect(logos).toHaveLength(1);
+      expect(logos[0].classList.contains("pbauth-logo--color")).toBe(true);
+    }
+    for (const id of Object.keys(MONO)) {
+      const logos = container.querySelectorAll(`.pbauth-logo--${id}`);
+      expect(logos).toHaveLength(4);
+      expect([...logos].every((el) => !el.classList.contains("pbauth-logo--color"))).toBe(true);
+    }
+  });
+
   it("reads PocketBase names and draws ChatGPT in brand green on request", () => {
     const { container } = render(<ProviderLogo provider="oidc2" colorMode="brand" />);
     expect(container.querySelector(".pbauth-logo--chatgpt")).not.toBeNull();
@@ -417,6 +442,7 @@ describe("AuthCard", () => {
     );
     const saved = screen.getByRole("button", { name: "Continue with Google as ada.lovelace@gmail.com" });
     expect(saved.classList.contains("pbauth-remembered--hero")).toBe(true);
+    expect(saved.querySelector(".pbauth-logo--google")?.classList.contains("pbauth-logo--color")).toBe(true);
     expect(saved.textContent).toContain("Continue as ada.lovelace@gmail.com");
     const badge = within(saved).getByText("Last used");
     expect(saved.getAttribute("aria-describedby")).toBe(badge.id);
@@ -451,6 +477,9 @@ describe("AuthCard", () => {
     // GitHub (selectAccount: false) clears the hero, moves focus to the heading, and promotes email Continue back to primary.
     const githubClient = remembering({ email: "ada@github.com", provider: "github" });
     render(<AuthCard client={githubClient} methods={METHODS} onAuthenticated={() => {}} />);
+    expect(
+      screen.getByRole("button", { name: "Continue with GitHub as ada@github.com" }).querySelector(".pbauth-logo--color"),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
     expect(githubClient.saveRememberedLogin).toHaveBeenCalledWith(null);
     expect(githubClient.signInWithProvider).not.toHaveBeenCalled();
