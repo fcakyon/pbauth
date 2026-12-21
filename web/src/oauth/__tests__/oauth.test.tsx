@@ -817,6 +817,16 @@ describe("MCPSetupCard", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "VS Code" }));
     expect(screen.getByRole("tabpanel").textContent).toContain('"type": "http"');
+    const vscodeLink = screen.getByRole("link", { name: "Add Acme Notes to VS Code" });
+    const vscodeHref = vscodeLink.getAttribute("href")!;
+    expect(vscodeHref.startsWith("vscode:mcp/install?")).toBe(true);
+    expect(JSON.parse(decodeURIComponent(vscodeHref.split("?")[1]))).toEqual({
+      name: "acme-notes",
+      type: "http",
+      url: "http://localhost:8090/mcp",
+    });
+    expect(vscodeLink.hasAttribute("target")).toBe(false);
+    expect(screen.queryByText("Needs a public HTTPS URL.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Copy VS Code setup" }));
     await waitFor(() =>
       expect(writeText).toHaveBeenLastCalledWith(
@@ -833,11 +843,26 @@ describe("MCPSetupCard", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Grok Build" }));
     expect(screen.getByRole("tabpanel").textContent).toContain("~/.cursor/mcp.json");
+    const grokHref = screen.getByRole("link", { name: "Add Acme Notes to Grok Build" }).getAttribute("href")!;
+    expect(grokHref.startsWith("cursor://anysphere.cursor-deeplink/mcp/install?")).toBe(true);
+    const grokParams = new URLSearchParams(grokHref.split("?")[1]);
+    expect(grokParams.get("name")).toBe("acme-notes");
+    expect(JSON.parse(atob(grokParams.get("config")!))).toEqual({ url: "http://localhost:8090/mcp" });
 
     fireEvent.click(screen.getByRole("tab", { name: "Claude Code" }));
     expect(screen.getByRole("tabpanel").textContent).toContain(
       "claude mcp add --scope user --transport http acme-notes",
     );
+  });
+
+  it("keeps a server address with non-Latin letters intact in the Grok Build link", () => {
+    const mcpUrl = "https://örnek.şirket.com/mcp";
+    render(<MCPSetupCard mcpUrl={mcpUrl} defaultClient="grok-build" />);
+    const href = screen.getByRole("link", { name: "Add MCP Server to Grok Build" }).getAttribute("href")!;
+    const config = atob(new URLSearchParams(href.split("?")[1]).get("config")!);
+    expect(JSON.parse(new TextDecoder().decode(Uint8Array.from(config, (c) => c.charCodeAt(0))))).toEqual({
+      url: mcpUrl,
+    });
   });
 
   it.each([
@@ -848,6 +873,20 @@ describe("MCPSetupCard", () => {
   ])("shows the public HTTPS note for %s: %s", (mcpUrl, local) => {
     render(<MCPSetupCard mcpUrl={mcpUrl} serverName="Notes" />);
     expect(!!screen.queryByText("Needs a public HTTPS URL.")).toBe(local);
+  });
+
+  it("links to the server's own ChatGPT plugin page when it has one", () => {
+    const href = "https://chatgpt.com/plugins/plugin_example";
+    render(
+      <MCPSetupCard
+        mcpUrl="https://notes.example.com/mcp"
+        serverName="Notes"
+        defaultClient="chatgpt"
+        chatgptPluginUrl={href}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Add Notes to ChatGPT" }).getAttribute("href")).toBe(href);
+    expect(screen.queryByText(/Add custom MCP server/)).toBeNull();
   });
 
   it("does not display Copied when clipboard write rejects", async () => {

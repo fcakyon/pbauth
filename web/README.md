@@ -85,6 +85,6 @@ export const IntegrationsPage = () => (
 );
 ```
 
-`OAuthConsentCard` supports `renderSignIn` to swap out the default inline `AuthCard`, `appIcon` or `brand` to pair your app with the client’s logo, and `showScopeCodes` to list raw scope names. `ConnectedApps` supports `hideWhenEmpty` and `onGrantsLoaded`, and `MCPSetupCard` supports `title` and `onCopy`.
+`OAuthConsentCard` supports `renderSignIn` to swap out the default inline `AuthCard`, `appIcon` or `brand` to pair your app with the client’s logo, and `showScopeCodes` to list raw scope names. `ConnectedApps` supports `hideWhenEmpty` and `onGrantsLoaded`, and `MCPSetupCard` supports `title`, `onCopy`, and `chatgptPluginUrl` for a server listed in the ChatGPT plugin directory.
 
 See [run an OAuth 2.1 and MCP server](https://pbauth.akyonlabs.com/docs/oauth/) for Go server setup, CIMD verified-host checks, and client copy callbacks.

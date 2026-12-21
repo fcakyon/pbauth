@@ -12,6 +12,8 @@ export type MCPSetupCardProps = {
   theme?: Theme;
   title?: string;
   defaultClient?: MCPClientId;
+  /** The server's own page in the ChatGPT plugin directory. Without it, the ChatGPT tab explains how to add the URL. */
+  chatgptPluginUrl?: string;
   onCopy?: (key: string, client: MCPClientId) => void;
 } & PBAuthLocaleProps<PBOAuthMessages>;
 
@@ -41,9 +43,8 @@ async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 /**
- * MCPSetupCard renders a copyable MCP server URL above a client switcher with official logos: a one-click link for
- * Claude and ChatGPT, and a copyable command or config for Claude Code, Codex, VS Code, Grok Build, Antigravity and
- * T3 Code.
+ * MCPSetupCard renders a copyable MCP server URL above a client switcher with official logos: an install link for
+ * Claude, ChatGPT, VS Code and Grok Build, and a copyable command or config for every client but Claude and ChatGPT.
  */
 export function MCPSetupCard({
   mcpUrl,
@@ -52,6 +53,7 @@ export function MCPSetupCard({
   theme = "auto",
   title,
   defaultClient = "claude",
+  chatgptPluginUrl,
   onCopy,
   locale,
   dir,
@@ -65,14 +67,28 @@ export function MCPSetupCard({
   const slug = serverSlug?.trim() || slugifyServerName(serverName);
   const localUrl = isLocalMcpUrl(mcpUrl);
 
-  const webLinks: Partial<Record<MCPClientId, { href: string; label: string; hint?: string }>> = {
+  const vscodeServer = { type: "http", url: mcpUrl };
+  const grokBuildServer = { url: mcpUrl };
+  // btoa takes Latin-1 only, so a URL with other letters goes in as UTF-8 bytes
+  const grokBuildConfig = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(grokBuildServer))));
+  const installLinks: Partial<Record<MCPClientId, { href: string; label?: string; hint?: string }>> = {
     claude: {
       href: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent(serverName)}&connectorUrl=${encodeURIComponent(mcpUrl)}`,
-      label: formatMessage(o.addToClaudeButton, { serverName }),
     },
-    chatgpt: { href: "https://chatgpt.com/plugins", label: o.openChatGPTPluginsButton, hint: o.chatgptHint },
+    chatgpt: chatgptPluginUrl
+      ? { href: chatgptPluginUrl }
+      : { href: "https://chatgpt.com/plugins", label: o.openChatGPTPluginsButton, hint: o.chatgptHint },
+    vscode: {
+      href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: slug, ...vscodeServer }))}`,
+    },
+    // Grok Build kept the `cursor://` scheme and handler id it registered as Cursor
+    "grok-build": {
+      href: `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(slug)}&config=${encodeURIComponent(grokBuildConfig)}`,
+    },
   };
-  const webLink = webLinks[selected];
+  const installLink = installLinks[selected];
+  // An app's own scheme opens the installed app, so it stays in this tab and works with a local URL
+  const website = installLink?.href.startsWith("https:");
 
   const snippets: Partial<Record<MCPClientId, { hint?: string; code: string }>> = {
     "claude-code": {
@@ -81,11 +97,11 @@ export function MCPSetupCard({
     codex: { code: `codex mcp add ${slug} --url "${mcpUrl}"\ncodex mcp login ${slug}` },
     vscode: {
       hint: o.snippetHintVSCode,
-      code: JSON.stringify({ servers: { [slug]: { type: "http", url: mcpUrl } } }, null, 2),
+      code: JSON.stringify({ servers: { [slug]: vscodeServer } }, null, 2),
     },
     "grok-build": {
       hint: o.snippetHintGrokBuild,
-      code: JSON.stringify({ mcpServers: { [slug]: { url: mcpUrl } } }, null, 2),
+      code: JSON.stringify({ mcpServers: { [slug]: grokBuildServer } }, null, 2),
     },
     antigravity: { hint: o.snippetHintAntigravity, code: `agy mcp add ${slug} "${mcpUrl}"` },
     "t3-code": {
@@ -180,23 +196,24 @@ export function MCPSetupCard({
           aria-labelledby={`${id}-tab-${selected}`}
           className="pbauth-oauth-panel"
         >
-          {webLink ? (
+          {installLink ? (
             <>
               <a
                 className="pbauth-button pbauth-button--primary"
-                href={webLink.href}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={installLink.href}
+                {...(website ? { target: "_blank", rel: "noopener noreferrer" } : {})}
               >
                 <span className="pbauth-oauth-cta__mark" aria-hidden="true">
                   <ClientLogo kind={selected} theme="light" />
                 </span>
-                {webLink.label}
+                {installLink.label ??
+                  formatMessage(o.addToClientButton, { serverName, client: CLIENT_LABELS[selected] })}
               </a>
-              {webLink.hint ? <p className="pbauth-note">{webLink.hint}</p> : null}
-              {localUrl ? <p className="pbauth-note">{o.publicHttpsRequiredNote}</p> : null}
+              {installLink.hint ? <p className="pbauth-note">{installLink.hint}</p> : null}
+              {website && localUrl ? <p className="pbauth-note">{o.publicHttpsRequiredNote}</p> : null}
             </>
-          ) : snippet ? (
+          ) : null}
+          {snippet ? (
             <>
               {snippet.hint ? <p className="pbauth-note">{snippet.hint}</p> : null}
               <div className="pbauth-oauth-snippet">
