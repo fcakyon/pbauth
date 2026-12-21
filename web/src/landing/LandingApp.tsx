@@ -60,7 +60,7 @@ const INSTALL_CMDS: Record<"go" | "react", { label: string; cmd: string; note: s
   react: {
     label: "React",
     cmd: "npm i pocketbase-auth pocketbase",
-    note: "11.8 kB UI + /oauth subpath",
+    note: "12.0 kB entry + /oauth subpath",
   },
 };
 
@@ -183,6 +183,10 @@ const COST_LEGEND: readonly { id: StackKey; name: string }[] = [
   { id: "better-auth", name: "Better Auth + Postgres" },
   { id: "supabase", name: "Supabase, self-hosted" },
 ];
+
+const STACK_NAMES: Record<StackKey, string> = Object.fromEntries(
+  COST_LEGEND.map((item) => [item.id, item.name]),
+) as Record<StackKey, string>;
 
 const COST_METRICS: readonly CostMetric[] = [
   {
@@ -783,8 +787,9 @@ export function LandingApp(): ReactNode {
                       const barColor = STACK_BAR_VAR[row.id];
                       const isUs = row.id === "pbauth";
                       return (
-                        <div key={row.id} className="flex min-w-0 items-center gap-3">
+                        <div key={row.id} className="relative flex min-w-0 items-center gap-3">
                           <StackIcon id={row.id} />
+                          <span className="sr-only">{STACK_NAMES[row.id]}: </span>
                           {row.units ? (
                             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
                               <span

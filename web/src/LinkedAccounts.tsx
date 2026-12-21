@@ -172,7 +172,9 @@ export function LinkedAccounts({
         const own = await client.proveSocialAccount(mine, { emailHint, mergeProof: proof.proof });
         if (own.owner !== client.currentUserId()) throw new Error(mRef.current.conflictWrongAccount);
         await client.connectSocialAccount(proof.proof, { currentProof: own.proof, merge: true });
+        setPickerOpen(false);
         await reload();
+        setFocus({ find: () => addButtonRef.current ?? connectedHeading.current });
       },
     });
   };
