@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -790,5 +791,28 @@ func TestSameTabOAuthExchangeStripsAcceptEncodingUnderGzip(t *testing.T) {
 	metaObj, _ := out["meta"].(map[string]any)
 	if tok, _ := out["token"].(string); tok == "" || recObj["email"] != "gzip@gmail.com" || metaObj["email"] != "gzip@gmail.com" {
 		t.Fatalf("unexpected decoded gzip payload: %v", out)
+	}
+}
+
+func TestRedalertOAuthRedirect(t *testing.T) {
+	_, h := setupTestServer(t, pbauth.Config{Providers: mockidp.New(t).Providers()})
+	file, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	old := os.Stderr
+	os.Stderr = file
+	defer func() { os.Stderr = old }()
+	for _, reason := range []string{"access_denied", "server_error", "temporarily_unavailable", "unknown"} {
+		state, cookie := startAppleSameTab(t, h, "/login")
+		rec := postAppleCallback(t, h, url.Values{"state": {state}, "error": {reason}, "error_description": {"private"}}, cookie)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("callback returned %d", rec.Code)
+		}
+	}
+	const event = `{"code":"provider_unavailable","journey":"pbauth","level":"warn","openship":"application.failure"}` + "\n"
+	if logs, err := os.ReadFile(file.Name()); err != nil || string(logs) != event+event {
+		t.Fatalf("unexpected redirect events %q (%v)", logs, err)
 	}
 }
