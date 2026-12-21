@@ -187,6 +187,14 @@ export type PBOAuthMessages = {
   noAppsConnectedYet: string;
   lastUsedDate: string;
   connectedDate: string;
+  renameButton: string;
+  renameAria: string;
+  renameInputLabel: string;
+  renameInputPlaceholder: string;
+  saveButton: string;
+  renamedStatus: string;
+  resetNameStatus: string;
+  renameFailedError: string;
   revokeButton: string;
   revokeAria: string;
   revokedAccessStatus: string;
@@ -215,7 +223,7 @@ export type PBAuthLocalePack = {
   code: string;
   dir: TextDirection;
   messages: PBAuthMessages;
-  oauth?: PBOAuthMessages;
+  oauth?: Partial<PBOAuthMessages>;
 };
 
 export type PBAuthPartialLocalePack = {

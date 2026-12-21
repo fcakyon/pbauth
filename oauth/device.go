@@ -32,6 +32,7 @@ func (s *Server) ensureDeviceCodes(app core.App) error {
 			&core.TextField{Name: "device_hash", Required: true, Hidden: true, Max: 64},
 			&core.TextField{Name: "user_hash", Required: true, Hidden: true, Max: 64},
 			&core.TextField{Name: "client_id", Required: true, Max: 512},
+			&core.TextField{Name: "label", Max: 120},
 			&core.TextField{Name: "resource", Required: true, Max: 1024},
 			&core.JSONField{Name: "scopes", Required: true, MaxSize: 8192},
 			&core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1, CascadeDelete: true},
@@ -69,6 +70,10 @@ func (s *Server) handleDeviceAuthorization(r *core.RequestEvent) error {
 	if err != nil {
 		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_scope", err.Error()))
 	}
+	label, err := normalizeGrantLabel(form.Get("label"))
+	if err != nil {
+		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", err.Error()))
+	}
 	col, err := s.app.FindCollectionByNameOrId(s.deviceCollection())
 	if err != nil {
 		return err
@@ -79,6 +84,7 @@ func (s *Server) handleDeviceAuthorization(r *core.RequestEvent) error {
 	record.Set("device_hash", sha256Hex(deviceCode))
 	record.Set("user_hash", sha256Hex(userCode))
 	record.Set("client_id", client.ClientID)
+	record.Set("label", label)
 	record.Set("resource", resource)
 	record.Set("scopes", scopes)
 	record.Set("expires", types.NowDateTime().Add(deviceCodeTTL))
@@ -101,10 +107,11 @@ func (s *Server) handleDeviceConsent(r *core.RequestEvent) error {
 		return r.JSON(http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "too many verification attempts"))
 	}
 	var req struct {
-		Code           string `json:"user_code"`
-		Decision       string `json:"decision"`
-		ExpectedUserID string `json:"expected_user_id"`
-		RequestID      string `json:"request_id"`
+		Code           string  `json:"user_code"`
+		Decision       string  `json:"decision"`
+		ExpectedUserID string  `json:"expected_user_id"`
+		RequestID      string  `json:"request_id"`
+		Label          *string `json:"label"`
 	}
 	r.Request.Body = http.MaxBytesReader(r.Response, r.Request.Body, 4096)
 	if err := r.BindBody(&req); err != nil || req.Code == "" {
@@ -115,6 +122,13 @@ func (s *Server) handleDeviceConsent(r *core.RequestEvent) error {
 	}
 	if req.Decision != "" && req.ExpectedUserID != r.Auth.Id {
 		return r.JSON(http.StatusForbidden, oauthErrorBody("access_denied", "active user session changed"))
+	}
+	if req.Decision == "approve" && req.Label != nil {
+		normalized, err := normalizeGrantLabel(*req.Label)
+		if err != nil {
+			return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", err.Error()))
+		}
+		*req.Label = normalized
 	}
 	code := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(req.Code), "-", ""))
 	var result map[string]any
@@ -138,6 +152,9 @@ func (s *Server) handleDeviceConsent(r *core.RequestEvent) error {
 				"resource": record.GetString("resource"), "scopes": scopes,
 				"scope_details": s.scopeDetailsFor(scopes),
 			}
+			if label := record.GetString("label"); label != "" {
+				result["label"] = label
+			}
 			return nil
 		}
 		if req.RequestID != record.Id {
@@ -146,6 +163,9 @@ func (s *Server) handleDeviceConsent(r *core.RequestEvent) error {
 		if req.Decision == "deny" {
 			record.Set("denied", true)
 		} else {
+			if req.Label != nil {
+				record.Set("label", *req.Label)
+			}
 			record.Set("user", r.Auth.Id)
 		}
 		result = map[string]any{"decision": req.Decision}

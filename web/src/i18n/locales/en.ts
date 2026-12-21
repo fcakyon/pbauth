@@ -1,6 +1,6 @@
-import type { PBAuthLocalePack } from "../types";
+import type { ResolvedPBAuthLocale } from "../types";
 
-export const en: PBAuthLocalePack = {
+export const en: ResolvedPBAuthLocale = {
   code: "en",
   dir: "ltr",
   messages: {
@@ -173,6 +173,14 @@ export const en: PBAuthLocalePack = {
     noAppsConnectedYet: "No apps connected yet.",
     lastUsedDate: "Last used {date}",
     connectedDate: "Connected {date}",
+    renameButton: "Rename",
+    renameAria: "Rename {client}",
+    renameInputLabel: "Name for {client}",
+    renameInputPlaceholder: "Default: {client}",
+    saveButton: "Save",
+    renamedStatus: "Renamed to {label}.",
+    resetNameStatus: "Reset name to {client}.",
+    renameFailedError: "Could not rename {client}.",
     revokeButton: "Revoke",
     revokeAria: "Revoke {client}",
     revokedAccessStatus: "Revoked access for {client}.",

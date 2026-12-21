@@ -249,6 +249,7 @@ describe("createPBOAuthClient", () => {
       if (path.startsWith("/custom-oauth/request")) return SAMPLE_REQUEST;
       if (path === "/custom-oauth/consent" && options?.method === "POST") return consentResult;
       if (path === "/custom-oauth/grants" && !options?.method) return { grants };
+      if (path === "/custom-oauth/grants/tok_1" && options?.method === "PATCH") return { id: "tok_1", label: "Work MacBook" };
       if (path === "/custom-oauth/grants/tok_1" && options?.method === "DELETE") return null;
       throw new ClientResponseError({
         status: 400,
@@ -276,6 +277,7 @@ describe("createPBOAuthClient", () => {
       }),
     ).resolves.toEqual(consentResult);
     await expect(client.listGrants()).resolves.toEqual(grants);
+    await expect(client.renameGrant?.("tok_1", "Work MacBook")).resolves.toBe("Work MacBook");
     await expect(client.revokeGrant("tok_1")).resolves.toBeUndefined();
 
     fake.send.mockRejectedValueOnce(
@@ -636,6 +638,123 @@ describe("ConnectedApps", () => {
     );
     expect(await screen.findByText("Claude")).toBeTruthy();
     expect(onGrantsLoaded2).toHaveBeenCalledWith([loadedGrant]);
+  });
+
+  it("renames a grant inline, handles Escape cancel, resets to default name, and surfaces errors", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    const grants: OAuthGrant[] = [
+      {
+        id: "g1",
+        client_id: "akyon-cli",
+        client_name: "AlCode Connect Command line",
+        resource: "https://connect.example.test/connect",
+        scopes: ["openid"],
+        access_expires: "2026-12-31T00:00:00Z",
+        created: "2026-12-01T10:00:00Z",
+      },
+    ];
+    let failRename = false;
+    fake.send.mockImplementation(async (path: string, opts?: { method?: string; body?: unknown }) => {
+      if (path === "/oauth/grants" && !opts?.method) return { grants };
+      if (path === "/oauth/grants/g1" && opts?.method === "PATCH") {
+        if (failRename) throw new ClientResponseError({ status: 400, response: { error_description: "Label too long" } });
+        const label = (opts.body as { label?: string } | undefined)?.label ?? "";
+        return { id: "g1", label: label.trim() };
+      }
+      return {};
+    });
+
+    const onRename = vi.fn();
+    const client = createPBOAuthClient(fake.pb);
+    render(<ConnectedApps client={client} onRename={onRename} />);
+
+    const renameTrigger = await screen.findByRole("button", { name: "Rename AlCode Connect Command line" });
+    fireEvent.click(renameTrigger);
+    const input = screen.getByRole("textbox", { name: "Name for AlCode Connect Command line" });
+    fireEvent.change(input, { target: { value: "akyon-server" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename AlCode Connect Command line" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename AlCode Connect Command line" }));
+    const editInput = screen.getByRole("textbox", { name: "Name for AlCode Connect Command line" });
+    fireEvent.change(editInput, { target: { value: "  akyon-server  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("akyon-server")).toBeTruthy();
+    expect(screen.getByText("AlCode Connect Command line")).toBeTruthy();
+    expect(onRename).toHaveBeenCalledWith("g1", "akyon-server");
+    expect(screen.getByRole("status").textContent).toContain("Renamed to akyon-server.");
+
+    failRename = true;
+    fireEvent.click(screen.getByRole("button", { name: "Rename akyon-server" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "broken" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Label too long");
+    const retryInput = screen.getByRole("textbox");
+    expect(document.activeElement).toBe(retryInput);
+    fireEvent.keyDown(retryInput, { key: "Escape" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename akyon-server" }));
+
+    failRename = false;
+    fireEvent.click(screen.getByRole("button", { name: "Rename akyon-server" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Reset name to AlCode Connect Command line.");
+    expect(onRename).toHaveBeenCalledWith("g1", "");
+  });
+
+  it("hides rename controls when renameGrant is absent and forwards device label", async () => {
+    const fake = makeFakePb(USER_RECORD);
+    fake.send.mockImplementation(async (path: string, opts?: { method?: string }) => {
+      if (path === "/oauth/grants" && !opts?.method) {
+        return {
+          grants: [
+            {
+              id: "g1",
+              client_id: "akyon-cli",
+              client_name: "AlCode Connect Command line",
+              resource: "https://connect.example.test/connect",
+              scopes: ["openid"],
+              access_expires: "2026-12-31T00:00:00Z",
+              created: "2026-12-01T10:00:00Z",
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    const fullClient = createPBOAuthClient(fake.pb);
+    await fullClient.decideDevice(
+      "ABCDE-12345",
+      {
+        request_id: "r1",
+        expected_user_id: USER_RECORD.id,
+        client_id: "akyon-cli",
+        client_name: "AlCode Connect Command line",
+        resource: "https://connect.example.test/connect",
+        scopes: ["openid"],
+      },
+      "approve",
+      { label: "work-mac" },
+    );
+    expect(fake.send).toHaveBeenCalledWith("/oauth/device/consent", {
+      method: "POST",
+      body: {
+        user_code: "ABCDE-12345",
+        request_id: "r1",
+        expected_user_id: USER_RECORD.id,
+        decision: "approve",
+        label: "work-mac",
+      },
+      requestKey: null,
+    });
+
+    const { renameGrant: _unused, ...clientWithoutRename } = fullClient;
+    render(<ConnectedApps client={clientWithoutRename} />);
+    await screen.findByText("AlCode Connect Command line");
+    expect(screen.queryByRole("button", { name: /^Rename / })).toBeNull();
   });
 });
 

@@ -270,6 +270,14 @@ export function createDemoOAuthClient(
       return { decision: input.decision, redirect_to: target.href, issuer: OAUTH_BASE.issuer };
     },
     listGrants: () => pause(200).then(() => grants),
+    async renameGrant(id, label) {
+      await pause(250);
+      const trimmed = label.trim();
+      grants = grants.map((grant) =>
+        grant.id === id ? { ...grant, label: trimmed || undefined } : grant,
+      );
+      return trimmed;
+    },
     async revokeGrant(id) {
       await pause(350);
       grants = grants.filter((grant) => grant.id !== id);

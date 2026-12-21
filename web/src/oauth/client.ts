@@ -76,8 +76,10 @@ export function createPBOAuthClient(pb: PocketBase, opts: PBOAuthClientOptions =
 
     previewDevice: (user_code) => deviceConsent<DeviceAuthorization>({ user_code }),
 
-    async decideDevice(user_code, { request_id, expected_user_id }, decision) {
-      await deviceConsent({ user_code, request_id, expected_user_id, decision });
+    async decideDevice(user_code, { request_id, expected_user_id }, decision, opts) {
+      const body: Record<string, string> = { user_code, request_id, expected_user_id, decision };
+      if (opts?.label !== undefined) body.label = opts.label;
+      await deviceConsent(body);
     },
 
     currentUser: () => activeUser(pb),
@@ -124,6 +126,22 @@ export function createPBOAuthClient(pb: PocketBase, opts: PBOAuthClientOptions =
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") throw error;
         throw toOAuthError(error, "Could not load connected apps.");
+      }
+    },
+
+    async renameGrant(id, label) {
+      try {
+        const res = await pb.send<{ label: string }>(`${prefix}/grants/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          body: { label },
+          requestKey: null,
+        });
+        if (typeof res?.label !== "string") {
+          throw new PBOAuthError("Could not rename app.");
+        }
+        return res.label;
+      } catch (error) {
+        throw toOAuthError(error, "Could not rename app.");
       }
     },
 

@@ -10,7 +10,7 @@ import type {
 } from "./types";
 
 const RTL_LANGS = new Set(["ar", "ckb", "dv", "fa", "he", "ps", "sd", "ug", "ur", "yi"]);
-const REGISTRY = new Map<string, PBAuthLocalePack>([["en", en]]);
+const REGISTRY = new Map<string, ResolvedPBAuthLocale>([["en", en]]);
 
 function normalizeTag(raw: string): string {
   return raw.trim().replace(/_/g, "-").toLowerCase();
@@ -25,13 +25,13 @@ function inferDir(code: string, explicit?: TextDirection): TextDirection {
   return RTL_LANGS.has(primaryTag(code)) ? "rtl" : "ltr";
 }
 
-function normalizePack(pack: PBAuthPartialLocalePack): PBAuthLocalePack {
+function normalizePack(pack: PBAuthPartialLocalePack): ResolvedPBAuthLocale {
   const code = normalizeTag(pack.code) || "en";
   return {
     code,
     dir: inferDir(code, pack.dir),
     messages: { ...en.messages, ...pack.messages },
-    oauth: { ...en.oauth!, ...pack.oauth },
+    oauth: { ...en.oauth, ...pack.oauth },
   };
 }
 
@@ -54,7 +54,7 @@ export function resolveLocale(
     oauth?: Partial<PBOAuthMessages>;
   },
 ): ResolvedPBAuthLocale {
-  let base: PBAuthLocalePack = en;
+  let base: ResolvedPBAuthLocale = en;
   if (typeof locale === "object" && locale !== null) {
     base = normalizePack(locale);
   } else if (typeof locale === "string" && locale.trim()) {
@@ -68,6 +68,6 @@ export function resolveLocale(
     messages: overrides?.messages
       ? { ...en.messages, ...base.messages, ...overrides.messages }
       : { ...en.messages, ...base.messages },
-    oauth: overrides?.oauth ? { ...en.oauth!, ...base.oauth, ...overrides.oauth } : { ...en.oauth!, ...base.oauth },
+    oauth: overrides?.oauth ? { ...en.oauth, ...base.oauth, ...overrides.oauth } : { ...en.oauth, ...base.oauth },
   };
 }

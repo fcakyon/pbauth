@@ -31,11 +31,17 @@ export type ConsentDecision = "approve" | "deny";
 export type DeviceAuthorization = Pick<AuthorizeRequestInfo, "client_id" | "client_name" | "resource" | "scopes" | "scope_details"> & {
   request_id: string;
   expected_user_id: string;
+  label?: string;
 };
 
 export type DeviceConsentClient = {
   previewDevice(userCode: string): Promise<DeviceAuthorization>;
-  decideDevice(userCode: string, request: DeviceAuthorization, decision: ConsentDecision): Promise<void>;
+  decideDevice(
+    userCode: string,
+    request: DeviceAuthorization,
+    decision: ConsentDecision,
+    opts?: { label?: string },
+  ): Promise<void>;
 };
 
 export type ConsentInput = {
@@ -62,6 +68,7 @@ export type OAuthGrant = {
   id: string;
   client_id: string;
   client_name: string;
+  label?: string;
   client_host?: string;
   resource: string;
   scopes: string[];
@@ -99,5 +106,6 @@ export type PBOAuthClient = {
   getAuthorizeRequest(query: string | URLSearchParams, signal?: AbortSignal): Promise<AuthorizeRequestInfo>;
   submitConsent(input: ConsentInput): Promise<ConsentResult>;
   listGrants(signal?: AbortSignal): Promise<OAuthGrant[]>;
+  renameGrant?(id: string, label: string): Promise<string>;
   revokeGrant(id: string): Promise<void>;
 };

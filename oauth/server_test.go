@@ -461,10 +461,40 @@ func TestDCRRequestConsentCodeExchangeSmartScopesAndRevocation(t *testing.T) {
 	}
 	grantID := grantsList[0].(map[string]any)["id"].(string)
 
-	// User 2 cannot delete User 1's grant
+	// User 2 cannot rename or delete User 1's grant
+	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok2, map[string]any{"label": "Other"}, http.StatusNotFound)
 	doJSONReq(t, h, http.MethodDelete, "/oauth/grants/"+grantID, tok2, nil, http.StatusNotFound)
+	// Invalid labels and missing label field are rejected
+	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{}, http.StatusBadRequest)
+	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "\nWork"}, http.StatusBadRequest)
+	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "Work\u202E"}, http.StatusBadRequest)
+	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "bad\nlabel"}, http.StatusBadRequest)
+	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": strings.Repeat("a", 81)}, http.StatusBadRequest)
+	// User 1 can rename, re-save idempotently, and clear own grant label
+	renamed, _ := doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "  Work MacBook  "}, http.StatusOK)
+	if renamed["id"] != grantID || renamed["label"] != "Work MacBook" {
+		t.Fatalf("unexpected rename response: %v", renamed)
+	}
+	sameName, _ := doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "Work MacBook"}, http.StatusOK)
+	if sameName["label"] != "Work MacBook" {
+		t.Fatalf("unexpected idempotent rename response: %v", sameName)
+	}
+	afterRename, _ := doJSONReq(t, h, http.MethodGet, "/oauth/grants", tok1, nil, http.StatusOK)
+	if afterRename["grants"].([]any)[0].(map[string]any)["label"] != "Work MacBook" {
+		t.Fatalf("expected persisted label, got %v", afterRename)
+	}
+	cleared, _ := doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "   "}, http.StatusOK)
+	if cleared["label"] != "" {
+		t.Fatalf("expected empty cleared label, got %v", cleared)
+	}
+	afterClear, _ := doJSONReq(t, h, http.MethodGet, "/oauth/grants", tok1, nil, http.StatusOK)
+	if _, hasLabel := afterClear["grants"].([]any)[0].(map[string]any)["label"]; hasLabel {
+		t.Fatalf("expected label omitted after clearing, got %v", afterClear)
+	}
 	// User 1 can delete own grant
 	doJSONReq(t, h, http.MethodDelete, "/oauth/grants/"+grantID, tok1, nil, http.StatusOK)
+	// Renaming a revoked grant returns 404
+	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "Revoked"}, http.StatusNotFound)
 	afterDel, _ := doJSONReq(t, h, http.MethodGet, "/oauth/grants", tok1, nil, http.StatusOK)
 	if len(afterDel["grants"].([]any)) != 0 {
 		t.Fatalf("expected 0 grants after delete")

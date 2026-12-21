@@ -1553,6 +1553,40 @@ a.pbauth-button {
   margin-inline: 6px;
 }
 
+.pbauth-oauth-rename {
+  inline-size: 44px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+}
+
+.pbauth-oauth-rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 4px;
+}
+
+.pbauth-oauth-rename-input {
+  flex: 1 1 180px;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding-block: 6px;
+}
+
+.pbauth-oauth-rename-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pbauth-oauth-rename-action {
+  block-size: auto;
+  min-block-size: 44px;
+}
+
 .pbauth-oauth-revoke {
   inline-size: auto;
   min-block-size: 44px;
