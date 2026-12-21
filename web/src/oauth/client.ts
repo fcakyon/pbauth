@@ -6,6 +6,8 @@ import type {
   AuthorizeRequestInfo,
   ConsentInput,
   ConsentResult,
+  DeviceAuthorization,
+  DeviceConsentClient,
   OAuthGrant,
   PBOAuthClient,
   PBOAuthClientOptions,
@@ -57,12 +59,26 @@ function activeUser(pb: PocketBase): RecordModel | null {
 }
 
 /** createPBOAuthClient creates an OAuth 2.1 consent and grant management client over a PocketBase SDK instance. */
-export function createPBOAuthClient(pb: PocketBase, opts: PBOAuthClientOptions = {}): PBOAuthClient {
+export function createPBOAuthClient(pb: PocketBase, opts: PBOAuthClientOptions = {}): PBOAuthClient & DeviceConsentClient {
   const prefix = normalizePrefix(opts.routePrefix);
   const pbAuth = opts.pbAuth ?? createPBAuthClient(pb, opts.pbAuthOptions);
 
+  async function deviceConsent<T>(body: Record<string, string>): Promise<T> {
+    try {
+      return await pb.send<T>(`${prefix}/device/consent`, { method: "POST", body, requestKey: null });
+    } catch (error) {
+      throw toOAuthError(error, "Could not verify the device request.");
+    }
+  }
+
   return {
     pbAuth,
+
+    previewDevice: (user_code) => deviceConsent<DeviceAuthorization>({ user_code }),
+
+    async decideDevice(user_code, { request_id, expected_user_id }, decision) {
+      await deviceConsent({ user_code, request_id, expected_user_id, decision });
+    },
 
     currentUser: () => activeUser(pb),
 

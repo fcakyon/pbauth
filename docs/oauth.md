@@ -46,10 +46,39 @@ With default `RoutePrefix: "/oauth"` and `ResourcePath: "/mcp"`, `Mount` exposes
 | `POST /oauth/register`                      | RFC 7591 Dynamic Client Registration (rate-limited when `EnableDCR` is enabled)                   |
 | `GET /oauth/request`                        | Pre-validates authorize parameters before login and resolves client metadata                      |
 | `POST /oauth/consent`                       | Authenticated approval endpoint returning `redirect_to`, `code`, `state`, and `iss`               |
-| `POST /oauth/token`                         | Issues tokens for `authorization_code`, `refresh_token`, and `jwt-bearer` grants                  |
+| `POST /oauth/token`                         | Issues tokens for `authorization_code`, `refresh_token`, and optional `jwt-bearer` and device grants                  |
 | `POST /oauth/revoke`                        | RFC 7009 token revocation (returns HTTP `200`)                                                    |
 | `GET /oauth/grants`                         | Lists non-revoked grants owned by the authenticated user (expired grants are pruned after 7 days) |
 | `DELETE /oauth/grants/{id}`                 | Revokes one user-owned grant and clears its active tokens                                         |
+
+## Sign in from a CLI or headless device
+
+Enable [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628) by setting the browser verification path and naming each allowed public client. The application owns the verification page, just as it owns the PKCE consent page. Use a dedicated issuer and resource for account access.
+
+```go
+dcr := false
+cfg := oauth.Config{
+    PublicURL: "https://login.example.com", ResourcePath: "/connect",
+    DeviceVerificationPath: "/activate", EnableUserInfo: true, EnableDCR: &dcr,
+    Scopes: []oauth.Scope{{Name: "openid", Default: true}, {Name: "email"}, {Name: "profile"}},
+    PredefinedClients: map[string]oauth.ClientMetadata{
+        "console": {
+            ClientID: "console", ClientName: "Example CLI",
+            RedirectURIs: []string{"http://127.0.0.1:34338/callback"},
+            GrantTypes: []string{"authorization_code", "refresh_token", oauth.GrantTypeDeviceCode},
+            Scope: "openid email profile",
+        },
+    },
+}
+```
+
+1. The CLI sends a form POST to `/oauth/device_authorization` with `client_id=console` and `scope=openid profile email offline_access`. Display the returned `verification_uri` and `user_code`. Keep `device_code` private. Requests expire after ten minutes.
+2. Serve `/activate` with `oauth.ConsentPageHeaders()`. After PocketBase sign-in, have the user enter the code from their own device. Call `const request = await client.previewDevice(code)` on the client returned by `createPBOAuthClient(pb)`. Show the client name, code, resource, scopes and signed-in account. Ask the user to confirm that they initiated this request.
+3. On an explicit choice, call `await client.decideDevice(code, request, "approve")` or pass `"deny"`. Both methods POST JSON to `/oauth/device/consent`. Preview sends only `user_code`. A decision also sends `decision`, `request_id` and `expected_user_id` from the preview.
+4. The CLI polls `/oauth/token` with form fields `client_id`, `device_code` and `grant_type=urn:ietf:params:oauth:grant-type:device_code`. Wait `interval` seconds between attempts, initially five. Continue on `authorization_pending`, add five seconds to all subsequent waits on `slow_down` and stop on denial or expiry. A successful exchange consumes the request. Include `refresh_token` in the client's grant types to enable refresh.
+5. With `EnableUserInfo`, send the OAuth access token as a bearer token to `GET /oauth/userinfo`. Require the expected `resource`, allowed `client_id` and scopes in the consuming service. Use `sub` as the stable user ID. The endpoint requires the configured `openid` scope, includes `name` for `profile` and returns `email` and `email_verified` for `email`. Trust only verified addresses. This endpoint checks the current grant and user on every call. It does not issue an ID token.
+
+Mounting the device flow creates a private collection named after the codes collection with suffix `_device`. Only hashes of the two codes are stored. Hourly cleanup removes expired requests. Both features are off by default. For native clients, use a registered HTTPS callback or a loopback redirect with PKCE. For clients that use both flows, list both grant types and include `refresh_token` if the client needs renewable access. The host owns account deletion handling, for example via PocketBase's `OnRecordAfterDeleteSuccess` hook.
 
 ## Client registration and lookup
 

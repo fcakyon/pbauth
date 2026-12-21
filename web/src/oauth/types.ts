@@ -28,6 +28,16 @@ export type AuthorizeRequestInfo = {
 
 export type ConsentDecision = "approve" | "deny";
 
+export type DeviceAuthorization = Pick<AuthorizeRequestInfo, "client_id" | "client_name" | "resource" | "scopes" | "scope_details"> & {
+  request_id: string;
+  expected_user_id: string;
+};
+
+export type DeviceConsentClient = {
+  previewDevice(userCode: string): Promise<DeviceAuthorization>;
+  decideDevice(userCode: string, request: DeviceAuthorization, decision: ConsentDecision): Promise<void>;
+};
+
 export type ConsentInput = {
   decision: ConsentDecision;
   expected_user_id?: string;

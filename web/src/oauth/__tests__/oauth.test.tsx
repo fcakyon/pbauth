@@ -208,6 +208,24 @@ describe("verifiedClient helpers", () => {
 });
 
 describe("createPBOAuthClient", () => {
+  it("confirms the displayed device request and account even after an account switch", async () => {
+    const fake = makeFakePb();
+    const client = createPBOAuthClient(fake.pb, { routePrefix: "/custom" });
+    const request = { request_id: "request", expected_user_id: USER_RECORD.id, client_name: "CLI" };
+    fake.send.mockResolvedValueOnce(request);
+    const preview = await client.previewDevice("ABCDE-FGHIJ");
+    expect(fake.send).toHaveBeenCalledWith("/custom/device/consent", {
+      method: "POST", body: { user_code: "ABCDE-FGHIJ" }, requestKey: null,
+    });
+    client.clearAuth();
+    fake.send.mockRejectedValueOnce(new ClientResponseError({ status: 403, response: { error: "access_denied" } }));
+    await expect(client.decideDevice("ABCDE-FGHIJ", preview, "approve")).rejects.toMatchObject({ code: "access_denied" });
+    expect(fake.send).toHaveBeenLastCalledWith("/custom/device/consent", {
+      method: "POST", requestKey: null,
+      body: { user_code: "ABCDE-FGHIJ", request_id: "request", expected_user_id: USER_RECORD.id, decision: "approve" },
+    });
+  });
+
   it("calls OAuth endpoints with configured routePrefix and maps ClientResponseError details", async () => {
     const fake = makeFakePb();
     const grants: OAuthGrant[] = [
