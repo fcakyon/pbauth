@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 // The default build outputs the library in dist/. `--mode demo` builds the playground into dist-demo/, and
-// `--mode landing` / `--mode landing-ssr` build the HeroUI v3 marketing landing page into dist-landing{,-ssr}/.
+// `--mode landing` / `--mode landing-ssr` build the static marketing landing page into dist-landing{,-ssr}/.
 export default defineConfig(({ mode }) => {
   if (mode === "demo") {
     return {
@@ -26,16 +26,6 @@ export default defineConfig(({ mode }) => {
   if (mode === "landing-ssr") {
     return {
       plugins: [react()],
-      ssr: {
-        noExternal: [
-          /^@heroui\//,
-          /^react-aria/,
-          /^@react-aria\//,
-          /^react-stately/,
-          /^@react-stately\//,
-          "tailwind-variants",
-        ],
-      },
       build: {
         outDir: "dist-landing-ssr",
         ssr: "src/landing/entry-server.tsx",

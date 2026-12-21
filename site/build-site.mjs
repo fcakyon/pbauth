@@ -269,7 +269,7 @@ const ICON_LINKS = `<link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="manifest" href="/site.webmanifest">`;
 const FONT_LINKS = `<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">`;
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;500&display=swap">`;
 const THEME_SCRIPT = `<script>try{var t;try{t=localStorage.getItem("${THEME_KEY}")}catch(e){}var d=t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches);if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;document.documentElement.classList.toggle("dark",d)}catch(e){}</script>`;
 const THEME_ICONS = `<svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
 
@@ -358,7 +358,7 @@ ${body}
 </main>
 <footer class="foot">
   <div class="foot__inner">
-    <span>pbauth · MIT License</span>
+    <span>pbauth (MIT License)</span>
     <nav aria-label="Footer">
       <a href="/docs/providers/">Docs</a>
       <a href="/demo/">Demo</a>
@@ -648,7 +648,7 @@ ${DOCS.map((d) => `- [${d.title}](${ORIGIN}/docs/${d.slug}.md): ${d.description}
 ## Optional
 
 - [Live React playground](${ORIGIN}/demo/): AuthCard, AuthPage, LinkedAccounts, OAuthConsentCard, and MCPSetupCard in your browser.
-- [Static landing page](${ORIGIN}/): HeroUI interactive overview and quickstart.
+- [Static landing page](${ORIGIN}/): Interactive overview, live component stage, and quickstart.
 - [Agent skill](${REPO}/blob/main/skills/pbauth/SKILL.md): integration checklist and zero-credential OAuth check script.
 `;
 }

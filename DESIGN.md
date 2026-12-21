@@ -57,7 +57,7 @@ colors:
 
 ## Typography
 
-The component library (`pocketbase-auth`) loads no web fonts and uses system sans and mono stacks so host apps download no extra font files. The docs and landing site (`pbauth.akyonlabs.com`) pair `Plus Jakarta Sans` with `JetBrains Mono` while falling back to the system stack.
+The component library (`pocketbase-auth`) loads no web fonts and uses system sans and mono stacks so host apps download no extra font files. The docs and landing site (`pbauth.akyonlabs.com`) pair `Inter` with `JetBrains Mono` while falling back to the system stack. The landing stage sets `--pbauth-font` to `Inter` so embedded previews share the page typeface.
 
 ```yaml
 typography:
@@ -119,7 +119,7 @@ spacing:
 
 - **Card**: `max-inline-size: 400px`, 28 px top padding, 24 px horizontal padding, a 14 px gap inside the card body, and a 5% cobalt-tinted footer band for the sign-in/sign-up switch and standalone legal copy.
 - **Compact single-row provider grids** (1 to 6 providers): 1 provider renders a full-width labeled button. 2 to 6 providers sit in one horizontal row on desktop (2 and 3 keep short brand labels and drop to icon-only at 329 px or less for 3, while 4 to 6 render icon-only tiles). Narrow cards wrap 6 to 3 × 2 at 339 px or less, 4 to 2 × 2 at 280 px or less, and 5 to 3 + 2 at 300 px or less (top three span 2 columns, bottom two span 3).
-- **Docs site & HeroUI landing**: 1140 px max width, a sticky 60 px header, asymmetric split hero + interactive HeroUI v3 (`@heroui/react`, Tailwind CSS v4) component stage built via `devDependencies` only so `pocketbase-auth` stays dependency-free, horizontal scroll inside wide SVG figures, and zero page-level overflow down to 390 px.
+- **Docs site & landing page**: 1140 px max width, a sticky 60 px header with CSS-driven theme icons, asymmetric split hero + stable live component stage built with Tailwind CSS v4 (`devDependencies` only so `pocketbase-auth` stays dependency-free, keeping all stage panels mounted to prevent tab-switch jumps), the highlighted-column 9-row feature matrix matching `feature-matrix.svg`, the unified cost comparison card matching `ram-comparison.svg` (showing 1-app RAM, 5-app RAM, and service counts together with direct bar-end labels), horizontal scroll inside wide tables and SVG figures, and zero page-level overflow down to 320 px.
 
 ## Elevation & Depth
 
@@ -151,7 +151,7 @@ State changes animate in 150 ms, and the loading spinner turns once every 700 ms
 | `spinner`      | `700ms`  | `0ms` | `linear`        |
 
 - Focus rings are a 2 px `--pbauth-focus` outline with a 2 px offset, inset by 4 px inside `.pbauth-password__toggle`. Text inputs add a 3 px translucent halo.
-- **HeroUI motion**: landing page animations run on CSS transforms and opacity (`pb-rise`, `pb-glow`, `pb-bar-fill`) with no extra runtime animation dependency, and disable under `@media (prefers-reduced-motion: reduce)`.
+- **Landing motion**: landing page transitions use explicit color, border, and bar-width transitions only, with no ambient pulse loops or staggered mount animations, and disable under `@media (prefers-reduced-motion: reduce)`.
 
 ## Voice & Content Strategy
 
@@ -160,7 +160,7 @@ UI copy says what happened and what the user can do next. Keep protocol terms (O
 ### Component copy
 
 - **Remembered account button**: promoted solid primary button (`[Provider logo] Continue as {email}`) with a corner `Last used` pill and a centered `Use another account` link below (or `Sign in with another account` when collapsed). Full-color provider logos (`google`, `microsoft`, `huggingface`) sit inside a 22 px circular white pill with 3 px padding so they keep contrast on dark or colored `--pbauth-primary` backgrounds, while monochrome marks switch to the opposite theme variant. Email sign-in uses an identifier-first `Continue` step before revealing the password field in place, and a remembered email login opens on step 2 with an editable email input tagged with the corner `Last used` pill.
-- **Availability and guards**: show `Not available` when `max_per_provider` is `0`. Keep a neutral message on the last remaining sign-in unless password unlink is allowed. A `409` conflict opens a merge prompt that survives the same-tab redirect through `pbauth.pendingMerge`.
+- **Linked accounts**: shows connected accounts directly with a single compact `+` button in the card header that toggles an inline single-row provider picker (1 to 6 tiles using the `.pbauth-social` grid rules). When no accounts are linked and providers are available, the picker opens automatically. Press Escape to close it and return focus to `+`. Show `Not available` when `max_per_provider` is `0` and keep a neutral badge on the last remaining sign-in unless password unlink is allowed. A `409` conflict opens a merge prompt that survives the same-tab redirect through `pbauth.pendingMerge`.
 - **Markdown docs**: no semicolons and no em dashes.
 
 ### README first screen

@@ -34,12 +34,21 @@ export type DemoSettings = {
 const hintOf = (options?: string | { emailHint?: string }) =>
   (typeof options === "string" ? options : options?.emailHint) || undefined;
 
+export type DemoClientOptions = {
+  /** delayMs overrides the simulated network latency. Set 0 for instant in-memory resolution. */
+  delayMs?: number;
+};
+
+const makePause = (options?: DemoClientOptions) => (ms: number) =>
+  options?.delayMs === 0 ? Promise.resolve() : wait(options?.delayMs ?? ms);
+
 /**
  * createDemoClient is an in-memory PBAuthClient with short delays, so the playground needs no PocketBase server.
  *
  * Provider sign-ins resolve in place instead of leaving the page, and the remembered login lives in memory only.
  */
-export function createDemoClient(settings: () => DemoSettings): PBAuthClient {
+export function createDemoClient(settings: () => DemoSettings, options?: DemoClientOptions): PBAuthClient {
+  const pause = makePause(options);
   let seq = 0;
   let remembered: RememberedLogin | null = null;
   const otpEmails = new Map<string, string>();
@@ -56,51 +65,51 @@ export function createDemoClient(settings: () => DemoSettings): PBAuthClient {
   return {
     currentUserId: () => "demo-user",
     async getMethods() {
-      await wait(250);
+      await pause(250);
       return settings().methods;
     },
     async signInWithProvider(provider: ProviderId, options) {
-      await wait(700);
+      await pause(700);
       const email = hintOf(options) ?? `ada@${provider}.example`;
       remembered = { email, provider };
       return auth(email);
     },
     async signInWithEmail(email, password) {
-      await wait(450);
+      await pause(450);
       if (password.length < 8)
         throw new Error("That email and password don’t match. Try again or reset your password.");
       remembered = { email, provider: "email" };
       return auth(email);
     },
     async signUpWithEmail(email) {
-      await wait(500);
+      await pause(500);
       return record(email);
     },
-    requestEmailVerification: () => wait(400).then(() => true),
+    requestEmailVerification: () => pause(400).then(() => true),
     async confirmEmailVerification(token) {
-      await wait(600);
+      await pause(600);
       if (getTokenPayload(token).expired) throw new Error("The link expired.");
       return true;
     },
-    requestPasswordReset: () => wait(400).then(() => true),
-    confirmPasswordReset: () => wait(500).then(() => true),
+    requestPasswordReset: () => pause(400).then(() => true),
+    confirmPasswordReset: () => pause(500).then(() => true),
     async requestEmailVerificationOTP(email) {
-      await wait(350);
+      await pause(350);
       return issueOTP("verify", email);
     },
     async confirmEmailVerificationOTP(otpId, code) {
-      await wait(450);
+      await pause(450);
       if (code.length < 6 || code === "000000") throw new Error("Invalid or expired code.");
       const email = otpEmails.get(otpId) ?? "ada@example.com";
       remembered = { email, provider: "email" };
       return auth(email);
     },
     async requestPasswordResetOTP(email) {
-      await wait(350);
+      await pause(350);
       return issueOTP("reset", email);
     },
     async confirmPasswordResetOTP(otpId, code, password) {
-      await wait(450);
+      await pause(450);
       if (code.length < 6 || code === "000000") throw new Error("Invalid or expired code.");
       if (password.length < 8) throw new Error("Password must be at least 8 characters.");
       const email = otpEmails.get(otpId) ?? "ada@example.com";
@@ -108,23 +117,23 @@ export function createDemoClient(settings: () => DemoSettings): PBAuthClient {
       return auth(email);
     },
     async requestOTP(email) {
-      await wait(350);
+      await pause(350);
       return issueOTP("login", email);
     },
     async signInWithOTP(otpId, code) {
-      await wait(450);
+      await pause(450);
       if (code.length < 6 || code === "000000") throw new Error("Invalid or expired code.");
       const email = otpEmails.get(otpId) ?? "ada@example.com";
       remembered = { email, provider: "email" };
       return auth(email);
     },
     async listConnectedAccounts() {
-      await wait(300);
+      await pause(300);
       const { methods } = settings();
       return { accounts: [...accounts], providers: methods.providers, max_per_provider: methods.max_per_provider };
     },
     async proveSocialAccount(provider, options) {
-      await wait(700);
+      await pause(700);
       const emailHint = hintOf(options);
       const n = accounts.filter((a) => a.provider === PROVIDER_META[provider].pb).length + 1;
       const email = emailHint ?? `ada${n > 1 ? `+${n}` : ""}@${provider}.example`;
@@ -132,13 +141,13 @@ export function createDemoClient(settings: () => DemoSettings): PBAuthClient {
       return { proof: JSON.stringify({ provider, email }), owner, provider, email };
     },
     async connectSocialAccount(proof) {
-      await wait(350);
+      await pause(350);
       const { provider, email } = JSON.parse(proof) as { provider: ProviderId; email: string };
       accounts = [...accounts, { id: `ext-new-${++seq}`, provider: PROVIDER_META[provider].pb as PBProviderId, email }];
       return auth("ada@gmail.com");
     },
     async disconnectSocialAccount(id) {
-      await wait(350);
+      await pause(350);
       accounts = accounts.filter((a) => a.id !== id);
     },
     readRememberedLogin: () => remembered,
@@ -200,7 +209,12 @@ export const DEMO_OAUTH_REQUESTS: Record<DemoOAuthClientKind, AuthorizeRequestIn
  * createDemoOAuthClient is an in-memory PBOAuthClient for the playground: a signed-in user, one consent request per
  * client kind and three connected apps. Allow and Cancel resolve to the request's redirect URI.
  */
-export function createDemoOAuthClient(pbAuth: PBAuthClient, request: () => AuthorizeRequestInfo): PBOAuthClient {
+export function createDemoOAuthClient(
+  pbAuth: PBAuthClient,
+  request: () => AuthorizeRequestInfo,
+  options?: DemoClientOptions,
+): PBOAuthClient {
+  const pause = makePause(options);
   let user: RecordModel | null = record("ada.lovelace@gmail.com");
   const listeners = new Set<(next: RecordModel | null) => void>();
   let grants: OAuthGrant[] = [
@@ -245,9 +259,9 @@ export function createDemoOAuthClient(pbAuth: PBAuthClient, request: () => Autho
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    getAuthorizeRequest: () => wait(150).then(request),
+    getAuthorizeRequest: () => pause(150).then(request),
     async submitConsent(input) {
-      await wait(400);
+      await pause(400);
       const target = new URL(input.redirect_uri);
       target.searchParams.set(
         input.decision === "approve" ? "code" : "error",
@@ -255,9 +269,9 @@ export function createDemoOAuthClient(pbAuth: PBAuthClient, request: () => Autho
       );
       return { decision: input.decision, redirect_to: target.href, issuer: OAUTH_BASE.issuer };
     },
-    listGrants: () => wait(200).then(() => grants),
+    listGrants: () => pause(200).then(() => grants),
     async revokeGrant(id) {
-      await wait(350);
+      await pause(350);
       grants = grants.filter((grant) => grant.id !== id);
     },
   };

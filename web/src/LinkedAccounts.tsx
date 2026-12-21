@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorMessage, localizedRedirectError } from "./errors";
-import { formatMessage, usePBAuthLocale, type PBAuthLocaleProps } from "./i18n";
+import { formatMessage, usePBAuthLocale, type PBAuthLocaleProps, type PBAuthMessages } from "./i18n";
 import { ProviderLogo } from "./ProviderLogo";
 import { PROVIDER_IDS, PROVIDER_META, toProviderId } from "./providers";
 import type {
@@ -37,9 +37,78 @@ const order = (provider: string): number => {
   return id ? PROVIDER_IDS.indexOf(id) : PROVIDER_IDS.length;
 };
 
+function LinkedAccountActions({
+  account,
+  who,
+  canUnlink,
+  confirming,
+  busy,
+  confirmId,
+  messages: m,
+  onAsk,
+  onConfirm,
+  onKeep,
+}: {
+  account: ConnectedAccount;
+  who: string;
+  canUnlink: boolean;
+  confirming: boolean;
+  busy: string | null;
+  confirmId: string;
+  messages: PBAuthMessages;
+  onAsk: () => void;
+  onConfirm: () => void;
+  onKeep: () => void;
+}): ReactNode {
+  if (confirming) {
+    return (
+      <>
+        <button
+          type="button"
+          className="pbauth-button pbauth-button--small pbauth-button--danger"
+          disabled={!!busy}
+          aria-label={formatMessage(m.unlinkAria, { who })}
+          aria-describedby={confirmId}
+          onClick={onConfirm}
+        >
+          {busy === account.id ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
+          {m.unlinkButton}
+        </button>
+        <button
+          type="button"
+          className="pbauth-button pbauth-button--small pbauth-button--secondary"
+          disabled={!!busy}
+          autoFocus
+          onClick={onKeep}
+        >
+          {m.keepButton}
+        </button>
+      </>
+    );
+  }
+  if (canUnlink) {
+    return (
+      <button
+        type="button"
+        className="pbauth-button pbauth-button--small pbauth-button--secondary"
+        disabled={!!busy}
+        aria-label={formatMessage(m.unlinkEllipsisAria, { who })}
+        onClick={onAsk}
+      >
+        {m.unlinkEllipsisButton}
+      </button>
+    );
+  }
+  return (
+    <span className="pbauth-badge" title={m.connectedOnlyTooltip}>
+      {m.connectedBadge}
+    </span>
+  );
+}
+
 /**
- * LinkedAccounts lists the signed-in user's sign-in accounts and connects more. Connect sends this tab to the
- * provider, and the card finishes the connection when the tab comes back.
+ * LinkedAccounts lists the signed-in user's sign-in accounts and offers a compact + button to connect more.
+ * Connect sends this tab to the provider, and the card finishes the connection when the tab comes back.
  *
  * The last account never offers Unlink, so nobody can lock themselves out. A sign-in owned by another account shows
  * a safe error unless `onMergeConflict` lets the app offer combining both accounts.
@@ -73,10 +142,12 @@ export function LinkedAccounts({
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
   const [unlinking, setUnlinking] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [message, setMessage] = useState<Message>(null);
   const [focus, setFocus] = useState<{ find: () => HTMLElement | null | undefined }>();
   const rows = useRef(new Map<string, HTMLLIElement>());
   const connectedHeading = useRef<HTMLHeadingElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
 
   const redirect = useRef<Promise<RedirectResult>>(null);
 
@@ -101,7 +172,9 @@ export function LinkedAccounts({
         const own = await client.proveSocialAccount(mine, { emailHint, mergeProof: proof.proof });
         if (own.owner !== client.currentUserId()) throw new Error(mRef.current.conflictWrongAccount);
         await client.connectSocialAccount(proof.proof, { currentProof: own.proof, merge: true });
+        setPickerOpen(false);
         await reload();
+        setFocus({ find: () => addButtonRef.current ?? connectedHeading.current });
       },
     });
   };
@@ -153,8 +226,40 @@ export function LinkedAccounts({
 
   useEffect(() => focus?.find()?.focus(), [focus]);
 
-  const accounts =
-    load.kind === "ready" ? [...load.value.accounts].sort((a, b) => order(a.provider) - order(b.provider)) : [];
+  const accounts = useMemo(
+    () => (load.kind === "ready" ? [...load.value.accounts].sort((a, b) => order(a.provider) - order(b.provider)) : []),
+    [load],
+  );
+
+  const providerItems = useMemo(() => {
+    if (load.kind !== "ready") return [];
+    const counts = new Map<ProviderId, number>();
+    for (const account of accounts) {
+      const pid = toProviderId(account.provider);
+      if (pid) counts.set(pid, (counts.get(pid) ?? 0) + 1);
+    }
+    const limits = load.value.max_per_provider ?? {};
+    return PROVIDER_IDS.filter((p) => load.value.providers[PROVIDER_META[p].pb]).map((provider) => {
+      const { label, pb } = PROVIDER_META[provider];
+      const count = counts.get(provider) ?? 0;
+      // A limit of 0 blocks the provider, and a missing one allows any number.
+      const limit = Math.min(limits[pb] ?? Infinity, allowMultiple ? Infinity : 1);
+      const canConnect = count < limit;
+      const unavailableReason = canConnect
+        ? undefined
+        : limit === 0
+          ? "unavailable"
+          : allowMultiple
+            ? "limit"
+            : "connected";
+      const statusText = limit === 0 ? m.notAvailableBadge : allowMultiple ? m.limitReachedBadge : m.connectedBadge;
+      return { provider, label, count, canConnect, unavailableReason, statusText };
+    });
+  }, [load, accounts, allowMultiple, m.notAvailableBadge, m.limitReachedBadge, m.connectedBadge]);
+
+  const hasConnectable = providerItems.some((item) => item.canConnect);
+  const showAddToggle = load.kind === "ready" && hasConnectable && accounts.length > 0;
+  const showPicker = load.kind === "ready" && hasConnectable && (pickerOpen || accounts.length === 0);
 
   // In popup mode proveSocialAccount opens its popup before awaiting anything, so connect runs straight from the press.
   const connect = (provider: ProviderId) => {
@@ -166,7 +271,9 @@ export function LinkedAccounts({
       .then(async (proof) => {
         if (proof.owner && proof.owner !== client.currentUserId()) return conflictOn(proof, accounts);
         await client.connectSocialAccount(proof.proof);
+        setPickerOpen(false);
         await reload();
+        setFocus({ find: () => addButtonRef.current ?? connectedHeading.current });
         setMessage({
           kind: "success",
           text: formatMessage(m.connectedSuccess, {
@@ -239,136 +346,110 @@ export function LinkedAccounts({
       </>
     );
   } else {
-    const { providers, max_per_provider: limits = {} } = load.value;
-    const available = PROVIDER_IDS.filter((p) => providers[PROVIDER_META[p].pb]);
+    const pickerMode = providerItems.length === 1 ? "labels" : "icons";
     body = (
       <>
-        <section className="pbauth-linked__section" aria-labelledby={`${id}-connected`}>
-          <h3 className="pbauth-linked__heading" id={`${id}-connected`} ref={connectedHeading} tabIndex={-1}>
-            {m.connectedHeading}
-          </h3>
-          {accounts.length ? (
-            <ul className="pbauth-list">
-              {accounts.map((account) => {
-                const name = nameOf(account.provider);
-                const who = `${name}${account.email ? ` ${account.email}` : ""}`;
-                const confirming = unlinking === account.id;
-                return (
-                  <li
-                    key={account.id}
-                    className="pbauth-list__item"
-                    data-account={account.id}
-                    ref={(li) => void (li ? rows.current.set(account.id, li) : rows.current.delete(account.id))}
-                  >
-                    {tile(account.provider)}
-                    <span className="pbauth-list__text">
-                      <span className="pbauth-list__name">{name}</span>
-                      <span className="pbauth-list__detail" translate="no" dir={account.email ? "ltr" : undefined}>
-                        {account.email || m.emailNotShared}
-                      </span>
-                    </span>
-                    <span className="pbauth-list__actions">
-                      {confirming ? (
-                        <>
-                          <button
-                            type="button"
-                            className="pbauth-button pbauth-button--small pbauth-button--danger"
-                            disabled={!!busy}
-                            aria-label={formatMessage(m.unlinkAria, { who })}
-                            aria-describedby={`${id}-unlink-${account.id}`}
-                            onClick={() => unlink(account)}
-                          >
-                            {busy === account.id ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-                            {m.unlinkButton}
-                          </button>
-                          <button
-                            type="button"
-                            className="pbauth-button pbauth-button--small pbauth-button--secondary"
-                            disabled={!!busy}
-                            autoFocus
-                            onClick={() => {
-                              setUnlinking("");
-                              setFocus({ find: () => rows.current.get(account.id)?.querySelector("button") });
-                            }}
-                          >
-                            {m.keepButton}
-                          </button>
-                        </>
-                      ) : accounts.length > 1 ? (
-                        <button
-                          type="button"
-                          className="pbauth-button pbauth-button--small pbauth-button--secondary"
-                          disabled={!!busy}
-                          aria-label={formatMessage(m.unlinkEllipsisAria, { who })}
-                          onClick={() => setUnlinking(account.id)}
-                        >
-                          {m.unlinkEllipsisButton}
-                        </button>
+        {showPicker ? (
+          <div
+            id={`${id}-add`}
+            className="pbauth-linked__picker pbauth-reveal"
+            role="region"
+            aria-label={m.addSignInHeading}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && accounts.length > 0) {
+                event.stopPropagation();
+                setPickerOpen(false);
+                addButtonRef.current?.focus();
+              }
+            }}
+          >
+            <p className="pbauth-linked__picker-label">{m.addSignInHeading}</p>
+            <div className={`pbauth-social pbauth-social--${pickerMode}`}>
+              <div className="pbauth-social__grid" role="group" aria-label={m.addSignInHeading} data-count={providerItems.length}>
+                {providerItems.map(({ provider, label, count, canConnect, unavailableReason, statusText }) => {
+                  const verb = count ? m.connectAnotherButton : m.connectButton;
+                  const ariaLabel = canConnect
+                    ? formatMessage(m.connectProviderAria, { verb, provider: label })
+                    : `${label}: ${statusText}`;
+                  return (
+                    <button
+                      key={provider}
+                      type="button"
+                      className="pbauth-social__button"
+                      data-provider={provider}
+                      data-unavailable={unavailableReason}
+                      disabled={!!busy || !canConnect}
+                      aria-busy={busy === provider || undefined}
+                      aria-label={ariaLabel}
+                      title={ariaLabel}
+                      onClick={() => connect(provider)}
+                    >
+                      {busy === provider ? (
+                        <span className="pbauth-spinner" aria-hidden="true" />
                       ) : (
-                        <span className="pbauth-badge" title={m.connectedOnlyTooltip}>
-                          {m.connectedBadge}
-                        </span>
+                        <ProviderLogo provider={provider} />
                       )}
-                    </span>
-                    {confirming ? (
-                      <p className="pbauth-list__confirm" id={`${id}-unlink-${account.id}`}>
-                        {m.unlinkConfirmNote}
-                      </p>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="pbauth-note">{m.noAccountsYet}</p>
-          )}
-        </section>
-        {available.length ? (
-          <section className="pbauth-linked__section" aria-labelledby={`${id}-add`}>
-            <h3 className="pbauth-linked__heading" id={`${id}-add`}>
-              {m.addSignInHeading}
-            </h3>
-            <ul className="pbauth-list">
-              {available.map((provider) => {
-                const { label, pb } = PROVIDER_META[provider];
-                const count = accounts.filter((a) => toProviderId(a.provider) === provider).length;
-                // A limit of 0 blocks the provider, and a missing one allows any number.
-                const limit = Math.min(limits[pb] ?? Infinity, allowMultiple ? Infinity : 1);
-                const verb = count ? m.connectAnotherButton : m.connectButton;
-                return (
-                  <li key={provider} className="pbauth-list__item" data-provider={provider}>
-                    {tile(provider)}
-                    <span className="pbauth-list__text">
-                      <span className="pbauth-list__name">{label}</span>
-                      <span className="pbauth-list__detail">
-                        {count ? formatMessage(m.connectedCount, { count }) : m.notConnected}
-                      </span>
-                    </span>
-                    <span className="pbauth-list__actions">
-                      {count < limit ? (
-                        <button
-                          type="button"
-                          className="pbauth-button pbauth-button--small pbauth-button--secondary"
-                          disabled={!!busy}
-                          aria-busy={busy === provider || undefined}
-                          aria-label={formatMessage(m.connectProviderAria, { verb, provider: label })}
-                          onClick={() => connect(provider)}
-                        >
-                          {busy === provider ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-                          {verb}
-                        </button>
-                      ) : (
-                        <span className="pbauth-badge">
-                          {limit === 0 ? m.notAvailableBadge : allowMultiple ? m.limitReachedBadge : m.connectedBadge}
+                      {providerItems.length <= 3 ? (
+                        <span className="pbauth-social__label" aria-hidden="true">
+                          {label}
                         </span>
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         ) : null}
+        {accounts.length ? (
+          <ul className="pbauth-list" aria-label={m.connectedHeading}>
+            {accounts.map((account) => {
+              const name = nameOf(account.provider);
+              const who = `${name}${account.email ? ` ${account.email}` : ""}`;
+              const confirming = unlinking === account.id;
+              return (
+                <li
+                  key={account.id}
+                  className="pbauth-list__item"
+                  data-account={account.id}
+                  ref={(li) => void (li ? rows.current.set(account.id, li) : rows.current.delete(account.id))}
+                >
+                  {tile(account.provider)}
+                  <span className="pbauth-list__text">
+                    <span className="pbauth-list__name">{name}</span>
+                    <span className="pbauth-list__detail" translate="no" dir={account.email ? "ltr" : undefined}>
+                      {account.email || m.emailNotShared}
+                    </span>
+                  </span>
+                  <span className="pbauth-list__actions">
+                    <LinkedAccountActions
+                      account={account}
+                      who={who}
+                      canUnlink={accounts.length > 1}
+                      confirming={confirming}
+                      busy={busy}
+                      confirmId={`${id}-unlink-${account.id}`}
+                      messages={m}
+                      onAsk={() => setUnlinking(account.id)}
+                      onConfirm={() => unlink(account)}
+                      onKeep={() => {
+                        setUnlinking("");
+                        setFocus({ find: () => rows.current.get(account.id)?.querySelector("button") });
+                      }}
+                    />
+                  </span>
+                  {confirming ? (
+                    <p className="pbauth-list__confirm" id={`${id}-unlink-${account.id}`}>
+                      {m.unlinkConfirmNote}
+                    </p>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="pbauth-note">{m.noAccountsYet}</p>
+        )}
         {message ? (
           <p
             className={`pbauth-alert pbauth-alert--${message.kind}`}
@@ -388,17 +469,36 @@ export function LinkedAccounts({
       dir={resolvedDir}
       aria-labelledby={`${id}-title`}
     >
-      <header className="pbauth-card__header pbauth-linked__header">
-        <h2 className="pbauth-card__title" id={`${id}-title`}>
-          {title ?? m.linkedAccountsTitle}
-        </h2>
-        {description !== undefined ? (
-          description ? (
-            <p className="pbauth-card__subtitle">{description}</p>
-          ) : null
-        ) : (
-          <p className="pbauth-card__subtitle">{m.linkedAccountsDescription}</p>
-        )}
+      <header className="pbauth-card__header pbauth-linked__header pbauth-linked__header--action">
+        <div className="pbauth-linked__title-group">
+          <h2 className="pbauth-card__title" id={`${id}-title`} ref={connectedHeading} tabIndex={-1}>
+            {title ?? m.linkedAccountsTitle}
+          </h2>
+          {description !== undefined ? (
+            description ? (
+              <p className="pbauth-card__subtitle">{description}</p>
+            ) : null
+          ) : (
+            <p className="pbauth-card__subtitle">{m.linkedAccountsDescription}</p>
+          )}
+        </div>
+        {showAddToggle ? (
+          <button
+            ref={addButtonRef}
+            type="button"
+            className="pbauth-linked__add-btn"
+            aria-label={m.addSignInHeading}
+            title={m.addSignInHeading}
+            aria-expanded={pickerOpen}
+            aria-controls={`${id}-add`}
+            disabled={!!busy}
+            onClick={() => setPickerOpen((open) => !open)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        ) : null}
       </header>
       <div className="pbauth-card__body">{body}</div>
     </section>
