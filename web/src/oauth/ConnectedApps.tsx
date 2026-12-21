@@ -106,7 +106,7 @@ function GrantRenameForm({
       <div className="pbauth-oauth-rename-actions">
         <button
           type="submit"
-          className="pbauth-button pbauth-button--small pbauth-oauth-rename-action"
+          className="pbauth-button pbauth-button--primary pbauth-button--small pbauth-oauth-rename-action"
           disabled={saving}
           aria-busy={saving || undefined}
         >

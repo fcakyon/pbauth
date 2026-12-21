@@ -1533,6 +1533,11 @@ a.pbauth-button {
   overflow-wrap: anywhere;
 }
 
+.pbauth-oauth-grant .pbauth-list__detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .pbauth-oauth-grant__title {
   display: flex;
   flex-wrap: wrap;
