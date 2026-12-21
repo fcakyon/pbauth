@@ -217,13 +217,13 @@ Render `<AuthCard />` only while the dialog is open, move focus into the dialog 
 
 ## LinkedAccounts
 
-Place `<LinkedAccounts />` in account settings so signed-in people can view connected providers, add secondary identities, resolve account conflicts, and safely unlink logins.
+Place `<LinkedAccounts />` in account settings so signed-in people can view connected providers, tap the compact `+` button to add another login, resolve account conflicts, and safely unlink logins.
 
 ```tsx
 <LinkedAccounts client={client} />
 ```
 
-![LinkedAccounts card listing connected Google and GitHub accounts above Add a sign-in options](assets/screenshots/linked.webp)
+![LinkedAccounts card listing connected Google and GitHub accounts with a compact plus button in the header to add providers](assets/screenshots/linked.webp)
 
 The final remaining sign-in locks to a neutral **Connected** badge until another login is added or password unlinking is enabled. Read [link several sign-ins to one account](linking.md) for server proof verification, `OnAccountConnect`, and `OnMerge`.
 

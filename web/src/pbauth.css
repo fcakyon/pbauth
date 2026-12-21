@@ -697,6 +697,7 @@
     .pbauth-social__button,
     .pbauth-remembered,
     .pbauth-password__toggle,
+    .pbauth-linked__add-btn,
     .pbauth-oauth-account__switch,
     .pbauth-oauth-details summary,
     .pbauth-oauth-tab
@@ -995,18 +996,89 @@
   text-align: start;
 }
 
-.pbauth-linked__section {
-  display: grid;
-  gap: 8px;
+.pbauth-linked__header--action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.pbauth-linked__heading {
+.pbauth-linked__title-group {
+  display: grid;
+  flex: 1 1 0;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.pbauth-linked__add-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  padding: 0;
+  border: 1px solid var(--pbauth-border);
+  border-radius: var(--pbauth-radius, 8px);
+  background: var(--pbauth-card);
+  color: var(--pbauth-ink);
+  touch-action: manipulation;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+@media (pointer: coarse) {
+  .pbauth-linked__add-btn {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+}
+
+.pbauth-linked__add-btn:hover:not(:disabled) {
+  border-color: var(--pbauth-border-strong);
+  background: var(--pbauth-hover);
+}
+
+.pbauth-linked__add-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pbauth-linked__add-btn svg {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: transform 0.15s ease;
+}
+
+.pbauth-linked__add-btn[aria-expanded="true"] {
+  border-color: var(--pbauth-border-strong);
+  background: var(--pbauth-hover);
+}
+
+.pbauth-linked__add-btn[aria-expanded="true"] svg {
+  transform: rotate(45deg);
+}
+
+.pbauth-linked__picker {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--pbauth-border);
+  border-radius: 10px;
+  background: var(--pbauth-subtle);
+}
+
+.pbauth-linked__picker-label {
   margin: 0;
   color: var(--pbauth-muted);
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 
 .pbauth-list {
@@ -1770,11 +1842,6 @@ a.pbauth-button {
 .pbauth[dir="rtl"] .pbauth-card__brand,
 .pbauth[dir="rtl"] .pbauth-panel__title {
   letter-spacing: 0;
-}
-
-.pbauth[dir="rtl"] .pbauth-linked__heading {
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .pbauth[dir="rtl"] :is(.pbauth-oauth-scope__title, .pbauth-oauth-scope__desc) {

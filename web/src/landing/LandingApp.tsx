@@ -1,18 +1,25 @@
-import { Button, Card, Chip, Link, Tabs, buttonVariants } from "@heroui/react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { RecordModel } from "pocketbase";
 import { AuthCard } from "../AuthCard";
-import { formatMessage } from "../i18n";
-import { BUILTIN_LOCALES, ar } from "../i18n/locales";
-import { ProviderLogo } from "../ProviderLogo";
-import { PROVIDER_IDS, PROVIDER_META } from "../providers";
-import { ClientLogo } from "../oauth/ClientLogo";
+import { createDemoClient, createDemoOAuthClient, DEMO_OAUTH_REQUESTS, type DemoSettings } from "../demo/fakeClient";
+import { ar } from "../i18n/locales";
+import { LinkedAccounts } from "../LinkedAccounts";
 import { MCPSetupCard } from "../oauth/MCPSetupCard";
 import { OAuthConsentCard } from "../oauth/OAuthConsentCard";
-import type { MCPClientId } from "../oauth/types";
-import { CLIENT_LABELS } from "../oauth/verifiedClient";
+import type { AuthorizeRequestInfo } from "../oauth/types";
 import type { PublicMethods } from "../types";
-import { createDemoClient, createDemoOAuthClient, DEMO_OAUTH_REQUESTS, type DemoSettings } from "../demo/fakeClient";
-import { BetterAuthLogo, CopyIcon, MoonIcon, PBAuthMark, PocketBaseLogo, SunIcon, SupabaseLogo } from "./BrandMarks";
+import {
+  BetterAuthLogo,
+  CheckMarkIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  DashMarkIcon,
+  MoonIcon,
+  PBAuthMark,
+  PocketBaseLogo,
+  SunIcon,
+  SupabaseLogo,
+} from "./BrandMarks";
 
 const REPO_URL = "https://github.com/fcakyon/pbauth";
 const THEME_KEY = "pbauth-site-theme";
@@ -35,31 +42,71 @@ const DEMO_SETTINGS: DemoSettings = {
   conflictNext: () => false,
 };
 
-const AI_CLIENTS: readonly MCPClientId[] = ["claude", "chatgpt", "codex", "vscode", "grok-build", "t3-code"];
+const LANDING_OAUTH_REQUEST: AuthorizeRequestInfo = {
+  ...DEMO_OAUTH_REQUESTS.claude,
+  scopes: ["notes:read", "notes:write"],
+  scope_details: [
+    { name: "notes:read", title: "Read notes", description: "Search and read saved notes." },
+    { name: "notes:write", title: "Write notes", description: "Create and edit notes." },
+  ],
+};
 
-const INSTALL_CMDS: Record<"go" | "npm", { cmd: string; note: string }> = {
+const INSTALL_CMDS: Record<"go" | "react", { label: string; cmd: string; note: string }> = {
   go: {
+    label: "Go",
     cmd: "go get github.com/fcakyon/pbauth",
-    note: "Go plugin, migrations, OTP, and OAuth 2.1",
+    note: "Go module",
   },
-  npm: {
+  react: {
+    label: "React",
     cmd: "npm i pocketbase-auth pocketbase",
-    note: "10.8 kB login UI + subpath /oauth components",
+    note: "11.8 kB UI + /oauth subpath",
   },
 };
+
+type MatrixRow = {
+  feature: string;
+  pbauth: "check" | string;
+  pocketbase: "dash" | string;
+};
+
+const FEATURE_MATRIX: readonly MatrixRow[] = [
+  { feature: "Sign-in in the same tab", pbauth: "check", pocketbase: "Popup" },
+  { feature: "Two Google accounts on one user", pbauth: "check", pocketbase: "One per provider" },
+  { feature: "Hugging Face and ChatGPT sign-in", pbauth: "check", pocketbase: "DIY" },
+  { feature: "Apple client secret renewal", pbauth: "Automatic", pocketbase: "Manual" },
+  { feature: "React sign-in and account screens", pbauth: "check", pocketbase: "dash" },
+  { feature: "1-click sign-in with the last account", pbauth: "check", pocketbase: "dash" },
+  { feature: "6-digit email OTP verify and reset", pbauth: "check", pocketbase: "Links only" },
+  { feature: "Built-in UI and email localization (RTL)", pbauth: "check", pocketbase: "dash" },
+  { feature: "OAuth 2.1 and MCP authorization server", pbauth: "check", pocketbase: "dash" },
+];
+
+const STAGE_TABS = [
+  { id: "sign-in", label: "Sign in" },
+  { id: "otp", label: "OTP" },
+  { id: "accounts", label: "Accounts" },
+  { id: "ar", label: "Arabic" },
+  { id: "oauth", label: "Consent" },
+  { id: "mcp", label: "MCP" },
+] as const;
+
+type StageTabId = (typeof STAGE_TABS)[number]["id"];
 
 const QUICKSTART_TABS: readonly {
   id: string;
   label: string;
   lang: string;
-  caption: string;
+  href: string;
+  linkLabel: string;
   code: string;
 }[] = [
   {
     id: "go",
     label: "Go backend",
     lang: "main.go",
-    caption: "Wire providers, 6-digit email OTP, and routes into PocketBase in five lines.",
+    href: "/docs/providers/",
+    linkLabel: "Provider setup",
     code: `app := pocketbase.New()
 pbauth.RegisterMigrations()
 pbauth.Register(app, pbauth.Config{
@@ -72,7 +119,8 @@ log.Fatal(app.Start())`,
     id: "react",
     label: "React UI",
     lang: "SignIn.tsx",
-    caption: "Drop in AuthCard for login and LinkedAccounts for connected providers.",
+    href: "/docs/ui/",
+    linkLabel: "React UI docs",
     code: `import PocketBase from "pocketbase";
 import "pocketbase-auth/pbauth.css";
 import { AuthCard, LinkedAccounts, createPBAuthClient } from "pocketbase-auth";
@@ -84,9 +132,10 @@ export const Accounts = () => <LinkedAccounts client={client} />;`,
   },
   {
     id: "oauth",
-    label: "OAuth & MCP",
+    label: "OAuth 2.1 & MCP",
     lang: "server.go",
-    caption: "Turn PocketBase into an OAuth 2.1 + MCP server for Claude, ChatGPT, Codex, and T3 Code.",
+    href: "/docs/oauth/",
+    linkLabel: "OAuth 2.1 docs",
     code: `oauth.RegisterMigrations()
 oauthSrv := oauth.NewServer(app, oauth.Config{
 \tAuth:         pbCfg,
@@ -105,96 +154,399 @@ app.OnServe().BindFunc(func(se *core.ServeEvent) error {
     id: "agent",
     label: "Agent skill",
     lang: "terminal",
-    caption: "Install the pbauth skill so coding agents wire OAuth and run offline consent checks.",
+    href: "https://github.com/fcakyon/pbauth/blob/main/skills/pbauth/SKILL.md",
+    linkLabel: "Skill checklist",
     code: `# Works with Codex CLI, Antigravity, and Claude Code
 npx skills add fcakyon/pbauth`,
   },
 ];
 
-type StackMetric = {
-  id: string;
-  name: string;
-  us?: boolean;
-  noteOne: string;
-  noteFive: string;
-  oneLabel: string;
-  fiveLabel: string;
-  oneSolidPct: number;
-  oneRangePct?: number;
-  fiveSolidPct: number;
-  fiveRangePct?: number;
+type StackKey = "pbauth" | "better-auth" | "supabase";
+
+type CostRow = {
+  id: StackKey;
+  label: string;
+  ratio?: number;
+  solidPct?: number;
+  units?: number;
 };
 
-const STACK_METRICS: readonly StackMetric[] = [
+type CostMetric = {
+  id: string;
+  title: string;
+  gain: string;
+  rows: readonly CostRow[];
+};
+
+const COST_LEGEND: readonly { id: StackKey; name: string }[] = [
+  { id: "pbauth", name: "PocketBase + pbauth" },
+  { id: "better-auth", name: "Better Auth + Postgres" },
+  { id: "supabase", name: "Supabase, self-hosted" },
+];
+
+const COST_METRICS: readonly CostMetric[] = [
   {
-    id: "pbauth",
-    name: "PocketBase + pbauth",
-    us: true,
-    oneLabel: "37.2 MiB",
-    fiveLabel: "185.6 MiB",
-    noteOne: "Measured Linux VmRSS · one 24.2 MiB Go binary + embedded SQLite",
-    noteFive: "Measured Linux VmRSS · 5 isolated processes, 5 SQLite DBs",
-    oneSolidPct: 3,
-    fiveSolidPct: 3.5,
+    id: "ram-1",
+    title: "Idle RAM, 1 app",
+    gain: "40–80× less than Supabase",
+    rows: [
+      { id: "pbauth", label: "37 MiB", ratio: 0.012 },
+      { id: "better-auth", label: "130–300 MiB", ratio: 0.098, solidPct: 43.3 },
+      { id: "supabase", label: "1.5–3 GB", ratio: 1, solidPct: 50 },
+    ],
   },
   {
-    id: "better-auth",
-    name: "Better Auth + Postgres",
-    oneLabel: "130–300 MiB",
-    fiveLabel: "450–900 MiB",
-    noteOne: "Typical estimate · Node.js server + Postgres (80–150 MiB on SQLite)",
-    noteFive: "Typical estimate · 5 Node apps + shared Postgres (0.7–1.5 GB isolated)",
-    oneSolidPct: 7,
-    oneRangePct: 16,
-    fiveSolidPct: 7,
-    fiveRangePct: 14,
+    id: "ram-5",
+    title: "Idle RAM, 5 apps",
+    gain: "2.4–4.8× less than Better Auth",
+    rows: [
+      { id: "pbauth", label: "186 MiB", ratio: 0.012 },
+      { id: "better-auth", label: "450–900 MiB", ratio: 0.06, solidPct: 50 },
+      { id: "supabase", label: "7.5–15 GB", ratio: 1, solidPct: 50 },
+    ],
   },
   {
-    id: "supabase",
-    name: "Supabase self-hosted",
-    oneLabel: "1.5–3 GB",
-    fiveLabel: "7.5–15+ GB",
-    noteOne: "Typical estimate · idle Docker stack (4 GB recommended minimum)",
-    noteFive: "Typical estimate · 5 isolated Docker Compose stacks",
-    oneSolidPct: 50,
-    oneRangePct: 100,
-    fiveSolidPct: 50,
-    fiveRangePct: 100,
+    id: "services",
+    title: "Services to run",
+    gain: "No database server",
+    rows: [
+      { id: "pbauth", label: "1 process", units: 1 },
+      { id: "better-auth", label: "Node.js + Postgres", units: 2 },
+      { id: "supabase", label: "7+ containers", units: 7 },
+    ],
   },
 ];
 
 const DOC_LINKS: readonly { slug: string; title: string; summary: string }[] = [
-  { slug: "providers", title: "Providers", summary: "Env setup for 6 OAuth2 providers and SMTP OTP." },
-  { slug: "linking", title: "Account linking", summary: "Proof-verified multi-login mapping and hooks." },
-  { slug: "ui", title: "React UI", summary: "AuthCard, 6-digit OTP slots, locales, and themes." },
-  { slug: "oauth", title: "OAuth 2.1 & MCP", summary: "Consent screens, CIMD, DCR, and ID-JAG setup." },
-  { slug: "benchmarks", title: "Benchmarks", summary: "Measured Linux RAM vs Node and Docker stacks." },
+  { slug: "providers", title: "Providers", summary: "6 OAuth2 providers and SMTP OTP setup." },
+  { slug: "linking", title: "Account linking", summary: "Multi-login mapping, ownership proofs, and merges." },
+  { slug: "ui", title: "React UI", summary: "AuthCard, OTP slots, LinkedAccounts, and RTL." },
+  { slug: "oauth", title: "OAuth 2.1 & MCP", summary: "Consent cards, CIMD, DCR, and SEP-990." },
+  { slug: "benchmarks", title: "Benchmarks", summary: "Idle RAM methodology and host measurements." },
 ];
 
-function StackLogoPair({ id }: { id: string }): ReactNode {
-  if (id === "pbauth") {
-    return (
-      <span className="inline-flex items-center gap-1.5">
-        <PBAuthMark className="size-5 shrink-0" />
-        <PocketBaseLogo className="size-4.5 shrink-0 text-foreground" />
-      </span>
-    );
-  }
-  if (id === "better-auth") {
-    return <BetterAuthLogo className="size-4.5 shrink-0 text-muted" />;
-  }
+type TabOption = { id: string; label: string };
+
+function TabStrip({
+  idPrefix,
+  ariaLabel,
+  tabs,
+  selectedId,
+  onSelect,
+}: {
+  idPrefix: string;
+  ariaLabel: string;
+  tabs: readonly TabOption[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}): ReactNode {
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next = -1;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    if (next >= 0) {
+      event.preventDefault();
+      const target = tabs[next];
+      onSelect(target.id);
+      document.getElementById(`${idPrefix}-tab-${target.id}`)?.focus();
+    }
+  };
+
+  return (
+    <div className="pb-tablist" role="tablist" aria-label={ariaLabel}>
+      {tabs.map((tab, index) => {
+        const selected = tab.id === selectedId;
+        return (
+          <button
+            key={tab.id}
+            id={`${idPrefix}-tab-${tab.id}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`${idPrefix}-panel-${tab.id}`}
+            tabIndex={selected ? 0 : -1}
+            className="pb-tab"
+            onKeyDown={(event) => onKeyDown(event, index)}
+            onClick={() => onSelect(tab.id)}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function StackIcon({ id }: { id: StackKey }): ReactNode {
+  if (id === "pbauth") return <PocketBaseLogo className="size-4.5 shrink-0 text-(--ink)" />;
+  if (id === "better-auth") return <BetterAuthLogo className="size-4.5 shrink-0 text-(--ink)" />;
   return <SupabaseLogo className="size-4.5 shrink-0" />;
 }
 
-/** LandingApp renders the SSR-ready pbauth landing page built on HeroUI v3 components. */
-export function LandingApp(): ReactNode {
-  const [dark, setDark] = useState(false);
-  const [installMode, setInstallMode] = useState<"go" | "npm">("go");
-  const [copiedId, setCopiedId] = useState<string>("");
-  const [bentoLocale, setBentoLocale] = useState<string>("ar");
-  const [ramApps, setRamApps] = useState<"one" | "five">("one");
+const STACK_BAR_VAR: Record<StackKey, string> = {
+  pbauth: "var(--bar-us)",
+  "better-auth": "var(--bar-ba)",
+  supabase: "var(--bar-sb)",
+};
+
+function CopyButton({ value, label }: { value: string; label: string }): ReactNode {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      timerRef.current = setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={() => void handleCopy()}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-(--border) bg-(--surface) px-2.5 py-1 text-[13px] font-medium text-(--ink) transition-colors hover:bg-(--surface-raised) cursor-pointer"
+    >
+      <CopyIcon className="size-3.5" />
+      <span>{copied ? "Copied" : "Copy"}</span>
+    </button>
+  );
+}
+
+function InstallCommandBox(): ReactNode {
+  const [installMode, setInstallMode] = useState<"go" | "react">("go");
+  return (
+    <div className="mt-7 rounded-xl border border-(--border) bg-(--surface) p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
+        <div className="inline-flex items-center gap-1" role="group" aria-label="Install package">
+          {(["go", "react"] as const).map((kind) => {
+            const active = installMode === kind;
+            return (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setInstallMode(kind)}
+                className={`rounded-md px-2.5 py-1 text-[13px] font-medium transition-colors cursor-pointer ${
+                  active ? "bg-(--surface-raised) text-(--ink)" : "text-(--muted) hover:text-(--ink)"
+                }`}
+              >
+                {INSTALL_CMDS[kind].label}
+              </button>
+            );
+          })}
+        </div>
+        <span className="text-[13px] text-(--muted)">{INSTALL_CMDS[installMode].note}</span>
+      </div>
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-(--border) bg-(--bg-subtle) px-3 py-2">
+        <code className="overflow-x-auto whitespace-nowrap font-mono text-[13px] text-(--ink)">
+          {INSTALL_CMDS[installMode].cmd}
+        </code>
+        <CopyButton value={INSTALL_CMDS[installMode].cmd} label="Copy install command" />
+      </div>
+    </div>
+  );
+}
+
+function ComponentStage(): ReactNode {
+  const [stageTab, setStageTab] = useState<StageTabId>("sign-in");
   const [authNotice, setAuthNotice] = useState<string>("");
 
+  const pbClient = useMemo(() => {
+    const client = createDemoClient(() => DEMO_SETTINGS, { delayMs: 0 });
+    client.saveRememberedLogin({ email: "ada.lovelace@gmail.com", provider: "google" });
+    return client;
+  }, []);
+  const otpClient = useMemo(() => createDemoClient(() => DEMO_SETTINGS, { delayMs: 0 }), []);
+  const accountsClient = useMemo(() => createDemoClient(() => DEMO_SETTINGS, { delayMs: 0 }), []);
+  const oauthClient = useMemo(
+    () => createDemoOAuthClient(pbClient, () => LANDING_OAUTH_REQUEST, { delayMs: 0 }),
+    [pbClient],
+  );
+
+  const onSignIn = useCallback((rec: RecordModel) => setAuthNotice(`Signed in as ${rec.email}`), []);
+  const onOtpVerify = useCallback((rec: RecordModel) => setAuthNotice(`Verified OTP login for ${rec.email}`), []);
+  const onRedirect = useCallback((url: string) => {
+    const parsed = new URL(url);
+    const denied = parsed.searchParams.get("error");
+    setAuthNotice(`${denied ? "Denied" : "Approved"} redirect to ${parsed.hostname}`);
+  }, []);
+
+  return (
+    <div className="rounded-[14px] border border-(--border) bg-(--bg-subtle) p-3 sm:p-5">
+      <TabStrip
+        idPrefix="stage"
+        ariaLabel="Interactive pbauth components"
+        tabs={STAGE_TABS}
+        selectedId={stageTab}
+        onSelect={(id) => {
+          setStageTab(id as StageTabId);
+          setAuthNotice("");
+        }}
+      />
+
+      <div className="mt-4 flex flex-col items-center sm:min-h-[496px]">
+        <div
+          id="stage-panel-sign-in"
+          role="tabpanel"
+          aria-labelledby="stage-tab-sign-in"
+          hidden={stageTab !== "sign-in"}
+          className="pbauth-stage-slot w-full max-w-[400px]"
+        >
+          <AuthCard client={pbClient} methods={DEMO_METHODS} theme="auto" onAuthenticated={onSignIn} />
+        </div>
+
+        <div
+          id="stage-panel-otp"
+          role="tabpanel"
+          aria-labelledby="stage-tab-otp"
+          hidden={stageTab !== "otp"}
+          className="pbauth-stage-slot w-full max-w-[400px]"
+        >
+          <AuthCard
+            client={otpClient}
+            methods={DEMO_METHODS}
+            theme="auto"
+            initialPhase="otp-request"
+            rememberedStyle="off"
+            onAuthenticated={onOtpVerify}
+          />
+        </div>
+
+        <div
+          id="stage-panel-accounts"
+          role="tabpanel"
+          aria-labelledby="stage-tab-accounts"
+          hidden={stageTab !== "accounts"}
+          className="pbauth-stage-slot w-full max-w-[400px]"
+        >
+          <LinkedAccounts client={accountsClient} theme="auto" />
+        </div>
+
+        <div
+          id="stage-panel-ar"
+          role="tabpanel"
+          aria-labelledby="stage-tab-ar"
+          hidden={stageTab !== "ar"}
+          className="pbauth-stage-slot w-full max-w-[400px]"
+        >
+          <AuthCard
+            client={pbClient}
+            methods={DEMO_METHODS}
+            theme="auto"
+            locale={ar}
+            dir="rtl"
+            onAuthenticated={onSignIn}
+          />
+        </div>
+
+        <div
+          id="stage-panel-oauth"
+          role="tabpanel"
+          aria-labelledby="stage-tab-oauth"
+          hidden={stageTab !== "oauth"}
+          className="pbauth-stage-slot w-full max-w-[420px]"
+        >
+          <OAuthConsentCard
+            client={oauthClient}
+            theme="auto"
+            appName="Acme Notes"
+            appIcon={<PBAuthMark className="size-6" />}
+            query="?client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fclient-metadata.json"
+            scopeLabels={{
+              "notes:read": { title: "Read notes", description: "Search and read saved notes." },
+              "notes:write": { title: "Write notes", description: "Create and edit notes." },
+            }}
+            onRedirect={onRedirect}
+          />
+        </div>
+
+        <div
+          id="stage-panel-mcp"
+          role="tabpanel"
+          aria-labelledby="stage-tab-mcp"
+          hidden={stageTab !== "mcp"}
+          className="pbauth-stage-slot w-full max-w-[460px]"
+        >
+          <MCPSetupCard mcpUrl="https://api.example.com/mcp" serverName="Acme Notes" theme="auto" defaultClient="claude" />
+        </div>
+      </div>
+
+      {authNotice ? (
+        <p className="mt-3 text-center text-[13px] font-medium text-(--accent-link)" role="status">
+          {authNotice}
+        </p>
+      ) : (
+        <p className="mt-3 text-center text-[13px] text-(--muted)">
+          Live <code className="font-mono text-(--ink)">pocketbase-auth</code> components with an in-memory client.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function QuickstartSection(): ReactNode {
+  const [quickstartTab, setQuickstartTab] = useState<string>("go");
+  return (
+    <div className="mt-5">
+      <TabStrip
+        idPrefix="qs"
+        ariaLabel="Setup examples"
+        tabs={QUICKSTART_TABS}
+        selectedId={quickstartTab}
+        onSelect={setQuickstartTab}
+      />
+
+      {QUICKSTART_TABS.map((t) => (
+        <div
+          key={t.id}
+          id={`qs-panel-${t.id}`}
+          role="tabpanel"
+          aria-labelledby={`qs-tab-${t.id}`}
+          hidden={quickstartTab !== t.id}
+          className="pt-4"
+        >
+          <div className="overflow-hidden rounded-xl border border-(--border) bg-(--surface)">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-(--border) bg-(--bg-subtle) px-4 py-2">
+              <span className="font-mono text-[13px] text-(--muted)">{t.lang}</span>
+              <div className="flex items-center gap-3">
+                <a
+                  href={t.href}
+                  rel={t.href.startsWith("http") ? "noopener" : undefined}
+                  className="text-[13px] font-medium text-(--accent-link) hover:underline"
+                >
+                  {t.linkLabel}
+                </a>
+                <CopyButton value={t.code} label={`Copy ${t.label} snippet`} />
+              </div>
+            </div>
+            <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-[1.6] text-(--ink)">
+              <code>{t.code}</code>
+            </pre>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** LandingApp renders the SSR-ready pbauth landing page with a stable interactive component stage. */
+export function LandingApp(): ReactNode {
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
     const syncTheme = () => {
@@ -210,14 +562,11 @@ export function LandingApp(): ReactNode {
       }
       const isDarkNow = stored ? stored === "dark" : root.classList.contains("dark") || media.matches;
       root.classList.toggle("dark", isDarkNow);
-      setDark(isDarkNow);
     };
     syncTheme();
     const onMedia = () => {
       if (!document.documentElement.dataset.theme) {
-        const next = media.matches;
-        document.documentElement.classList.toggle("dark", next);
-        setDark(next);
+        document.documentElement.classList.toggle("dark", media.matches);
       }
     };
     media.addEventListener("change", onMedia);
@@ -225,9 +574,9 @@ export function LandingApp(): ReactNode {
   }, []);
 
   const toggleTheme = () => {
-    const nextDark = !dark;
-    const nextTheme = nextDark ? "dark" : "light";
     const root = document.documentElement;
+    const nextDark = !root.classList.contains("dark");
+    const nextTheme = nextDark ? "dark" : "light";
     root.dataset.theme = nextTheme;
     root.classList.toggle("dark", nextDark);
     try {
@@ -235,577 +584,311 @@ export function LandingApp(): ReactNode {
     } catch {
       // Storage may be disabled in private browsing sessions.
     }
-    setDark(nextDark);
   };
-
-  const copyText = async (key: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedId(key);
-      setTimeout(() => setCopiedId((prev) => (prev === key ? "" : prev)), 1600);
-    } catch {
-      setCopiedId("");
-    }
-  };
-
-  const pbClient = useMemo(() => {
-    const client = createDemoClient(() => DEMO_SETTINGS);
-    client.saveRememberedLogin({ email: "ada.lovelace@gmail.com", provider: "google" });
-    return client;
-  }, []);
-  const otpClient = useMemo(() => createDemoClient(() => DEMO_SETTINGS), []);
-  const oauthClient = useMemo(() => createDemoOAuthClient(pbClient, () => DEMO_OAUTH_REQUESTS.claude), [pbClient]);
-
-  const activeLocalePack = BUILTIN_LOCALES.find((pack) => pack.code === bentoLocale) ?? ar;
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-(--bg) text-(--ink)">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-(--accent) focus:text-(--accent-foreground) focus:text-sm focus:font-medium"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:rounded-lg focus:bg-(--accent) focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-(--accent-ink)"
       >
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-(--background)/85 backdrop-blur-md">
-        <div className="mx-auto flex h-15 max-w-6xl items-center gap-4 px-4 sm:px-6">
-          <a href="/" className="inline-flex items-center gap-2.5 font-semibold tracking-tight text-foreground">
+      <header className="pb-site-header sticky top-0 z-30 border-b border-(--border)">
+        <div className="mx-auto flex h-15 max-w-[1140px] items-center gap-4 px-4 sm:px-6">
+          <a href="/" className="inline-flex items-center gap-2.5 text-[16px] font-semibold tracking-[-0.02em] text-(--ink)">
             <PBAuthMark className="size-7 shrink-0" />
-            <span className="text-[17px]">pbauth</span>
+            <span>pbauth</span>
           </a>
 
-          <nav className="ml-auto flex items-center gap-3 sm:gap-6 text-sm text-muted" aria-label="Main">
-            <a href="/docs/providers/" className="hover:text-foreground transition-colors">
+          <nav className="ml-auto flex items-center gap-4 sm:gap-6 text-sm text-(--muted)" aria-label="Main">
+            <a href="/docs/providers/" className="transition-colors hover:text-(--ink)">
               Docs
             </a>
-            <a href="/docs/benchmarks/" className="hidden sm:inline hover:text-foreground transition-colors">
+            <a href="/docs/benchmarks/" className="hidden sm:inline transition-colors hover:text-(--ink)">
               Benchmarks
             </a>
-            <a href="/demo/" className="hover:text-foreground transition-colors">
+            <a href="/demo/" className="transition-colors hover:text-(--ink)">
               Demo
             </a>
-            <a href={REPO_URL} rel="noopener" className="hover:text-foreground transition-colors">
+            <a href={REPO_URL} rel="noopener" className="hidden sm:inline transition-colors hover:text-(--ink)">
               GitHub
             </a>
           </nav>
 
-          <Button
-            isIconOnly
-            size="sm"
-            variant="outline"
-            aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-            onPress={toggleTheme}
-          >
-            {dark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
-          </Button>
+          <button type="button" className="pb-theme-btn" aria-label="Toggle color theme" onClick={toggleTheme}>
+            <SunIcon className="pb-icon-sun size-4" />
+            <MoonIcon className="pb-icon-moon size-4" />
+          </button>
         </div>
       </header>
 
       <main id="main" className="flex-1">
-        {/* Hero */}
-        <section className="mx-auto max-w-6xl px-4 pt-10 pb-12 sm:px-6 sm:pt-14 lg:py-16">
-          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-            <div className="min-w-0 lg:col-span-6">
-              <h1 className="pb-rise-1 text-[2.25rem] font-bold tracking-[-0.035em] leading-[1.06] text-foreground sm:text-5xl lg:text-[3.35rem]">
+        <section className="mx-auto max-w-[1140px] px-4 pt-10 pb-12 sm:px-6 sm:pt-14 lg:py-16">
+          <div className="grid items-start gap-10 lg:grid-cols-12 lg:gap-12">
+            <div className="min-w-0 lg:col-span-5 lg:pt-2">
+              <h1 className="text-4xl font-bold leading-[1.08] tracking-[-0.03em] text-balance text-(--ink) sm:text-5xl">
                 PocketBase auth, minus the bloat.
               </h1>
 
-              <p className="pb-rise-2 mt-4 max-w-xl text-base leading-relaxed text-muted sm:text-[17px]">
-                OAuth2, 6-digit OTP, 6 locales with Arabic RTL, account linking, and MCP consent compiled into your Go
-                binary. Measured at 37.2 MiB idle on Linux.
+              <p className="mt-4 max-w-[44ch] text-[17px] leading-[1.55] text-(--body) text-pretty">
+                Same-tab OAuth2, 6-digit OTP, account linking, and MCP auth compiled into your PocketBase binary.
               </p>
 
-              <div className="pb-rise-3 mt-7 flex flex-wrap items-center gap-3">
-                <a href="/demo/" className={buttonVariants({ variant: "primary", size: "lg" })}>
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <a
+                  href="/demo/"
+                  className="pb-control-btn rounded-lg bg-(--accent) px-4 text-sm font-medium text-(--accent-ink) hover:bg-(--accent-hover)"
+                >
                   Open playground
                 </a>
-                <a href="/docs/providers/" className={buttonVariants({ variant: "outline", size: "lg" })}>
+                <a
+                  href="/docs/providers/"
+                  className="pb-control-btn rounded-lg border border-(--border-strong) bg-(--surface) px-4 text-sm font-medium text-(--ink) hover:bg-(--surface-raised)"
+                >
                   Read the docs
                 </a>
               </div>
 
-              <div className="pb-rise-3 mt-6 max-w-lg rounded-xl border border-border bg-surface p-2 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1.5">
-                  <div className="flex items-center gap-1">
-                    {(["go", "npm"] as const).map((kind) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        aria-pressed={installMode === kind}
-                        onClick={() => setInstallMode(kind)}
-                        className={`rounded-md px-2.5 py-0.5 text-xs font-medium transition-colors cursor-pointer ${
-                          installMode === kind ? "bg-(--accent)/12 text-(--accent)" : "text-muted hover:text-foreground"
-                        }`}
-                      >
-                        {kind === "go" ? "Go package" : "React package"}
-                      </button>
-                    ))}
-                  </div>
-                  <span className="text-[11px] text-muted">{INSTALL_CMDS[installMode].note}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface-secondary px-2.5 py-2 sm:px-3">
-                  <code className="overflow-x-auto whitespace-nowrap font-mono text-[11px] text-foreground sm:text-xs">
-                    {INSTALL_CMDS[installMode].cmd}
-                  </code>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="shrink-0"
-                    aria-label="Copy install command"
-                    onPress={() => void copyText("install", INSTALL_CMDS[installMode].cmd)}
-                  >
-                    <CopyIcon />
-                    {copiedId === "install" ? "Copied" : "Copy"}
-                  </Button>
-                </div>
-              </div>
+              <InstallCommandBox />
 
-              <ul
-                className="pb-rise-3 mt-6 flex flex-wrap items-center gap-2"
-                data-pbauth-theme="auto"
-                aria-label="Built-in OAuth2 providers"
-              >
-                {PROVIDER_IDS.map((id) => (
-                  <li
-                    key={id}
-                    className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs"
-                  >
-                    <ProviderLogo provider={id} size={16} />
-                    <span>{PROVIDER_META[id].label}</span>
-                  </li>
-                ))}
-              </ul>
+              <dl className="mt-7 grid grid-cols-3 items-end gap-4 border-t border-(--border) pt-5">
+                <div>
+                  <dt className="text-[13px] text-(--muted)">Idle RAM</dt>
+                  <dd className="mt-1 text-xl font-semibold tracking-[-0.02em] tabular-nums text-(--ink)">
+                    37.2 MiB
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[13px] text-(--muted)">Providers</dt>
+                  <dd className="mt-1 text-xl font-semibold tracking-[-0.02em] tabular-nums text-(--ink)">6 OAuth2</dd>
+                </div>
+                <div>
+                  <dt className="text-[13px] text-(--muted)">Runtime</dt>
+                  <dd className="mt-1 text-xl font-semibold tracking-[-0.02em] text-(--ink)">1 binary</dd>
+                </div>
+              </dl>
             </div>
 
-            {/* Interactive UI Stage */}
-            <div className="min-w-0 lg:col-span-6">
-              <div className="relative rounded-2xl border border-border bg-surface-secondary/70 p-3 sm:p-5">
-                <div
-                  className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-2xl"
-                  aria-hidden="true"
-                >
-                  <div className="pb-stage-grid absolute inset-0 opacity-65" />
-                  <div className="pb-stage-glow absolute -inset-8" />
-                </div>
-
-                <Tabs className="pb-tabs" defaultSelectedKey="sign-in" onSelectionChange={() => setAuthNotice("")}>
-                  <Tabs.ListContainer>
-                    <Tabs.List aria-label="Interactive pbauth components" className="w-full justify-between">
-                      <Tabs.Tab id="sign-in">
-                        Sign in
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                      <Tabs.Tab id="otp">
-                        OTP
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                      <Tabs.Tab id="ar">
-                        Arabic
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                      <Tabs.Tab id="oauth">
-                        Consent
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                      <Tabs.Tab id="mcp">
-                        MCP
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                    </Tabs.List>
-                  </Tabs.ListContainer>
-
-                  <Tabs.Panel id="sign-in" className="pt-4">
-                    <div className="pbauth-stage-slot pb-panel-enter mx-auto max-w-[400px]">
-                      <AuthCard
-                        client={pbClient}
-                        methods={DEMO_METHODS}
-                        onAuthenticated={(rec) => setAuthNotice(`Signed in as ${rec.email}`)}
-                      />
-                    </div>
-                  </Tabs.Panel>
-
-                  <Tabs.Panel id="otp" className="pt-4">
-                    <div className="pbauth-stage-slot pb-panel-enter mx-auto max-w-[400px]">
-                      <AuthCard
-                        client={otpClient}
-                        methods={DEMO_METHODS}
-                        initialPhase="otp-request"
-                        rememberedStyle="off"
-                        onAuthenticated={(rec) => setAuthNotice(`Verified OTP login for ${rec.email}`)}
-                      />
-                    </div>
-                  </Tabs.Panel>
-
-                  <Tabs.Panel id="ar" className="pt-4">
-                    <div className="pbauth-stage-slot pb-panel-enter mx-auto max-w-[400px]">
-                      <AuthCard
-                        client={pbClient}
-                        methods={DEMO_METHODS}
-                        locale={ar}
-                        dir="rtl"
-                        onAuthenticated={(rec) => setAuthNotice(`Signed in as ${rec.email}`)}
-                      />
-                    </div>
-                  </Tabs.Panel>
-
-                  <Tabs.Panel id="oauth" className="pt-4">
-                    <div className="pbauth-stage-slot pb-panel-enter mx-auto max-w-[420px]">
-                      <OAuthConsentCard
-                        client={oauthClient}
-                        appName="Acme Notes"
-                        appIcon={<PBAuthMark className="size-6" />}
-                        query="?client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fclient-metadata.json"
-                        scopeLabels={{
-                          "notes:read": { title: "Read notes", description: "Search and read saved notes." },
-                          "notes:write": { title: "Write notes", description: "Create and edit notes." },
-                        }}
-                        onRedirect={(url) => {
-                          const parsed = new URL(url);
-                          const denied = parsed.searchParams.get("error");
-                          setAuthNotice(`${denied ? "Denied" : "Approved"} redirect to ${parsed.hostname}`);
-                        }}
-                      />
-                    </div>
-                  </Tabs.Panel>
-
-                  <Tabs.Panel id="mcp" className="pt-4">
-                    <div className="pbauth-stage-slot pb-panel-enter mx-auto max-w-[460px]">
-                      <MCPSetupCard
-                        mcpUrl="https://api.example.com/mcp"
-                        serverName="Acme Notes"
-                        defaultClient="claude"
-                      />
-                    </div>
-                  </Tabs.Panel>
-                </Tabs>
-
-                {authNotice ? (
-                  <p className="mt-3 text-center text-xs font-medium text-(--accent)" role="status">
-                    {authNotice}
-                  </p>
-                ) : (
-                  <p className="mt-3 text-center text-xs text-muted">
-                    Live React components from <code className="font-mono">pocketbase-auth</code> with an in-memory
-                    client.
-                  </p>
-                )}
-              </div>
+            <div className="min-w-0 lg:col-span-7">
+              <ComponentStage />
             </div>
           </div>
         </section>
 
-        {/* Bento capabilities */}
-        <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6" aria-labelledby="capabilities-heading">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 id="capabilities-heading" className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Built to drop into existing PocketBase apps
-              </h2>
-              <p className="mt-1.5 text-sm text-muted">
-                Auth routes, migrations, and isolated React subpaths with zero external databases.
-              </p>
-            </div>
-            <Link href="/docs/oauth/" className="text-sm font-medium text-(--accent)">
-              Explore OAuth 2.1 &amp; MCP
-              <Link.Icon />
-            </Link>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-12">
-            <Card className="pb-card-hover min-w-0 md:col-span-7">
-              <Card.Header>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Card.Title>Ready for MCP &amp; OAuth 2.1 clients</Card.Title>
-                  <Chip color="accent" size="sm" variant="soft">
-                    pocketbase-auth/oauth
-                  </Chip>
-                </div>
-                <Card.Description>
-                  Issue scoped tokens, verify client metadata via CIMD, and ship branded consent plus one-click client
-                  onboarding without bloating your login bundle.
-                </Card.Description>
-              </Card.Header>
-              <Card.Content>
-                <div className="mt-2 flex flex-wrap gap-2" data-pbauth-theme="auto">
-                  {AI_CLIENTS.map((id) => (
-                    <span
-                      key={id}
-                      className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface-secondary px-2.5 py-1.5 text-xs font-medium text-foreground"
-                    >
-                      <ClientLogo kind={id} size={15} />
-                      <span>{CLIENT_LABELS[id]}</span>
-                    </span>
-                  ))}
-                </div>
-              </Card.Content>
-            </Card>
-
-            <Card className="pb-card-hover min-w-0 md:col-span-5">
-              <Card.Header>
-                <Card.Title>Same-tab PKCE by default</Card.Title>
-                <Card.Description>
-                  Popups fail on mobile Safari and installed PWAs. pbauth redirects in the same tab with PKCE S256, a
-                  scoped HttpOnly state cookie, and a 60s single-use ticket.
-                </Card.Description>
-              </Card.Header>
-              <Card.Content>
-                <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px] text-muted">
-                  <span className="rounded-md border border-border px-2 py-1">code_challenge=S256</span>
-                  <span className="rounded-md border border-border px-2 py-1">HttpOnly cookie</span>
-                  <span className="rounded-md border border-border px-2 py-1">1-use ticket</span>
-                </div>
-              </Card.Content>
-            </Card>
-
-            <Card className="pb-card-hover min-w-0 md:col-span-5">
-              <Card.Header>
-                <Card.Title>Proof-verified account linking</Card.Title>
-                <Card.Description>
-                  Connect multiple Google, GitHub, or Apple logins to one PocketBase record using signed ownership
-                  proofs and explicit conflict merges.
-                </Card.Description>
-              </Card.Header>
-              <Card.Content>
-                <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-mono text-muted">OnBeforeOAuthCreate · OnAccountConnect</span>
-                  <a href="/docs/linking/" className="font-medium text-(--accent) hover:underline">
-                    Read guide
-                  </a>
-                </div>
-              </Card.Content>
-            </Card>
-
-            <Card className="pb-card-hover min-w-0 md:col-span-7">
-              <Card.Header>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Card.Title>6 locales built in, including Arabic RTL</Card.Title>
-                  <div className="flex flex-wrap gap-1">
-                    {BUILTIN_LOCALES.map((pack) => (
-                      <button
-                        key={pack.code}
-                        type="button"
-                        aria-pressed={bentoLocale === pack.code}
-                        onClick={() => setBentoLocale(pack.code)}
-                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                          bentoLocale === pack.code
-                            ? "border-(--accent) bg-(--accent)/12 text-(--accent)"
-                            : "border-border text-muted hover:text-foreground"
-                        }`}
-                      >
-                        {pack.dir === "rtl" ? `${pack.code.toUpperCase()} · RTL` : pack.code.toUpperCase()}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <Card.Description>
-                  Click any locale to preview live copy and directionality. Split subpath imports ensure unused
-                  languages stay tree-shaken.
-                </Card.Description>
-              </Card.Header>
-              <Card.Content>
-                <div
-                  dir={activeLocalePack.dir}
-                  className="mt-2 rounded-xl border border-border bg-surface-secondary px-4 py-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-foreground">
-                      {activeLocalePack.messages.signInTitle}
-                    </span>
-                    <span className="font-mono text-[11px] text-muted">dir="{activeLocalePack.dir}"</span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted">
-                    {formatMessage(activeLocalePack.messages.otpVerifySubtitle, {
-                      length: 6,
-                      email: "ada@example.com",
-                    })}
-                  </p>
-                </div>
-              </Card.Content>
-            </Card>
-          </div>
-        </section>
-
-        {/* Quickstart */}
-        <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6" aria-labelledby="quickstart">
-          <h2 id="quickstart" className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Up and running in minutes
+        <section
+          className="mx-auto max-w-[1140px] border-t border-(--border) px-4 py-12 sm:px-6"
+          aria-labelledby="capabilities-heading"
+        >
+          <h2 id="capabilities-heading" className="text-2xl font-semibold tracking-[-0.025em] text-(--ink) sm:text-[1.75rem]">
+            What pbauth adds to PocketBase
           </h2>
-          <p className="mt-1.5 text-sm text-muted">
-            Switch between server, React UI, OAuth consent, or agent CLI setup.
-          </p>
 
-          <div className="mt-5 min-w-0">
-            <Tabs className="pb-tabs" defaultSelectedKey="go">
-              <Tabs.ListContainer>
-                <Tabs.List aria-label="Quickstart language tabs">
-                  {QUICKSTART_TABS.map((t) => (
-                    <Tabs.Tab key={t.id} id={t.id}>
-                      {t.label}
-                      <Tabs.Indicator />
-                    </Tabs.Tab>
-                  ))}
-                </Tabs.List>
-              </Tabs.ListContainer>
-
-              {QUICKSTART_TABS.map((t) => (
-                <Tabs.Panel key={t.id} id={t.id} className="pt-4">
-                  <p className="mb-3 text-sm text-muted">{t.caption}</p>
-                  <div className="overflow-hidden rounded-xl border border-border bg-surface">
-                    <div className="flex items-center justify-between border-b border-border bg-surface-secondary px-4 py-2">
-                      <span className="font-mono text-xs text-muted">{t.lang}</span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        aria-label={`Copy ${t.label} snippet`}
-                        onPress={() => void copyText(`qs-${t.id}`, t.code)}
-                      >
-                        <CopyIcon />
-                        {copiedId === `qs-${t.id}` ? "Copied" : "Copy"}
-                      </Button>
-                    </div>
-                    <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-foreground">
-                      <code>{t.code}</code>
-                    </pre>
-                  </div>
-                </Tabs.Panel>
-              ))}
-            </Tabs>
-          </div>
-        </section>
-
-        {/* Idle RAM comparison with brand logos + brand cobalt accent */}
-        <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6" aria-labelledby="footprint">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 id="footprint" className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Idle memory by stack
-              </h2>
-              <p className="mt-1 text-sm text-muted">
-                Measured Linux VmRSS for PocketBase + pbauth beside typical self-hosted estimates.
-              </p>
-            </div>
-            <div
-              className="inline-flex rounded-xl border border-border bg-surface-secondary p-1"
-              role="radiogroup"
-              aria-label="Number of apps"
-            >
-              {(["one", "five"] as const).map((count) => (
-                <button
-                  key={count}
-                  type="button"
-                  role="radio"
-                  aria-checked={ramApps === count}
-                  onClick={() => setRamApps(count)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    ramApps === count ? "bg-surface text-foreground shadow-2xs" : "text-muted hover:text-foreground"
-                  }`}
-                >
-                  {count === "one" ? "1 app" : "5 apps"}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-5 grid gap-3">
-            {STACK_METRICS.map((s) => {
-              const label = ramApps === "one" ? s.oneLabel : s.fiveLabel;
-              const note = ramApps === "one" ? s.noteOne : s.noteFive;
-              const solidPct = ramApps === "one" ? s.oneSolidPct : s.fiveSolidPct;
-              const rangePct = ramApps === "one" ? s.oneRangePct : s.fiveRangePct;
-              return (
-                <div
-                  key={s.id}
-                  className={`rounded-2xl border p-4 sm:p-5 ${
-                    s.us ? "border-(--accent)/40 bg-(--accent)/5" : "border-border bg-surface"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <StackLogoPair id={s.id} />
-                      <span className="font-semibold text-foreground">{s.name}</span>
-                      {s.us ? (
-                        <Chip color="accent" size="sm" variant="soft">
-                          Measured
-                        </Chip>
-                      ) : null}
-                    </div>
-                    <span
-                      className={`font-mono text-lg font-bold tabular-nums ${
-                        s.us ? "text-(--accent)" : "text-foreground"
-                      }`}
-                    >
-                      {label}
+          <div className="relative mt-6 overflow-x-auto rounded-2xl border border-(--border) bg-(--surface) p-2 sm:p-3">
+            <table className="pb-matrix">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    <span className="sr-only">Feature</span>
+                  </th>
+                  <th scope="col" className="pb-matrix__us">
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <PBAuthMark className="size-6 shrink-0" />
+                      <span>pbauth</span>
                     </span>
-                  </div>
-
-                  <div className="relative mt-3 h-2.5 w-full overflow-hidden rounded-full bg-surface-secondary">
-                    {rangePct ? (
-                      <div
-                        className="pb-bar-fill absolute inset-y-0 left-0 rounded-full bg-foreground/20"
-                        style={{ width: `${rangePct}%` }}
-                      />
-                    ) : null}
-                    <div
-                      className={`pb-bar-fill relative h-full rounded-full ${
-                        s.us ? "bg-(--accent)" : "bg-foreground/45"
-                      }`}
-                      style={{ width: `${solidPct}%` }}
-                    />
-                  </div>
-                  <p className="mt-2 text-xs text-muted">{note}</p>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="mt-4">
-            <Link href="/docs/benchmarks/" className="text-sm font-medium text-(--accent)">
-              How the numbers were measured
-              <Link.Icon />
-            </Link>
+                  </th>
+                  <th scope="col" className="pb-matrix__other">
+                    <span className="inline-flex items-center justify-center gap-2 text-(--ink)">
+                      <PocketBaseLogo className="size-5 shrink-0" />
+                      <span>PocketBase alone</span>
+                    </span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {FEATURE_MATRIX.map((row) => (
+                  <tr key={row.feature}>
+                    <th scope="row">{row.feature}</th>
+                    <td className="pb-matrix__us">
+                      {row.pbauth === "check" ? (
+                        <span className="relative inline-flex items-center justify-center">
+                          <span className="sr-only">Included</span>
+                          <CheckMarkIcon className="pb-matrix__check size-5" />
+                        </span>
+                      ) : (
+                        row.pbauth
+                      )}
+                    </td>
+                    <td className="pb-matrix__other">
+                      {row.pocketbase === "dash" ? (
+                        <span className="relative inline-flex items-center justify-center">
+                          <span className="sr-only">Not included</span>
+                          <DashMarkIcon className="pb-matrix__dash h-1 w-5" />
+                        </span>
+                      ) : (
+                        row.pocketbase
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </section>
 
-        {/* Docs grid */}
-        <section className="mx-auto max-w-6xl px-4 py-10 pb-16 sm:px-6" aria-labelledby="docs-heading">
-          <h2 id="docs-heading" className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+        <section
+          className="mx-auto max-w-[1140px] border-t border-(--border) px-4 py-12 sm:px-6"
+          aria-labelledby="quickstart-heading"
+        >
+          <h2 id="quickstart-heading" className="text-2xl font-semibold tracking-[-0.025em] text-(--ink) sm:text-[1.75rem]">
+            Add to your PocketBase app
+          </h2>
+
+          <QuickstartSection />
+        </section>
+
+        <section
+          className="mx-auto max-w-[1140px] border-t border-(--border) px-4 py-12 sm:px-6"
+          aria-labelledby="footprint-heading"
+        >
+          <div className="pb-cost-card rounded-2xl border border-(--border) bg-(--surface) p-5 sm:p-8">
+            <h2 id="footprint-heading" className="text-2xl font-semibold tracking-[-0.025em] text-(--ink) sm:text-[1.75rem]">
+              What it costs to self-host auth
+            </h2>
+            <p className="mt-1.5 text-[15px] text-(--muted)">Lower is better. Each metric has its own scale.</p>
+
+            <ul className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-2.5 text-sm font-medium text-(--body)" aria-label="Compared stacks">
+              {COST_LEGEND.map((item) => (
+                <li key={item.id} className="inline-flex items-center gap-2">
+                  <StackIcon id={item.id} />
+                  <span>{item.name}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-6 divide-y divide-(--matrix-rule)">
+              {COST_METRICS.map((metric) => (
+                <div
+                  key={metric.id}
+                  className="grid grid-cols-1 gap-4 py-6 first:pt-2 last:pb-2 md:grid-cols-[260px_1fr] md:items-center md:gap-8"
+                >
+                  <div>
+                    <h3 className="text-lg font-semibold tracking-[-0.015em] text-(--ink)">{metric.title}</h3>
+                    <p className="mt-1 text-sm font-medium text-(--accent-link)">{metric.gain}</p>
+                  </div>
+
+                  <div className="flex min-w-0 flex-col gap-3">
+                    {metric.rows.map((row) => {
+                      const barColor = STACK_BAR_VAR[row.id];
+                      const isUs = row.id === "pbauth";
+                      return (
+                        <div key={row.id} className="flex min-w-0 items-center gap-3">
+                          <StackIcon id={row.id} />
+                          {row.units ? (
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+                              <span
+                                className="inline-flex flex-wrap items-center gap-1.5"
+                                style={{ ["--bar-color" as string]: barColor }}
+                                aria-hidden="true"
+                              >
+                                {Array.from({ length: row.units }, (_, index) => (
+                                  <span key={index} className="pb-cost-unit" />
+                                ))}
+                              </span>
+                              <span
+                                className={`text-sm font-semibold tabular-nums ${
+                                  isUs ? "text-(--accent-link)" : "text-(--ink)"
+                                }`}
+                              >
+                                {row.label}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              <span
+                                className="pb-cost-bar"
+                                style={{
+                                  ["--bar-color" as string]: barColor,
+                                  ["--ratio" as string]: String(row.ratio ?? 0),
+                                }}
+                                aria-hidden="true"
+                              >
+                                <span className="pb-cost-bar__fill" style={{ width: `${row.solidPct ?? 100}%` }} />
+                              </span>
+                              <span
+                                className={`shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums ${
+                                  isUs ? "text-(--accent-link)" : "text-(--ink)"
+                                }`}
+                              >
+                                {row.label}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <p className="mt-6 text-[13px] leading-[1.5] text-(--muted)">
+              pbauth measured on Linux x86_64 with Go 1.27 and PocketBase v0.40.6. Better Auth and Supabase are typical
+              self-hosted footprints, the faded bar shows the range.{" "}
+              <a href="/docs/benchmarks/" className="font-medium text-(--accent-link) hover:underline">
+                Read methodology
+              </a>
+            </p>
+          </div>
+        </section>
+
+        <section
+          className="mx-auto max-w-[1140px] border-t border-(--border) px-4 py-12 pb-16 sm:px-6"
+          aria-labelledby="docs-heading"
+        >
+          <h2 id="docs-heading" className="text-2xl font-semibold tracking-[-0.025em] text-(--ink) sm:text-[1.75rem]">
             Documentation
           </h2>
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <ul className="mt-5 divide-y divide-(--border) border-y border-(--border)">
             {DOC_LINKS.map((d) => (
-              <a
-                key={d.slug}
-                href={`/docs/${d.slug}/`}
-                className="pb-card-hover group rounded-xl border border-border bg-surface p-4"
-              >
-                <div className="text-sm font-semibold text-foreground group-hover:text-(--accent) transition-colors">
-                  {d.title}
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-muted">{d.summary}</p>
-              </a>
+              <li key={d.slug}>
+                <a
+                  href={`/docs/${d.slug}/`}
+                  className="group flex items-center justify-between gap-4 py-4 transition-colors"
+                >
+                  <span className="min-w-0">
+                    <span className="text-[15px] font-medium text-(--ink) group-hover:text-(--accent-link)">
+                      {d.title}
+                    </span>
+                    <span className="block text-sm text-(--body) sm:mt-0.5">{d.summary}</span>
+                  </span>
+                  <ChevronRightIcon className="size-4 shrink-0 text-(--muted) transition-colors group-hover:text-(--accent-link)" />
+                </a>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       </main>
 
-      <footer className="border-t border-border/80 py-7 text-sm text-muted">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6">
+      <footer className="border-t border-(--border) py-7 text-sm text-(--muted)">
+        <div className="mx-auto flex max-w-[1140px] flex-wrap items-center justify-between gap-4 px-4 sm:px-6">
           <span className="inline-flex items-center gap-2">
-            <PBAuthMark className="size-4.5" />
-            <span>pbauth · MIT License</span>
+            <PBAuthMark className="size-4.5 shrink-0" />
+            <span>pbauth (MIT License)</span>
           </span>
           <nav className="flex flex-wrap gap-5" aria-label="Footer">
-            <a href="/docs/providers/" className="hover:text-foreground transition-colors">
+            <a href="/docs/providers/" className="transition-colors hover:text-(--ink)">
               Docs
             </a>
-            <a href="/demo/" className="hover:text-foreground transition-colors">
+            <a href="/demo/" className="transition-colors hover:text-(--ink)">
               Demo
             </a>
-            <a href="/llms.txt" className="hover:text-foreground transition-colors">
+            <a href="/llms.txt" className="transition-colors hover:text-(--ink)">
               llms.txt
             </a>
-            <a href={REPO_URL} rel="noopener" className="hover:text-foreground transition-colors">
-              Source
+            <a href={REPO_URL} rel="noopener" className="transition-colors hover:text-(--ink)">
+              GitHub
             </a>
           </nav>
         </div>

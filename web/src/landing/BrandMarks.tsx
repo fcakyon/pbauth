@@ -84,7 +84,7 @@ export function SunIcon({ className = "size-4" }: { className?: string }): React
   );
 }
 
-/** CopyIcon and CheckIcon render compact feedback icons on copy triggers. */
+/** CopyIcon renders a compact clipboard icon on copy triggers. */
 export function CopyIcon({ className = "size-3.5" }: { className?: string }): ReactNode {
   return (
     <svg
@@ -99,6 +99,59 @@ export function CopyIcon({ className = "size-3.5" }: { className?: string }): Re
     >
       <rect width="14" height="14" x="8" y="8" rx="2" />
       <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+    </svg>
+  );
+}
+
+/** CheckMarkIcon renders a crisp check glyph for feature matrix cells. */
+export function CheckMarkIcon({ className = "size-5" }: { className?: string }): ReactNode {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 12.5l5.5 5.5L20 7" />
+    </svg>
+  );
+}
+
+/** DashMarkIcon renders a subtle horizontal dash for omitted matrix cells. */
+export function DashMarkIcon({ className = "h-1 w-5" }: { className?: string }): ReactNode {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 20 4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M2 2h16" />
+    </svg>
+  );
+}
+
+/** ChevronRightIcon renders a compact trailing chevron for documentation links. */
+export function ChevronRightIcon({ className = "size-4" }: { className?: string }): ReactNode {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 3.5L10.5 8 6 12.5" />
     </svg>
   );
 }

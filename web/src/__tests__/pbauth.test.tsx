@@ -1008,10 +1008,17 @@ describe("LinkedAccounts", () => {
     max_per_provider: { google: 3, github: 1 },
   };
   const listing = (list: AccountsList) => vi.fn(async () => structuredClone(list));
+  const openPicker = async () => {
+    const toggle = await screen.findByRole("button", { name: "Add a sign-in" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    return screen.getByRole("region", { name: "Add a sign-in" });
+  };
 
-  it("groups several Google accounts and offers connect per provider within limits", async () => {
+  it("shows connected accounts directly and opens the compact provider picker from +", async () => {
     render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(LIST) })} />);
-    const connected = await screen.findByRole("region", { name: "Connected" });
+    const connected = await screen.findByRole("list", { name: "Connected" });
     expect(
       within(connected)
         .getAllByRole("listitem")
@@ -1021,22 +1028,50 @@ describe("LinkedAccounts", () => {
       expect.stringContaining("ada@work.com"),
       expect.stringContaining("ada@github.com"),
     ]);
-    const add = screen.getByRole("region", { name: "Add a sign-in" });
+    expect(screen.queryByRole("region", { name: "Add a sign-in" })).toBeNull();
+
+    const add = await openPicker();
     expect(within(add).getByRole("button", { name: "Connect another Google account" })).toBeTruthy();
     expect(within(add).getByRole("button", { name: "Connect Microsoft account" })).toBeTruthy();
     expect(within(add).getByRole("button", { name: "Connect ChatGPT account" })).toBeTruthy();
-    expect(within(add).queryByRole("button", { name: /GitHub/ })).toBeNull();
-    expect(within(add).getByText("Limit reached")).toBeTruthy();
+    const githubBtn = within(add).getByRole("button", { name: "GitHub: Limit reached" }) as HTMLButtonElement;
+    expect(githubBtn.disabled).toBe(true);
+    expect(githubBtn.dataset.unavailable).toBe("limit");
+
+    fireEvent.keyDown(within(add).getByRole("button", { name: "Connect Microsoft account" }), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Add a sign-in" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a sign-in" }));
   });
 
-  it("connects another Google account and reloads", async () => {
+  it("connects another Google account, reloads, and closes the picker", async () => {
     const client = fakeClient({ listConnectedAccounts: listing(LIST) });
     render(<LinkedAccounts client={client} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Connect another Google account" }));
+    const add = await openPicker();
+    fireEvent.click(within(add).getByRole("button", { name: "Connect another Google account" }));
     expect(client.proveSocialAccount).toHaveBeenCalledWith("google");
     await waitFor(() => expect(client.connectSocialAccount).toHaveBeenCalledWith("p"));
     await waitFor(() => expect(client.listConnectedAccounts).toHaveBeenCalledTimes(2));
     expect((await screen.findByRole("status")).textContent).toMatch(/Connected Google/);
+    expect(screen.queryByRole("region", { name: "Add a sign-in" })).toBeNull();
+  });
+
+  it("opens the picker automatically when no accounts exist and hides + when nothing is connectable", async () => {
+    const empty: AccountsList = { accounts: [], providers: { google: true, github: true } };
+    const { unmount } = render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(empty) })} />);
+    const add = await screen.findByRole("region", { name: "Add a sign-in" });
+    expect(screen.queryByRole("button", { name: "Add a sign-in" })).toBeNull();
+    expect(within(add).getByRole("button", { name: "Connect Google account" })).toBeTruthy();
+    unmount();
+
+    const maxed: AccountsList = {
+      accounts: [{ id: "g1", provider: "google", email: "ada@gmail.com" }],
+      providers: { google: true, microsoft: true },
+      max_per_provider: { google: 1, microsoft: 0 },
+    };
+    render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(maxed) })} />);
+    await screen.findByRole("list", { name: "Connected" });
+    expect(screen.queryByRole("button", { name: "Add a sign-in" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Add a sign-in" })).toBeNull();
   });
 
   it("asks before unlinking and keeps the account on Keep", async () => {
@@ -1055,14 +1090,23 @@ describe("LinkedAccounts", () => {
     await waitFor(() => expect(client.disconnectSocialAccount).toHaveBeenCalledWith("g2"));
   });
 
-  it("blocks a provider whose limit is 0 and keeps a missing limit unlimited", async () => {
+  it("blocks a provider whose limit is 0, marks single-account connected, and keeps a missing limit unlimited", async () => {
     const list: AccountsList = { ...LIST, max_per_provider: { microsoft: 0 } };
-    render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(list) })} />);
-    const add = await screen.findByRole("region", { name: "Add a sign-in" });
-    const row = add.querySelector("[data-provider='microsoft']")!;
-    expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
-    expect(within(row as HTMLElement).getByText("Not available")).toBeTruthy();
+    const { unmount } = render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(list) })} />);
+    const add = await openPicker();
+    const ms = within(add).getByRole("button", { name: "Microsoft: Not available" }) as HTMLButtonElement;
+    expect(ms.disabled).toBe(true);
+    expect(ms.dataset.unavailable).toBe("unavailable");
     expect(within(add).getByRole("button", { name: "Connect another GitHub account" })).toBeTruthy();
+    unmount();
+
+    render(
+      <LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(LIST) })} allowMultiple={false} />,
+    );
+    const singleAdd = await openPicker();
+    const google = within(singleAdd).getByRole("button", { name: "Google: Connected" }) as HTMLButtonElement;
+    expect(google.disabled).toBe(true);
+    expect(google.dataset.unavailable).toBe("connected");
   });
 
   it("finishes a connect redirect, reloads and says what connected", async () => {
@@ -1105,7 +1149,7 @@ describe("LinkedAccounts", () => {
   it("never offers to unlink the only sign-in", async () => {
     const only: AccountsList = { accounts: [LIST.accounts[0]], providers: LIST.providers };
     render(<LinkedAccounts client={fakeClient({ listConnectedAccounts: listing(only) })} />);
-    const connected = await screen.findByRole("region", { name: "Connected" });
+    const connected = await screen.findByRole("list", { name: "Connected" });
     expect(within(connected).queryByRole("button")).toBeNull();
     expect(within(connected).getByText("Connected", { selector: ".pbauth-badge" }).title).toMatch(/only sign-in/);
   });
@@ -1114,14 +1158,16 @@ describe("LinkedAccounts", () => {
     const prove = vi.fn(async (provider: ProviderId) => ({ proof: "p", owner: "other", provider, email: "x@y.z" }));
     const client = fakeClient({ listConnectedAccounts: listing(LIST), proveSocialAccount: prove });
     const { unmount } = render(<LinkedAccounts client={client} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Connect Microsoft account" }));
+    const add = await openPicker();
+    fireEvent.click(within(add).getByRole("button", { name: "Connect Microsoft account" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/belongs to another account/);
     expect(client.connectSocialAccount).not.toHaveBeenCalled();
     unmount();
 
     const onMergeConflict = vi.fn();
     render(<LinkedAccounts client={client} onMergeConflict={onMergeConflict} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Connect Microsoft account" }));
+    const mergeAdd = await openPicker();
+    fireEvent.click(within(mergeAdd).getByRole("button", { name: "Connect Microsoft account" }));
     await waitFor(() => expect(onMergeConflict).toHaveBeenCalled());
     prove.mockImplementationOnce(async (provider) => ({ proof: "mine", owner: "me", provider, email: "" }));
     await onMergeConflict.mock.calls[0][0].confirmWith("google", "ada@gmail.com");
@@ -1738,19 +1784,22 @@ describe("demo playground", () => {
   it("connects a second Google, unlinks one and combines accounts on a conflict", async () => {
     render(<App />);
     const wait = { timeout: 4000 };
-    fireEvent.click(await screen.findByRole("button", { name: "Connect another Google account" }, wait));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a sign-in" }, wait));
+    fireEvent.click(screen.getByRole("button", { name: "Connect another Google account" }));
     expect((await screen.findByText(/^Connected Google/, {}, wait)).textContent).toMatch(/ada\+2@google\.example/);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a sign-in" }));
     fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@gmail.com…" }));
     fireEvent.click(screen.getByRole("button", { name: "Unlink Google ada@gmail.com" }));
     await screen.findByText(/^Unlinked Google/, {}, wait);
     expect(screen.queryByText("ada@gmail.com")).toBeNull();
 
     fireEvent.click(screen.getByLabelText("Next connect belongs to another account"));
+    fireEvent.click(screen.getByRole("button", { name: "Add a sign-in" }));
     fireEvent.click(screen.getByRole("button", { name: "Connect Microsoft account" }));
     const dialog = await screen.findByRole("dialog", { name: "Combine accounts" }, wait);
     fireEvent.click(within(dialog).getAllByRole("button", { name: /^Confirm with/ })[0]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), wait);
-    const connected = screen.getByRole("region", { name: "Connected" });
+    const connected = screen.getByRole("list", { name: "Connected" });
     expect(within(connected).getByText("Microsoft")).toBeTruthy();
   }, 15000);
 });
