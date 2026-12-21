@@ -97,6 +97,36 @@ func TestDeviceAuthorization(t *testing.T) {
 	doJSONReq(t, h, "GET", "/oauth/userinfo", access, nil, 401)
 }
 
+func TestDeviceLabelAndOverride(t *testing.T) {
+	app, _, h := setupOAuthTestApp(t, deviceConfig())
+	_, token := createVerifiedUser(t, app, "label@example.test", true)
+	doForm(t, h, "/oauth/device_authorization", url.Values{"client_id": {"console"}, "label": {"bad\tname"}}, nil, 400)
+	doForm(t, h, "/oauth/device_authorization", url.Values{"client_id": {"console"}, "label": {strings.Repeat("x", 81)}}, nil, 400)
+	auth, _ := doForm(t, h, "/oauth/device_authorization", url.Values{"client_id": {"console"}, "scope": {"openid"}, "label": {"  work-mac  "}}, nil, 200)
+	code := auth["user_code"].(string)
+	preview, _ := doJSONReq(t, h, "POST", "/oauth/device/consent", token, map[string]string{"user_code": code}, 200)
+	if preview["label"] != "work-mac" {
+		t.Fatalf("expected preview label work-mac, got %v", preview)
+	}
+	doJSONReq(t, h, "POST", "/oauth/device/consent", token, map[string]any{
+		"decision": "approve", "user_code": code, "expected_user_id": preview["expected_user_id"], "request_id": preview["request_id"], "label": "bad\nlabel",
+	}, 400)
+	doJSONReq(t, h, "POST", "/oauth/device/consent", token, map[string]any{
+		"decision": "approve", "user_code": code, "expected_user_id": preview["expected_user_id"], "request_id": preview["request_id"], "label": "  akyon-server  ",
+	}, 200)
+	doForm(t, h, "/oauth/token", url.Values{"client_id": {"console"}, "device_code": {auth["device_code"].(string)}, "grant_type": {oauth.GrantTypeDeviceCode}}, nil, 200)
+	grants, _ := doJSONReq(t, h, "GET", "/oauth/grants", token, nil, 200)
+	g := grants["grants"].([]any)[0].(map[string]any)
+	if g["label"] != "akyon-server" {
+		t.Fatalf("expected grant label akyon-server, got %v", g)
+	}
+	plainAuth, _ := doForm(t, h, "/oauth/device_authorization", url.Values{"client_id": {"console"}, "scope": {"openid"}}, nil, 200)
+	plainPreview, _ := doJSONReq(t, h, "POST", "/oauth/device/consent", token, map[string]string{"user_code": plainAuth["user_code"].(string)}, 200)
+	if _, has := plainPreview["label"]; has {
+		t.Fatalf("expected empty label omitted in preview, got %v", plainPreview)
+	}
+}
+
 func TestDeviceDeniedExpiredAndDisabled(t *testing.T) {
 	_, s, off := setupOAuthTestApp(t, oauth.Config{})
 	if s.AuthorizationServerMetadata()["device_authorization_endpoint"] != nil || s.AuthorizationServerMetadata()["userinfo_endpoint"] != nil {

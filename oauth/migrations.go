@@ -138,6 +138,7 @@ func EnsureCollections(app core.App, names ...CollectionNames) error {
 			&core.TextField{Name: "grant_secret", Max: 128, Hidden: true},
 			&core.TextField{Name: "client_id", Required: true, Max: 512},
 			&core.TextField{Name: "client_name", Required: true, Max: 256},
+			&core.TextField{Name: "label", Max: 120},
 			&core.RelationField{
 				Name:          "user",
 				CollectionId:  usersCol.Id,

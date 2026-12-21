@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   formatMessage,
   usePBAuthLocale,
@@ -21,6 +21,7 @@ export type ConnectedAppsProps = {
   scopeLabels?: Record<string, { title: string; description?: string }>;
   hideWhenEmpty?: boolean;
   onGrantsLoaded?: (grants: OAuthGrant[]) => void;
+  onRename?: (id: string, label: string) => void;
   onRevoke?: (id: string) => void;
   locale?: PBAuthLocaleInput;
   dir?: TextDirection;
@@ -36,9 +37,98 @@ function formatDate(raw: string | undefined, localeCode: string): string {
   return Number.isNaN(d.getTime()) ? raw : d.toLocaleDateString(localeCode || undefined);
 }
 
+function GrantRenameForm({
+  initialLabel,
+  defaultName,
+  saving,
+  saveLabel,
+  cancelLabel,
+  inputLabel,
+  placeholder,
+  onSave,
+  onCancel,
+}: {
+  initialLabel: string;
+  defaultName: string;
+  saving: boolean;
+  saveLabel: string;
+  cancelLabel: string;
+  inputLabel: string;
+  placeholder: string;
+  onSave: (label: string) => void;
+  onCancel: () => void;
+}): ReactNode {
+  const [draft, setDraft] = useState(initialLabel);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const wasSavingRef = useRef(false);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  useEffect(() => {
+    if (wasSavingRef.current && !saving) {
+      inputRef.current?.focus();
+    }
+    wasSavingRef.current = saving;
+  }, [saving]);
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    onSave(draft);
+  };
+
+  return (
+    <form
+      className="pbauth-oauth-rename-form"
+      aria-label={inputLabel}
+      onSubmit={handleSubmit}
+      onKeyDownCapture={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <input
+        ref={inputRef}
+        className="pbauth-input pbauth-oauth-rename-input"
+        type="text"
+        dir="auto"
+        value={draft}
+        disabled={saving}
+        aria-label={inputLabel}
+        placeholder={placeholder || defaultName}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <div className="pbauth-oauth-rename-actions">
+        <button
+          type="submit"
+          className="pbauth-button pbauth-button--primary pbauth-button--small pbauth-oauth-rename-action"
+          disabled={saving}
+          aria-busy={saving || undefined}
+        >
+          {saving ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
+          {saveLabel}
+        </button>
+        <button
+          type="button"
+          className="pbauth-button pbauth-button--secondary pbauth-button--small pbauth-oauth-rename-action"
+          disabled={saving}
+          onClick={onCancel}
+        >
+          {cancelLabel}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /**
  * ConnectedApps lists authorized OAuth 2.1 clients and MCP connectors for the signed-in user,
- * showing each client's logo and verified host, granted scopes, last-used dates, and 1-click revocation.
+ * showing each client's logo and verified host, granted scopes, last-used dates, inline renaming, and 1-click revocation.
  */
 export function ConnectedApps({
   client,
@@ -48,6 +138,7 @@ export function ConnectedApps({
   scopeLabels,
   hideWhenEmpty = false,
   onGrantsLoaded,
+  onRename,
   onRevoke,
   locale,
   dir,
@@ -67,11 +158,18 @@ export function ConnectedApps({
   });
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<LoadState>({ kind: "loading" });
+  const [editingId, setEditingId] = useState("");
+  const [saving, setSaving] = useState(false);
   const [revokingId, setRevokingId] = useState("");
   const [message, setMessage] = useState<StatusMessage>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const focusRenameIdRef = useRef("");
   const onGrantsLoadedRef = useRef(onGrantsLoaded);
   onGrantsLoadedRef.current = onGrantsLoaded;
+
+  const canRename = typeof client.renameGrant === "function";
+  const busyAny = !!revokingId || saving;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,7 +192,66 @@ export function ConnectedApps({
     return () => controller.abort();
   }, [client, attempt, o.failedLoadConnectedApps]);
 
+  useEffect(() => {
+    if (editingId || !focusRenameIdRef.current) return;
+    const targetId = focusRenameIdRef.current;
+    focusRenameIdRef.current = "";
+    const items = listRef.current?.querySelectorAll<HTMLLIElement>("li[data-grant]");
+    if (!items) return;
+    for (const item of items) {
+      if (item.dataset.grant === targetId) {
+        item.querySelector<HTMLButtonElement>(".pbauth-oauth-rename")?.focus();
+        return;
+      }
+    }
+  }, [editingId]);
+
+  const closeRename = (grantId: string) => {
+    focusRenameIdRef.current = grantId;
+    setEditingId("");
+  };
+
+  const handleRename = async (grant: OAuthGrant, nextLabel: string, currentLabel: string, defaultName: string) => {
+    if (nextLabel === currentLabel) {
+      closeRename(grant.id);
+      return;
+    }
+    if (!client.renameGrant) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const saved = await client.renameGrant(grant.id, nextLabel);
+      setLoad((current) =>
+        current.kind === "ready"
+          ? {
+              kind: "ready",
+              grants: current.grants.map((g) => (g.id === grant.id ? { ...g, label: saved || undefined } : g)),
+            }
+          : current,
+      );
+      setMessage({
+        kind: "success",
+        text: saved
+          ? formatMessage(o.renamedStatus, { label: saved })
+          : formatMessage(o.resetNameStatus, { client: defaultName }),
+      });
+      onRename?.(grant.id, saved);
+      closeRename(grant.id);
+    } catch (error) {
+      setMessage({
+        kind: "error",
+        text:
+          error instanceof Error && error.message
+            ? error.message
+            : formatMessage(o.renameFailedError, { client: currentLabel || defaultName }),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleRevoke = async (grant: OAuthGrant, label: string) => {
+    setEditingId("");
     setRevokingId(grant.id);
     setMessage(null);
     try {
@@ -150,9 +307,12 @@ export function ConnectedApps({
     body = <p className="pbauth-note">{o.noAppsConnectedYet}</p>;
   } else {
     body = (
-      <ul className="pbauth-list" aria-labelledby={`${id}-title`}>
+      <ul className="pbauth-list" aria-labelledby={`${id}-title`} ref={listRef}>
         {load.grants.map((grant) => {
           const resolved = resolveVerifiedClient(grant);
+          const customLabel = grant.label ?? "";
+          const displayName = customLabel || resolved.label;
+          const isEditing = editingId === grant.id;
           const busy = revokingId === grant.id;
           const dateText = grant.last_used_at
             ? formatMessage(o.lastUsedDate, { date: formatDate(grant.last_used_at, code) })
@@ -163,13 +323,37 @@ export function ConnectedApps({
                 <ClientLogo kind={resolved.kind} theme={theme} />
               </span>
               <span className="pbauth-list__text">
-                <span className="pbauth-oauth-grant__title">
-                  <span className="pbauth-list__name" translate="no">
-                    {resolved.label}
-                  </span>
-                  {resolved.host ? <ClientHost info={resolved} verifiedLabel={o.verifiedLabel} /> : null}
-                </span>
-                <span className="pbauth-list__detail">{dateText}</span>
+                {isEditing ? (
+                  <GrantRenameForm
+                    initialLabel={customLabel}
+                    defaultName={resolved.label}
+                    saving={saving}
+                    saveLabel={o.saveButton}
+                    cancelLabel={o.cancelButton}
+                    inputLabel={formatMessage(o.renameInputLabel, { client: resolved.label })}
+                    placeholder={formatMessage(o.renameInputPlaceholder, { client: resolved.label })}
+                    onSave={(nextLabel) => void handleRename(grant, nextLabel, customLabel, resolved.label)}
+                    onCancel={() => closeRename(grant.id)}
+                  />
+                ) : (
+                  <>
+                    <span className="pbauth-oauth-grant__title">
+                      <span className="pbauth-list__name" translate="no" dir="auto">
+                        {displayName}
+                      </span>
+                      {resolved.host ? <ClientHost info={resolved} verifiedLabel={o.verifiedLabel} /> : null}
+                    </span>
+                    <span className="pbauth-list__detail">
+                      {customLabel && customLabel !== resolved.label ? (
+                        <>
+                          <span translate="no">{resolved.label}</span>
+                          {" · "}
+                        </>
+                      ) : null}
+                      {dateText}
+                    </span>
+                  </>
+                )}
                 {grant.scopes.length > 0 ? (
                   <span className="pbauth-oauth-grant__scopes">
                     {grant.scopes.map((scope) => (
@@ -180,19 +364,49 @@ export function ConnectedApps({
                   </span>
                 ) : null}
               </span>
-              <span className="pbauth-list__actions">
-                <button
-                  type="button"
-                  className="pbauth-button pbauth-button--secondary pbauth-oauth-revoke"
-                  disabled={!!revokingId}
-                  aria-busy={busy || undefined}
-                  aria-label={formatMessage(o.revokeAria, { client: resolved.label })}
-                  onClick={() => void handleRevoke(grant, resolved.label)}
-                >
-                  {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
-                  {o.revokeButton}
-                </button>
-              </span>
+              {isEditing ? null : (
+                <span className="pbauth-list__actions">
+                  {canRename ? (
+                    <button
+                      type="button"
+                      className="pbauth-button pbauth-button--secondary pbauth-oauth-rename"
+                      disabled={busyAny}
+                      aria-label={formatMessage(o.renameAria, { client: displayName })}
+                      title={o.renameButton}
+                      onClick={() => {
+                        setMessage(null);
+                        setEditingId(grant.id);
+                      }}
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="16"
+                        height="16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                      </svg>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="pbauth-button pbauth-button--secondary pbauth-oauth-revoke"
+                    disabled={busyAny}
+                    aria-busy={busy || undefined}
+                    aria-label={formatMessage(o.revokeAria, { client: displayName })}
+                    onClick={() => void handleRevoke(grant, displayName)}
+                  >
+                    {busy ? <span className="pbauth-spinner" aria-hidden="true" /> : null}
+                    {o.revokeButton}
+                  </button>
+                </span>
+              )}
             </li>
           );
         })}

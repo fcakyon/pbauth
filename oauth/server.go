@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
@@ -365,6 +367,7 @@ func (s *Server) Mount(se *core.ServeEvent) error {
 		grantsGroup.POST("/device/consent", s.handleDeviceConsent)
 	}
 	grantsGroup.GET("/grants", s.handleListGrants)
+	grantsGroup.PATCH("/grants/{id}", s.handleRenameGrant)
 	grantsGroup.DELETE("/grants/{id}", s.handleRevokeGrant)
 
 	return nil
@@ -1423,10 +1426,10 @@ func (s *Server) issueGrant(tx core.App, request *core.Record, client *resolvedC
 
 	clientName := cmp.Or(request.GetString("client_name"), client.ClientName)
 	allowRefresh := !slices.Contains(client.GrantTypes, GrantTypeDeviceCode) || slices.Contains(client.GrantTypes, "refresh_token")
-	return s.saveGrant(tx, client.ClientID, clientName, userRec.Id, request.GetString("resource"), scopes, allowRefresh)
+	return s.saveGrant(tx, client.ClientID, clientName, request.GetString("label"), userRec.Id, request.GetString("resource"), scopes, allowRefresh)
 }
 
-func (s *Server) saveGrant(tx core.App, clientID, clientName, userID, resource string, scopes []string, allowRefresh bool) (tokenOutcome, error) {
+func (s *Server) saveGrant(tx core.App, clientID, clientName, label, userID, resource string, scopes []string, allowRefresh bool) (tokenOutcome, error) {
 	accessToken := s.tokenPrefix + "at_" + randomHex(32)
 	var refreshToken string
 	tokenID := "grant_" + randomHex(16)
@@ -1449,6 +1452,7 @@ func (s *Server) saveGrant(tx core.App, clientID, clientName, userID, resource s
 	}
 	tokRec.Set("client_id", clientID)
 	tokRec.Set("client_name", clientName)
+	tokRec.Set("label", label)
 	tokRec.Set("user", userID)
 	tokRec.Set("resource", resource)
 	tokRec.Set("scopes", scopes)
@@ -1764,6 +1768,9 @@ func (s *Server) handleListGrants(r *core.RequestEvent) error {
 			"access_expires": rec.GetDateTime("access_expires").Time().UTC().Format(time.RFC3339),
 			"created":        rec.GetDateTime("created").Time().UTC().Format(time.RFC3339),
 		}
+		if label := rec.GetString("label"); label != "" {
+			grant["label"] = label
+		}
 		if clientHost != "" {
 			grant["client_host"] = clientHost
 		}
@@ -1778,6 +1785,86 @@ func (s *Server) handleListGrants(r *core.RequestEvent) error {
 	return r.JSON(http.StatusOK, map[string]any{"grants": grants})
 }
 
+func isDisallowedLabelRune(r rune) bool {
+	return unicode.IsControl(r) ||
+		r == 0xFEFF ||
+		r == 0x061C || r == 0x200E || r == 0x200F ||
+		(r >= 0x202A && r <= 0x202E) ||
+		(r >= 0x2066 && r <= 0x2069)
+}
+
+func normalizeGrantLabel(raw string) (string, error) {
+	for _, r := range raw {
+		if isDisallowedLabelRune(r) {
+			return "", errors.New("label must not contain control or formatting characters")
+		}
+	}
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > 80 {
+		return "", errors.New("label must be 80 characters or fewer")
+	}
+	return trimmed, nil
+}
+
+func (s *Server) updateUserGrant(userID, grantID string, mutate func(*core.Record) (ok, changed bool)) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.app.FindFirstRecordByData(s.collections.Tokens, "token_id", grantID)
+	if err != nil || rec.GetString("user") != userID {
+		return false, nil
+	}
+	ok, changed := mutate(rec)
+	if !ok || !changed {
+		return ok, nil
+	}
+	return true, s.app.Save(rec)
+}
+
+func (s *Server) handleRenameGrant(r *core.RequestEvent) error {
+	if !s.isAuthorizedUser(r.Auth) {
+		return r.JSON(http.StatusForbidden, oauthErrorBody("access_denied", "authorized user session required"))
+	}
+	if !s.spend("grant-rename:"+r.Auth.Id, 60) {
+		return r.JSON(http.StatusTooManyRequests, oauthErrorBody("temporarily_unavailable", "too many rename requests"))
+	}
+	grantID := strings.TrimSpace(r.Request.PathValue("id"))
+	if grantID == "" {
+		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", "grant id is required"))
+	}
+	var req struct {
+		Label *string `json:"label"`
+	}
+	r.Request.Body = http.MaxBytesReader(r.Response, r.Request.Body, 4096)
+	if err := r.BindBody(&req); err != nil {
+		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", "invalid request body"))
+	}
+	if req.Label == nil {
+		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", "label is required"))
+	}
+	label, err := normalizeGrantLabel(*req.Label)
+	if err != nil {
+		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", err.Error()))
+	}
+
+	found, saveErr := s.updateUserGrant(r.Auth.Id, grantID, func(rec *core.Record) (bool, bool) {
+		if rec.GetBool("revoked") {
+			return false, false
+		}
+		if rec.GetString("label") == label {
+			return true, false
+		}
+		rec.Set("label", label)
+		return true, true
+	})
+	if !found {
+		return r.JSON(http.StatusNotFound, oauthErrorBody("not_found", "grant not found"))
+	}
+	if saveErr != nil {
+		return r.JSON(http.StatusInternalServerError, oauthErrorBody("server_error", "failed to rename grant"))
+	}
+	return r.JSON(http.StatusOK, map[string]any{"id": grantID, "label": label})
+}
+
 func (s *Server) handleRevokeGrant(r *core.RequestEvent) error {
 	if !s.isAuthorizedUser(r.Auth) {
 		return r.JSON(http.StatusForbidden, oauthErrorBody("access_denied", "authorized user session required"))
@@ -1786,18 +1873,19 @@ func (s *Server) handleRevokeGrant(r *core.RequestEvent) error {
 	if grantID == "" {
 		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", "grant id is required"))
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
-	rec, err := s.app.FindFirstRecordByData(s.collections.Tokens, "token_id", grantID)
-	if err != nil || rec == nil || rec.GetString("user") != r.Auth.Id {
+	found, saveErr := s.updateUserGrant(r.Auth.Id, grantID, func(rec *core.Record) (bool, bool) {
+		if rec.GetBool("revoked") {
+			return true, false
+		}
+		rec.Set("revoked", true)
+		return true, true
+	})
+	if !found {
 		return r.JSON(http.StatusNotFound, oauthErrorBody("not_found", "grant not found"))
 	}
-	if !rec.GetBool("revoked") {
-		rec.Set("revoked", true)
-		if err := s.app.Save(rec); err != nil {
-			return r.JSON(http.StatusInternalServerError, oauthErrorBody("server_error", "failed to revoke grant"))
-		}
+	if saveErr != nil {
+		return r.JSON(http.StatusInternalServerError, oauthErrorBody("server_error", "failed to revoke grant"))
 	}
 	return r.JSON(http.StatusOK, map[string]any{"revoked": true, "id": grantID})
 }

@@ -1529,10 +1529,20 @@ a.pbauth-button {
   margin-block-start: 2px;
 }
 
+.pbauth-oauth-grant .pbauth-list__name {
+  overflow-wrap: anywhere;
+}
+
+.pbauth-oauth-grant .pbauth-list__detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .pbauth-oauth-grant__title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-inline-size: 0;
   gap: 2px 8px;
 }
 
@@ -1551,6 +1561,40 @@ a.pbauth-button {
 .pbauth-oauth-grant__scope + .pbauth-oauth-grant__scope::before {
   content: "·";
   margin-inline: 6px;
+}
+
+.pbauth-oauth-rename {
+  inline-size: 44px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+}
+
+.pbauth-oauth-rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 4px;
+}
+
+.pbauth-oauth-rename-input {
+  flex: 1 1 180px;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding-block: 6px;
+}
+
+.pbauth-oauth-rename-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pbauth-oauth-rename-action {
+  block-size: auto;
+  min-block-size: 44px;
 }
 
 .pbauth-oauth-revoke {
