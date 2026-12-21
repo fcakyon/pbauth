@@ -157,6 +157,7 @@ func handleOAuthStart(e *core.RequestEvent, cfg Config) error {
 		if wantsJSON(e.Request) {
 			return e.InternalServerError("Failed to initialize sign-in provider.", err)
 		}
+		authFailure("error", "provider_init")
 		return redirectError(e, returnTo, "failed", canonical)
 	}
 
@@ -260,6 +261,9 @@ func handleSameTabOAuthRedirect(e *core.RequestEvent) error {
 	}
 
 	if errParam != "" || strings.TrimSpace(code) == "" {
+		if errParam == "server_error" || errParam == "temporarily_unavailable" {
+			authFailure("warn", "provider_unavailable")
+		}
 		return redirectError(e, tx.ReturnTo, mapOAuthErrorReason(errParam), tx.CanonicalProvider)
 	}
 
@@ -460,6 +464,12 @@ func mapOAuthErrorReason(raw string) string {
 	default:
 		return "failed"
 	}
+}
+
+func authFailure(level, code string) {
+	_ = json.NewEncoder(os.Stderr).Encode(map[string]any{
+		"openship": "application.failure", "level": level, "journey": "pbauth", "code": code,
+	})
 }
 
 func redirectError(e *core.RequestEvent, returnTo, reason, provider string) error {
