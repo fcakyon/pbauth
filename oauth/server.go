@@ -81,13 +81,12 @@ type resolvedClient struct {
 }
 
 type tokenOutcome struct {
-	status      int
-	errBody     map[string]any
-	grant       *core.Record
-	access      string
-	refresh     string
-	remaining   time.Duration
-	omitRefresh bool
+	status    int
+	errBody   map[string]any
+	grant     *core.Record
+	access    string
+	refresh   string
+	remaining time.Duration
 }
 
 // Server implements a PocketBase-backed OAuth 2.1 Authorization Server, RFC 9728 Protected Resource
@@ -106,6 +105,7 @@ type Server struct {
 	scopes        []Scope
 	defaultScopes []string
 	predefined    map[string]ClientMetadata
+	deviceClients map[string]*resolvedClient
 	cimdClient    *http.Client
 	jwksClient    *http.Client
 
@@ -153,6 +153,20 @@ func NewServer(app core.App, cfg Config) *Server {
 		predefined = DefaultMCPClients()
 	}
 
+	// Only explicitly configured public clients may initiate device authorization.
+	var deviceClients map[string]*resolvedClient
+	if c.DeviceVerificationPath != "" {
+		deviceClients = make(map[string]*resolvedClient)
+		for id, meta := range predefined {
+			if id == "" || id != meta.ClientID || !slices.Contains(meta.GrantTypes, GrantTypeDeviceCode) {
+				continue
+			}
+			client := metadataToResolvedClient(meta, false)
+			if client.TokenEndpointAuthMethod == "none" {
+				deviceClients[id] = client
+			}
+		}
+	}
 	scopes := slices.Clone(c.Scopes)
 	if len(scopes) == 0 {
 		scopes = []Scope{{
@@ -212,6 +226,7 @@ func NewServer(app core.App, cfg Config) *Server {
 		scopes:        scopes,
 		defaultScopes: defaults,
 		predefined:    predefined,
+		deviceClients: deviceClients,
 		cimdClient:    cimdHTTP,
 		jwksClient:    jwksHTTP,
 		jwks:          make(map[string]cachedJWKS),
@@ -243,6 +258,12 @@ func (s *Server) Mount(se *core.ServeEvent) error {
 	}
 	if err := EnsureCollections(se.App, s.collections); err != nil {
 		return err
+	}
+
+	if s.cfg.DeviceVerificationPath != "" {
+		if err := s.ensureDeviceCodes(se.App); err != nil {
+			return err
+		}
 	}
 
 	cronID := "pbauth_oauth_cleanup_" + sanitizeIndexSegment(s.collections.Tokens)
@@ -319,6 +340,9 @@ func (s *Server) Mount(se *core.ServeEvent) error {
 	}
 	g.GET("/request", s.handleRequest)
 	g.POST("/consent", s.handleConsent).Bind(apis.RequireAuth(s.collections.Users))
+	if s.cfg.EnableUserInfo {
+		mountCORSGet(s.routePrefix+"/userinfo", s.handleUserInfo)
+	}
 	g.POST("/token", s.handleToken)
 	g.OPTIONS("/token", func(r *core.RequestEvent) error {
 		writeCORSPreflight(r.Response, "POST, OPTIONS")
@@ -336,6 +360,10 @@ func (s *Server) Mount(se *core.ServeEvent) error {
 		r.Response.Header().Set("Vary", "Authorization")
 		return r.Next()
 	})
+	if s.cfg.DeviceVerificationPath != "" {
+		g.POST("/device_authorization", s.handleDeviceAuthorization)
+		grantsGroup.POST("/device/consent", s.handleDeviceConsent)
+	}
 	grantsGroup.GET("/grants", s.handleListGrants)
 	grantsGroup.DELETE("/grants/{id}", s.handleRevokeGrant)
 
@@ -438,21 +466,30 @@ func (s *Server) AuthorizationServerMetadata() map[string]any {
 	if s.cfg.EnterpriseAuth != nil {
 		grantTypes = append(grantTypes, GrantTypeJWTBearer)
 	}
+	if s.cfg.DeviceVerificationPath != "" {
+		grantTypes = append(grantTypes, GrantTypeDeviceCode)
+	}
 
 	doc := map[string]any{
-		"issuer":                                     base,
-		"authorization_endpoint":                     s.AuthorizeURL(),
-		"token_endpoint":                             base + s.routePrefix + "/token",
-		"revocation_endpoint":                        base + s.routePrefix + "/revoke",
-		"revocation_endpoint_auth_methods_supported": []string{"none"},
-		"scopes_supported":                           scopes,
-		"response_types_supported":                   []string{"code"},
-		"response_modes_supported":                   []string{"query"},
-		"grant_types_supported":                      grantTypes,
-		"token_endpoint_auth_methods_supported":      []string{"none"},
-		"code_challenge_methods_supported":           []string{"S256"},
-		"client_id_metadata_document_supported":      true,
+		"issuer":                 base,
+		"authorization_endpoint": s.AuthorizeURL(),
+		"token_endpoint":         base + s.routePrefix + "/token",
+		"revocation_endpoint":    base + s.routePrefix + "/revoke",
+		"revocation_endpoint_auth_methods_supported":     []string{"none"},
+		"scopes_supported":                               scopes,
+		"response_types_supported":                       []string{"code"},
+		"response_modes_supported":                       []string{"query"},
+		"grant_types_supported":                          grantTypes,
+		"token_endpoint_auth_methods_supported":          []string{"none"},
+		"code_challenge_methods_supported":               []string{"S256"},
+		"client_id_metadata_document_supported":          true,
 		"authorization_response_iss_parameter_supported": true,
+	}
+	if s.cfg.DeviceVerificationPath != "" {
+		doc["device_authorization_endpoint"] = base + s.routePrefix + "/device_authorization"
+	}
+	if s.cfg.EnableUserInfo {
+		doc["userinfo_endpoint"] = base + s.routePrefix + "/userinfo"
 	}
 	if s.dcrEnabled {
 		doc["registration_endpoint"] = base + s.routePrefix + "/register"
@@ -539,6 +576,11 @@ func (s *Server) Cleanup() error {
 		if _, err := tx.DB().Delete(s.collections.JTIs, dbx.NewExp("expires < {:now}",
 			dbx.Params{"now": now})).Execute(); err != nil {
 			return err
+		}
+		if s.cfg.DeviceVerificationPath != "" {
+			if _, err := tx.DB().Delete(s.deviceCollection(), dbx.NewExp("expires < {:now}", dbx.Params{"now": now})).Execute(); err != nil {
+				return err
+			}
 		}
 		clientCleanupSQL := fmt.Sprintf(
 			"is_predefined = FALSE AND ((is_cimd = FALSE AND created < {:cutoff}) OR (is_cimd = TRUE AND (cimd_fetched_at < {:cutoff} OR (cimd_fetched_at = '' AND created < {:cutoff})))) AND client_id NOT IN (SELECT client_id FROM {{%s}}) AND client_id NOT IN (SELECT client_id FROM {{%s}} WHERE expires >= {:now})",
@@ -788,6 +830,9 @@ func (s *Server) validateAuthorizeParams(
 		return nil, nil, "invalid_request", "redirect_uri does not match any registered redirect URI for this client"
 	}
 
+	if slices.Contains(client.GrantTypes, GrantTypeDeviceCode) && !slices.Contains(client.GrantTypes, "authorization_code") {
+		return nil, nil, "unauthorized_client", "client has no authorization code grant"
+	}
 	// Client identity and redirect_uri are verified, so subsequent errors may return a "back" redirect.
 	if responseType != "" && responseType != "code" {
 		return nil, client, "unsupported_response_type", "response_type must be code"
@@ -805,7 +850,7 @@ func (s *Server) validateAuthorizeParams(
 		return nil, client, "invalid_target", err.Error()
 	}
 
-	scopes, err := s.parseAndValidateScopes(scopeStr, s.defaultScopes)
+	scopes, err := s.clientScopes(client, scopeStr)
 	if err != nil {
 		return nil, client, "invalid_scope", err.Error()
 	}
@@ -960,6 +1005,21 @@ func (s *Server) parseAndValidateScopes(scopeStr string, fallback []string) ([]s
 		return slices.Clone(fallback), nil
 	}
 	return out, nil
+}
+
+// A device client's configured scope limit also applies when it uses browser sign-in.
+func (s *Server) clientScopes(client *resolvedClient, raw string) ([]string, error) {
+	scopes, err := s.parseAndValidateScopes(raw, s.defaultScopes)
+	if err != nil || client.Scope == "" || !slices.Contains(client.GrantTypes, GrantTypeDeviceCode) {
+		return scopes, err
+	}
+	allowed := strings.Fields(client.Scope)
+	for _, scope := range scopes {
+		if !slices.Contains(allowed, scope) {
+			return nil, errors.New("scope not allowed for this client")
+		}
+	}
+	return scopes, nil
 }
 
 func (s *Server) buildAuthorizationErrorRedirect(redirectURI, errCode, errDesc, state string) string {
@@ -1227,6 +1287,9 @@ func (s *Server) handleToken(r *core.RequestEvent) error {
 		return nil
 	}
 	grantType := strings.TrimSpace(r.Request.Form.Get("grant_type"))
+	if grantType == GrantTypeDeviceCode && s.cfg.DeviceVerificationPath != "" {
+		return s.handleDeviceExchange(r)
+	}
 	if grantType == GrantTypeJWTBearer {
 		if s.cfg.EnterpriseAuth == nil {
 			writeCORSJSON(r.Response, http.StatusBadRequest, oauthErrorBody("unsupported_grant_type", "jwt-bearer grant is not enabled"))
@@ -1335,61 +1398,70 @@ func (s *Server) handleAuthorizationCodeExchange(r *core.RequestEvent, client *r
 			return nil
 		}
 
-		userRec, err := tx.FindRecordById(s.collections.Users, strings.TrimSpace(codeRec.GetString("user")))
-		if err != nil || !s.isAuthorizedUser(userRec) {
-			outcome = tokenOutcome{status: http.StatusBadRequest, errBody: oauthErrorBody("invalid_grant", "user is not authorized")}
-			return nil
-		}
-
-		var scopes []string
-		_ = codeRec.UnmarshalJSONField("scopes", &scopes)
-		if len(scopes) == 0 {
-			scopes = slices.Clone(s.defaultScopes)
-		}
-
-		accessToken := s.tokenPrefix + "at_" + randomHex(32)
-		refreshToken := s.tokenPrefix + "rt_" + randomHex(32)
-		tokenID := "grant_" + randomHex(16)
-
-		tokCol, err := tx.FindCollectionByNameOrId(s.collections.Tokens)
-		if err != nil {
+		outcome, err = s.issueGrant(tx, codeRec, client)
+		if err != nil || outcome.errBody != nil {
 			return err
 		}
-		now := time.Now().UTC()
+		codeRec.Set("token_id", outcome.grant.GetString("token_id"))
+		return tx.Save(codeRec)
+	})
+	return writeGrantOutcome(r, outcome, err)
+}
 
-		tokRec := core.NewRecord(tokCol)
-		tokRec.Set("token_id", tokenID)
-		tokRec.Set("access_token_hash", sha256Hex(accessToken))
+// issueGrant runs in the transaction that consumes the authorization.
+func (s *Server) issueGrant(tx core.App, request *core.Record, client *resolvedClient) (tokenOutcome, error) {
+	userRec, err := tx.FindRecordById(s.collections.Users, strings.TrimSpace(request.GetString("user")))
+	if err != nil || !s.isAuthorizedUser(userRec) {
+		return tokenOutcome{status: http.StatusBadRequest, errBody: oauthErrorBody("invalid_grant", "user is not authorized")}, nil
+	}
+
+	var scopes []string
+	_ = request.UnmarshalJSONField("scopes", &scopes)
+	if len(scopes) == 0 {
+		scopes = slices.Clone(s.defaultScopes)
+	}
+
+	clientName := cmp.Or(request.GetString("client_name"), client.ClientName)
+	allowRefresh := !slices.Contains(client.GrantTypes, GrantTypeDeviceCode) || slices.Contains(client.GrantTypes, "refresh_token")
+	return s.saveGrant(tx, client.ClientID, clientName, userRec.Id, request.GetString("resource"), scopes, allowRefresh)
+}
+
+func (s *Server) saveGrant(tx core.App, clientID, clientName, userID, resource string, scopes []string, allowRefresh bool) (tokenOutcome, error) {
+	accessToken := s.tokenPrefix + "at_" + randomHex(32)
+	var refreshToken string
+	tokenID := "grant_" + randomHex(16)
+
+	tokCol, err := tx.FindCollectionByNameOrId(s.collections.Tokens)
+	if err != nil {
+		return tokenOutcome{}, err
+	}
+	now := time.Now().UTC()
+
+	tokRec := core.NewRecord(tokCol)
+	tokRec.Set("token_id", tokenID)
+	tokRec.Set("access_token_hash", sha256Hex(accessToken))
+	if allowRefresh {
+		refreshToken = s.tokenPrefix + "rt_" + randomHex(32)
 		tokRec.Set("refresh_token_hash", sha256Hex(refreshToken))
-		tokRec.Set("prev_refresh_token_hash", "")
 		tokRec.Set("refresh_token_history", []string{})
 		tokRec.Set("grant_secret", randomHex(32))
-		tokRec.Set("client_id", client.ClientID)
-		tokRec.Set("client_name", cmp.Or(codeRec.GetString("client_name"), client.ClientName))
-		tokRec.Set("user", codeRec.GetString("user"))
-		tokRec.Set("resource", boundResource)
-		tokRec.Set("scopes", scopes)
-		tokRec.Set("access_expires", now.Add(s.cfg.AccessTokenTTL))
 		tokRec.Set("refresh_expires", now.Add(s.cfg.RefreshTokenTTL))
-		tokRec.Set("revoked", false)
-		if err := tx.Save(tokRec); err != nil {
-			return err
-		}
+	}
+	tokRec.Set("client_id", clientID)
+	tokRec.Set("client_name", clientName)
+	tokRec.Set("user", userID)
+	tokRec.Set("resource", resource)
+	tokRec.Set("scopes", scopes)
+	tokRec.Set("access_expires", now.Add(s.cfg.AccessTokenTTL))
+	tokRec.Set("revoked", false)
+	if err := tx.Save(tokRec); err != nil {
+		return tokenOutcome{}, err
+	}
 
-		codeRec.Set("token_id", tokenID)
-		if err := tx.Save(codeRec); err != nil {
-			return err
-		}
+	return tokenOutcome{grant: tokRec, access: accessToken, refresh: refreshToken, remaining: s.cfg.AccessTokenTTL}, nil
+}
 
-		outcome = tokenOutcome{
-			status:    http.StatusOK,
-			grant:     tokRec,
-			access:    accessToken,
-			refresh:   refreshToken,
-			remaining: s.cfg.AccessTokenTTL,
-		}
-		return nil
-	})
+func writeGrantOutcome(r *core.RequestEvent, outcome tokenOutcome, err error) error {
 	if err != nil {
 		writeCORSJSON(r.Response, http.StatusInternalServerError, oauthErrorBody("server_error", "failed to issue token"))
 		return nil
@@ -1398,7 +1470,7 @@ func (s *Server) handleAuthorizationCodeExchange(r *core.RequestEvent, client *r
 		writeCORSJSON(r.Response, outcome.status, outcome.errBody)
 		return nil
 	}
-	writeTokenResponse(r.Response, outcome.grant, outcome.access, outcome.refresh, outcome.remaining, false)
+	writeTokenResponse(r.Response, outcome.grant, outcome.access, outcome.refresh, outcome.remaining)
 	return nil
 }
 
@@ -1546,16 +1618,7 @@ func (s *Server) handleRefreshTokenExchange(r *core.RequestEvent, client *resolv
 		}
 		return nil
 	})
-	if err != nil {
-		writeCORSJSON(r.Response, http.StatusInternalServerError, oauthErrorBody("server_error", "failed to rotate token"))
-		return nil
-	}
-	if outcome.errBody != nil {
-		writeCORSJSON(r.Response, outcome.status, outcome.errBody)
-		return nil
-	}
-	writeTokenResponse(r.Response, outcome.grant, outcome.access, outcome.refresh, outcome.remaining, false)
-	return nil
+	return writeGrantOutcome(r, outcome, err)
 }
 
 func (s *Server) rotatedTokens(secret, rawRefresh string) (accessToken, refreshToken string) {
@@ -1567,7 +1630,7 @@ func (s *Server) rotatedTokens(secret, rawRefresh string) (accessToken, refreshT
 	return s.tokenPrefix + "at_" + derive("access"), s.tokenPrefix + "rt_" + derive("refresh")
 }
 
-func writeTokenResponse(w http.ResponseWriter, grant *core.Record, accessToken, refreshToken string, remaining time.Duration, omitRefresh bool) {
+func writeTokenResponse(w http.ResponseWriter, grant *core.Record, accessToken, refreshToken string, remaining time.Duration) {
 	var scopes []string
 	_ = grant.UnmarshalJSONField("scopes", &scopes)
 	payload := map[string]any{
@@ -1577,7 +1640,7 @@ func writeTokenResponse(w http.ResponseWriter, grant *core.Record, accessToken, 
 		"scope":        strings.Join(scopes, " "),
 		"resource":     grant.GetString("resource"),
 	}
-	if !omitRefresh && refreshToken != "" {
+	if refreshToken != "" {
 		payload["refresh_token"] = refreshToken
 	}
 	writeCORSJSON(w, http.StatusOK, payload)
@@ -1635,6 +1698,34 @@ func (s *Server) handleRevoke(r *core.RequestEvent) error {
 		return nil
 	}
 	writeCORSJSON(r.Response, http.StatusOK, map[string]any{"status": "ok"})
+	return nil
+}
+
+// handleUserInfo uses the same active grant and user policy as the protected resource.
+func (s *Server) handleUserInfo(r *core.RequestEvent) error {
+	r.Response.Header().Set("Cache-Control", "no-store")
+	r.Response.Header().Set("Pragma", "no-cache")
+	token, _ := extractBearerToken(r.Request.Header.Get("Authorization"))
+	info, err := s.VerifyAccessToken(r.Request.Context(), token, r.Request)
+	if err != nil {
+		r.Response.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		writeCORSJSON(r.Response, http.StatusUnauthorized, oauthErrorBody("invalid_token", "an active access token is required"))
+		return nil
+	}
+	if !info.HasScope("openid") {
+		r.Response.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="openid"`)
+		writeCORSJSON(r.Response, http.StatusForbidden, oauthErrorBody("insufficient_scope", "openid scope required"))
+		return nil
+	}
+	claims := map[string]any{"sub": info.UserID, "client_id": info.ClientID, "resource": info.Resource, "scope": strings.Join(info.Scopes, " ")}
+	if info.HasScope("email") {
+		claims["email"] = info.User.Email()
+		claims["email_verified"] = info.User.Verified()
+	}
+	if name := info.User.GetString("name"); name != "" && info.HasScope("profile") {
+		claims["name"] = name
+	}
+	writeCORSJSON(r.Response, 200, claims)
 	return nil
 }
 

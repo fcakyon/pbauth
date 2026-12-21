@@ -319,50 +319,10 @@ func (s *Server) handleJWTBearerGrant(r *core.RequestEvent) error {
 			return nil
 		}
 
-		tokCol, err := tx.FindCollectionByNameOrId(s.collections.Tokens)
-		if err != nil {
-			return err
-		}
-		accessToken := s.tokenPrefix + "at_" + randomHex(32)
-		tokenID := "grant_" + randomHex(16)
-
-		tokRec := core.NewRecord(tokCol)
-		tokRec.Set("token_id", tokenID)
-		tokRec.Set("access_token_hash", sha256Hex(accessToken))
-		tokRec.Set("refresh_token_hash", "")
-		tokRec.Set("prev_refresh_token_hash", "")
-		tokRec.Set("refresh_token_history", []string{})
-		tokRec.Set("grant_secret", randomHex(32))
-		tokRec.Set("client_id", client.ClientID)
-		tokRec.Set("client_name", client.ClientName)
-		tokRec.Set("user", userRec.Id)
-		tokRec.Set("resource", normJWTRes)
-		tokRec.Set("scopes", activeScopes)
-		tokRec.Set("access_expires", now.Add(s.cfg.AccessTokenTTL))
-		tokRec.Set("revoked", false)
-		if err := tx.Save(tokRec); err != nil {
-			return err
-		}
-
-		outcome = tokenOutcome{
-			status:      http.StatusOK,
-			grant:       tokRec,
-			access:      accessToken,
-			remaining:   s.cfg.AccessTokenTTL,
-			omitRefresh: true,
-		}
-		return nil
+		outcome, err = s.saveGrant(tx, client.ClientID, client.ClientName, userRec.Id, normJWTRes, activeScopes, false)
+		return err
 	})
-	if err != nil {
-		writeCORSJSON(r.Response, http.StatusInternalServerError, oauthErrorBody("server_error", "failed to issue jwt-bearer token"))
-		return nil
-	}
-	if outcome.errBody != nil {
-		writeCORSJSON(r.Response, outcome.status, outcome.errBody)
-		return nil
-	}
-	writeTokenResponse(r.Response, outcome.grant, outcome.access, "", outcome.remaining, true)
-	return nil
+	return writeGrantOutcome(r, outcome, err)
 }
 
 func (s *Server) boundJWTBearerScopes(formScope string, claims jwt.MapClaims, trusted *TrustedIssuer) ([]string, error) {

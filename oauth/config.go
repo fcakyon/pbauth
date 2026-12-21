@@ -36,6 +36,9 @@ const (
 	// DefaultMaxClientIDLen bounds client_id lengths.
 	DefaultMaxClientIDLen = 512
 
+	// GrantTypeDeviceCode is the RFC 8628 device authorization grant.
+	GrantTypeDeviceCode = "urn:ietf:params:oauth:grant-type:device_code"
+
 	// GrantTypeJWTBearer is the RFC 7523 / SEP-990 ID-JAG grant type.
 	GrantTypeJWTBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 	// IDJAGTokenType is the required JWT header typ for SEP-990 ID-JAG assertions.
@@ -243,6 +246,13 @@ type Config struct {
 	// AuthorizePath overrides the browser authorization_endpoint path advertised in ASM.
 	// Defaults to "<RoutePrefix>/authorize".
 	AuthorizePath string
+
+	// DeviceVerificationPath enables RFC 8628 for predefined public clients that list
+	// GrantTypeDeviceCode. The app serves the signed-in confirmation page at this path.
+	DeviceVerificationPath string
+
+	// EnableUserInfo exposes scoped identity claims for OAuth access tokens with openid.
+	EnableUserInfo bool
 
 	// ResourcePath is the primary protected resource path (for example "/mcp"). Defaults to "/mcp".
 	ResourcePath string
