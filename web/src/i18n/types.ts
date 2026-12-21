@@ -209,7 +209,7 @@ export type PBOAuthMessages = {
   /** Accessible name of a snippet copy button, with `{client}` as the app name. */
   copySetupLabel: string;
   mcpClientTabsLabel: string;
-  addToClaudeButton: string;
+  addToClientButton: string;
   openChatGPTPluginsButton: string;
   chatgptHint: string;
   publicHttpsRequiredNote: string;
