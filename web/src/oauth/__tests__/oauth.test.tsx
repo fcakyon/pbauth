@@ -681,15 +681,25 @@ describe("ConnectedApps", () => {
     fireEvent.change(editInput, { target: { value: "  akyon-server  " } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("akyon-server")).toBeTruthy();
+    expect(fake.send).toHaveBeenCalledWith("/oauth/grants/g1", {
+      method: "PATCH",
+      body: { label: "  akyon-server  " },
+      requestKey: null,
+    });
     expect(screen.getByText("AlCode Connect Command line")).toBeTruthy();
     expect(onRename).toHaveBeenCalledWith("g1", "akyon-server");
     expect(screen.getByRole("status").textContent).toContain("Renamed to akyon-server.");
 
     failRename = true;
     fireEvent.click(screen.getByRole("button", { name: "Rename akyon-server" }));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "broken" } });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "\takyon-server\t" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Label too long");
+    expect(fake.send).toHaveBeenCalledWith("/oauth/grants/g1", {
+      method: "PATCH",
+      body: { label: "\takyon-server\t" },
+      requestKey: null,
+    });
     const retryInput = screen.getByRole("textbox");
     expect(document.activeElement).toBe(retryInput);
     fireEvent.keyDown(retryInput, { key: "Escape" });

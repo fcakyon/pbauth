@@ -1529,10 +1529,15 @@ a.pbauth-button {
   margin-block-start: 2px;
 }
 
+.pbauth-oauth-grant .pbauth-list__name {
+  overflow-wrap: anywhere;
+}
+
 .pbauth-oauth-grant__title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-inline-size: 0;
   gap: 2px 8px;
 }
 

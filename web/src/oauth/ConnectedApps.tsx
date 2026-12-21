@@ -96,6 +96,7 @@ function GrantRenameForm({
         ref={inputRef}
         className="pbauth-input pbauth-oauth-rename-input"
         type="text"
+        dir="auto"
         value={draft}
         disabled={saving}
         aria-label={inputLabel}
@@ -309,7 +310,7 @@ export function ConnectedApps({
       <ul className="pbauth-list" aria-labelledby={`${id}-title`} ref={listRef}>
         {load.grants.map((grant) => {
           const resolved = resolveVerifiedClient(grant);
-          const customLabel = grant.label?.trim() ?? "";
+          const customLabel = grant.label ?? "";
           const displayName = customLabel || resolved.label;
           const isEditing = editingId === grant.id;
           const busy = revokingId === grant.id;

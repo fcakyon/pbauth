@@ -1,7 +1,6 @@
 import { en } from "./locales/en";
 import type {
   PBAuthLocaleInput,
-  PBAuthLocalePack,
   PBAuthMessages,
   PBAuthPartialLocalePack,
   PBOAuthMessages,
@@ -39,7 +38,7 @@ function normalizePack(pack: PBAuthPartialLocalePack): ResolvedPBAuthLocale {
  * registerLocale registers a custom or partial locale pack by its code (e.g. "tr", "pt-BR"),
  * merging any omitted message keys onto the English fallback.
  */
-export function registerLocale(pack: PBAuthPartialLocalePack): PBAuthLocalePack {
+export function registerLocale(pack: PBAuthPartialLocalePack): ResolvedPBAuthLocale {
   const merged = normalizePack(pack);
   REGISTRY.set(merged.code, merged);
   return merged;

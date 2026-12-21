@@ -468,6 +468,7 @@ func TestDCRRequestConsentCodeExchangeSmartScopesAndRevocation(t *testing.T) {
 	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{}, http.StatusBadRequest)
 	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "\nWork"}, http.StatusBadRequest)
 	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "Work\u202E"}, http.StatusBadRequest)
+	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "\uFEFF"}, http.StatusBadRequest)
 	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": "bad\nlabel"}, http.StatusBadRequest)
 	doJSONReq(t, h, http.MethodPatch, "/oauth/grants/"+grantID, tok1, map[string]any{"label": strings.Repeat("a", 81)}, http.StatusBadRequest)
 	// User 1 can rename, re-save idempotently, and clear own grant label

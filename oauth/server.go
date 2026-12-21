@@ -1787,6 +1787,7 @@ func (s *Server) handleListGrants(r *core.RequestEvent) error {
 
 func isDisallowedLabelRune(r rune) bool {
 	return unicode.IsControl(r) ||
+		r == 0xFEFF ||
 		r == 0x061C || r == 0x200E || r == 0x200F ||
 		(r >= 0x202A && r <= 0x202E) ||
 		(r >= 0x2066 && r <= 0x2069)
@@ -1805,12 +1806,18 @@ func normalizeGrantLabel(raw string) (string, error) {
 	return trimmed, nil
 }
 
-func (s *Server) findUserGrant(userID, grantID string) (*core.Record, bool) {
+func (s *Server) updateUserGrant(userID, grantID string, mutate func(*core.Record) (ok, changed bool)) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	rec, err := s.app.FindFirstRecordByData(s.collections.Tokens, "token_id", grantID)
 	if err != nil || rec.GetString("user") != userID {
-		return nil, false
+		return false, nil
 	}
-	return rec, true
+	ok, changed := mutate(rec)
+	if !ok || !changed {
+		return ok, nil
+	}
+	return true, s.app.Save(rec)
 }
 
 func (s *Server) handleRenameGrant(r *core.RequestEvent) error {
@@ -1839,19 +1846,19 @@ func (s *Server) handleRenameGrant(r *core.RequestEvent) error {
 		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", err.Error()))
 	}
 
-	s.mu.Lock()
-	rec, ok := s.findUserGrant(r.Auth.Id, grantID)
-	if !ok || rec.GetBool("revoked") {
-		s.mu.Unlock()
+	found, saveErr := s.updateUserGrant(r.Auth.Id, grantID, func(rec *core.Record) (bool, bool) {
+		if rec.GetBool("revoked") {
+			return false, false
+		}
+		if rec.GetString("label") == label {
+			return true, false
+		}
+		rec.Set("label", label)
+		return true, true
+	})
+	if !found {
 		return r.JSON(http.StatusNotFound, oauthErrorBody("not_found", "grant not found"))
 	}
-	var saveErr error
-	if rec.GetString("label") != label {
-		rec.Set("label", label)
-		saveErr = s.app.Save(rec)
-	}
-	s.mu.Unlock()
-
 	if saveErr != nil {
 		return r.JSON(http.StatusInternalServerError, oauthErrorBody("server_error", "failed to rename grant"))
 	}
@@ -1867,19 +1874,16 @@ func (s *Server) handleRevokeGrant(r *core.RequestEvent) error {
 		return r.JSON(http.StatusBadRequest, oauthErrorBody("invalid_request", "grant id is required"))
 	}
 
-	s.mu.Lock()
-	rec, ok := s.findUserGrant(r.Auth.Id, grantID)
-	if !ok {
-		s.mu.Unlock()
+	found, saveErr := s.updateUserGrant(r.Auth.Id, grantID, func(rec *core.Record) (bool, bool) {
+		if rec.GetBool("revoked") {
+			return true, false
+		}
+		rec.Set("revoked", true)
+		return true, true
+	})
+	if !found {
 		return r.JSON(http.StatusNotFound, oauthErrorBody("not_found", "grant not found"))
 	}
-	var saveErr error
-	if !rec.GetBool("revoked") {
-		rec.Set("revoked", true)
-		saveErr = s.app.Save(rec)
-	}
-	s.mu.Unlock()
-
 	if saveErr != nil {
 		return r.JSON(http.StatusInternalServerError, oauthErrorBody("server_error", "failed to revoke grant"))
 	}
