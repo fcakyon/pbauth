@@ -216,7 +216,6 @@ export type PBOAuthMessages = {
   snippetHintVSCode: string;
   snippetHintGrokBuild: string;
   snippetHintAntigravity: string;
-  snippetHintT3Code: string;
 };
 
 export type PBAuthLocalePack = {

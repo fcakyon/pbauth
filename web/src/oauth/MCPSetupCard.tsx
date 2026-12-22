@@ -44,7 +44,8 @@ async function copyToClipboard(text: string): Promise<boolean> {
 
 /**
  * MCPSetupCard renders a copyable MCP server URL above a client switcher with official logos: an install link for
- * Claude, ChatGPT, VS Code and Grok Build, and a copyable command or config for every client but Claude and ChatGPT.
+ * Claude, ChatGPT, VS Code, Grok Build and AlCode, and a copyable command or config for every client but Claude, ChatGPT
+ * and AlCode.
  */
 export function MCPSetupCard({
   mcpUrl,
@@ -85,6 +86,10 @@ export function MCPSetupCard({
     "grok-build": {
       href: `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(slug)}&config=${encodeURIComponent(grokBuildConfig)}`,
     },
+    // AlCode is a fork of T3 Code and kept its `t3code://` scheme
+    alcode: {
+      href: `t3code://mcp/install?name=${encodeURIComponent(slug)}&url=${encodeURIComponent(mcpUrl)}`,
+    },
   };
   const installLink = installLinks[selected];
   // An app's own scheme opens the installed app, so it stays in this tab and works with a local URL
@@ -104,10 +109,6 @@ export function MCPSetupCard({
       code: JSON.stringify({ mcpServers: { [slug]: grokBuildServer } }, null, 2),
     },
     antigravity: { hint: o.snippetHintAntigravity, code: `agy mcp add ${slug} "${mcpUrl}"` },
-    "t3-code": {
-      hint: o.snippetHintT3Code,
-      code: JSON.stringify({ name: slug, server: { url: mcpUrl } }, null, 2),
-    },
   };
   const snippet = snippets[selected];
 

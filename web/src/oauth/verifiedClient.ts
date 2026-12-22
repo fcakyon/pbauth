@@ -25,7 +25,7 @@ export const CLIENT_LABELS: Readonly<Record<MCPClientId, string>> = {
   vscode: "VS Code",
   "grok-build": "Grok Build",
   antigravity: "Antigravity",
-  "t3-code": "T3 Code",
+  alcode: "AlCode",
 };
 
 export type VerifiedClientInfo = {

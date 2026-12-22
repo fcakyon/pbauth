@@ -93,7 +93,7 @@ export const MCP_CLIENTS = [
   "vscode",
   "grok-build",
   "antigravity",
-  "t3-code",
+  "alcode",
 ] as const;
 
 export type MCPClientId = (typeof MCP_CLIENTS)[number];
