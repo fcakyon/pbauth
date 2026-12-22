@@ -2,6 +2,7 @@ import type PocketBase from "pocketbase";
 import { ClientResponseError, type RecordModel } from "pocketbase";
 import { createPBAuthClient } from "../client";
 import { errorMessage } from "../errors";
+import { normalizePrefix } from "./prefix";
 import type {
   AuthorizeRequestInfo,
   ConsentInput,
@@ -12,8 +13,6 @@ import type {
   PBOAuthClient,
   PBOAuthClientOptions,
 } from "./types";
-
-export const DEFAULT_OAUTH_ROUTE_PREFIX = "/oauth";
 
 export class PBOAuthError extends Error {
   readonly status: number;
@@ -27,13 +26,6 @@ export class PBOAuthError extends Error {
     this.code = code;
     this.back = back;
   }
-}
-
-function normalizePrefix(raw?: string): string {
-  const trimmed = (raw ?? DEFAULT_OAUTH_ROUTE_PREFIX).trim();
-  if (!trimmed || trimmed === "/") return "";
-  const withSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return withSlash.replace(/\/+$/, "");
 }
 
 function toOAuthError(error: unknown, fallback: string): PBOAuthError {

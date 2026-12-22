@@ -1401,7 +1401,7 @@ func (s *Server) handleAuthorizationCodeExchange(r *core.RequestEvent, client *r
 			return nil
 		}
 
-		outcome, err = s.issueGrant(tx, codeRec, client)
+		outcome, err = s.issueGrant(tx, codeRec, client, rawCode)
 		if err != nil || outcome.errBody != nil {
 			return err
 		}
@@ -1412,7 +1412,7 @@ func (s *Server) handleAuthorizationCodeExchange(r *core.RequestEvent, client *r
 }
 
 // issueGrant runs in the transaction that consumes the authorization.
-func (s *Server) issueGrant(tx core.App, request *core.Record, client *resolvedClient) (tokenOutcome, error) {
+func (s *Server) issueGrant(tx core.App, request *core.Record, client *resolvedClient, credential string) (tokenOutcome, error) {
 	userRec, err := tx.FindRecordById(s.collections.Users, strings.TrimSpace(request.GetString("user")))
 	if err != nil || !s.isAuthorizedUser(userRec) {
 		return tokenOutcome{status: http.StatusBadRequest, errBody: oauthErrorBody("invalid_grant", "user is not authorized")}, nil
@@ -1426,12 +1426,13 @@ func (s *Server) issueGrant(tx core.App, request *core.Record, client *resolvedC
 
 	clientName := cmp.Or(request.GetString("client_name"), client.ClientName)
 	allowRefresh := !slices.Contains(client.GrantTypes, GrantTypeDeviceCode) || slices.Contains(client.GrantTypes, "refresh_token")
-	return s.saveGrant(tx, client.ClientID, clientName, request.GetString("label"), userRec.Id, request.GetString("resource"), scopes, allowRefresh)
+	return s.saveGrant(tx, client.ClientID, clientName, request.GetString("label"), userRec.Id, request.GetString("resource"), scopes, allowRefresh, credential)
 }
 
-func (s *Server) saveGrant(tx core.App, clientID, clientName, label, userID, resource string, scopes []string, allowRefresh bool) (tokenOutcome, error) {
-	accessToken := s.tokenPrefix + "at_" + randomHex(32)
-	var refreshToken string
+// saveGrant derives the tokens from the redeemed credential, so a lost response can be repeated without storing them.
+func (s *Server) saveGrant(tx core.App, clientID, clientName, label, userID, resource string, scopes []string, allowRefresh bool, credential string) (tokenOutcome, error) {
+	secret := randomHex(32)
+	accessToken, refreshToken := s.deriveTokens(secret, credential)
 	tokenID := "grant_" + randomHex(16)
 
 	tokCol, err := tx.FindCollectionByNameOrId(s.collections.Tokens)
@@ -1443,12 +1444,13 @@ func (s *Server) saveGrant(tx core.App, clientID, clientName, label, userID, res
 	tokRec := core.NewRecord(tokCol)
 	tokRec.Set("token_id", tokenID)
 	tokRec.Set("access_token_hash", sha256Hex(accessToken))
+	tokRec.Set("grant_secret", secret)
 	if allowRefresh {
-		refreshToken = s.tokenPrefix + "rt_" + randomHex(32)
 		tokRec.Set("refresh_token_hash", sha256Hex(refreshToken))
 		tokRec.Set("refresh_token_history", []string{})
-		tokRec.Set("grant_secret", randomHex(32))
 		tokRec.Set("refresh_expires", now.Add(s.cfg.RefreshTokenTTL))
+	} else {
+		refreshToken = ""
 	}
 	tokRec.Set("client_id", clientID)
 	tokRec.Set("client_name", clientName)
@@ -1495,24 +1497,14 @@ func (s *Server) handleRefreshTokenExchange(r *core.RequestEvent, client *resolv
 	var outcome tokenOutcome
 	err := s.app.RunInTransaction(func(tx core.App) error {
 		if replayedRec, err := tx.FindFirstRecordByData(s.collections.Tokens, "prev_refresh_token_hash", refreshHash); err == nil && replayedRec != nil {
-			secret := replayedRec.GetString("grant_secret")
 			rotatedAt := replayedRec.GetDateTime("rotated_at").Time()
-			remaining := replayedRec.GetDateTime("access_expires").Time().Sub(now)
 			grace := s.cfg.RefreshReplayGrace
-			if !replayedRec.GetBool("revoked") && replayedRec.GetString("client_id") == client.ClientID &&
-				secret != "" && grace > 0 && !rotatedAt.IsZero() && now.Sub(rotatedAt) <= grace &&
+			if replayedRec.GetString("client_id") == client.ClientID &&
+				grace > 0 && !rotatedAt.IsZero() && now.Sub(rotatedAt) <= grace &&
 				!now.After(replayedRec.GetDateTime("refresh_expires").Time()) &&
 				s.matchesRequestedResource(requestedResource, replayedRec.GetString("resource")) {
-				userRec, err := tx.FindRecordById(s.collections.Users, replayedRec.GetString("user"))
-				if err == nil && s.isAuthorizedUser(userRec) {
-					accessToken, refreshToken := s.rotatedTokens(secret, rawRefresh)
-					outcome = tokenOutcome{
-						status:    http.StatusOK,
-						grant:     replayedRec,
-						access:    accessToken,
-						refresh:   refreshToken,
-						remaining: remaining,
-					}
+				if replayed, ok := s.replayGrant(tx, replayedRec, rawRefresh); ok {
+					outcome = replayed
 					return nil
 				}
 			}
@@ -1600,7 +1592,7 @@ func (s *Server) handleRefreshTokenExchange(r *core.RequestEvent, client *resolv
 			history = history[len(history)-maxRefreshTokenHistory:]
 		}
 
-		newAccessToken, newRefreshToken := s.rotatedTokens(secret, rawRefresh)
+		newAccessToken, newRefreshToken := s.deriveTokens(secret, rawRefresh)
 		tokRec.Set("prev_refresh_token_hash", refreshHash)
 		tokRec.Set("refresh_token_history", history)
 		tokRec.Set("rotated_at", now)
@@ -1625,10 +1617,26 @@ func (s *Server) handleRefreshTokenExchange(r *core.RequestEvent, client *resolv
 	return writeGrantOutcome(r, outcome, err)
 }
 
-func (s *Server) rotatedTokens(secret, rawRefresh string) (accessToken, refreshToken string) {
+// replayGrant repeats the response that exchanged credential, unless the grant was revoked or its tokens rotated since.
+func (s *Server) replayGrant(tx core.App, grant *core.Record, credential string) (tokenOutcome, bool) {
+	access, refresh := s.deriveTokens(grant.GetString("grant_secret"), credential)
+	if grant.GetBool("revoked") || grant.GetString("access_token_hash") != sha256Hex(access) {
+		return tokenOutcome{}, false
+	}
+	user, err := tx.FindRecordById(s.collections.Users, grant.GetString("user"))
+	if err != nil || !s.isAuthorizedUser(user) {
+		return tokenOutcome{}, false
+	}
+	if grant.GetString("refresh_token_hash") == "" {
+		refresh = ""
+	}
+	return tokenOutcome{grant: grant, access: access, refresh: refresh, remaining: time.Until(grant.GetDateTime("access_expires").Time())}, true
+}
+
+func (s *Server) deriveTokens(secret, credential string) (accessToken, refreshToken string) {
 	derive := func(purpose string) string {
 		mac := hmac.New(sha256.New, []byte(secret))
-		_, _ = io.WriteString(mac, rawRefresh+":"+purpose)
+		_, _ = io.WriteString(mac, credential+":"+purpose)
 		return hex.EncodeToString(mac.Sum(nil))
 	}
 	return s.tokenPrefix + "at_" + derive("access"), s.tokenPrefix + "rt_" + derive("refresh")

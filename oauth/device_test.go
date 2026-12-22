@@ -30,6 +30,9 @@ func startDevice(t *testing.T, h http.Handler, scope string) (string, url.Values
 	if auth["verification_uri"] != "https://login.example.test/activate" || auth["interval"] != float64(5) || auth["expires_in"] != float64(600) || resp.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("unexpected device authorization response")
 	}
+	if auth["verification_uri_complete"] != "https://login.example.test/activate#user_code="+auth["user_code"].(string) {
+		t.Fatal(auth["verification_uri_complete"])
+	}
 	return auth["user_code"].(string), url.Values{"client_id": {"console"}, "device_code": {auth["device_code"].(string)}, "grant_type": {oauth.GrantTypeDeviceCode}}
 }
 
@@ -76,10 +79,11 @@ func TestDeviceAuthorization(t *testing.T) {
 	doForm(t, h, "/oauth/token", poll, nil, 400)
 	poll.Del("resource")
 	issued, _ := doForm(t, h, "/oauth/token", poll, nil, 200)
-	again, _ := doForm(t, h, "/oauth/token", poll, nil, 400)
-	if again["error"] != "invalid_grant" {
-		t.Fatal(again)
+	again, _ := doForm(t, h, "/oauth/token", poll, nil, 200)
+	if again["access_token"] != issued["access_token"] || again["refresh_token"] != issued["refresh_token"] {
+		t.Fatal("a repeated exchange must return the same tokens")
 	}
+	doJSONReq(t, h, "POST", "/oauth/device/consent", token, decision, 400)
 	access := issued["access_token"].(string)
 	claims, _ := doJSONReq(t, h, "GET", "/oauth/userinfo", access, nil, 200)
 	if claims["sub"] != user.Id || claims["email"] != user.Email() || claims["email_verified"] != true || claims["client_id"] != "console" || claims["resource"] != s.ResourceURL() || claims["scope"] != "openid profile email" {
@@ -88,6 +92,10 @@ func TestDeviceAuthorization(t *testing.T) {
 	doJSONReq(t, h, "GET", "/oauth/userinfo", token, nil, 401)
 	refreshed, _ := doForm(t, h, "/oauth/token", url.Values{"client_id": {"console"}, "grant_type": {"refresh_token"}, "refresh_token": {issued["refresh_token"].(string)}, "scope": {"openid"}}, nil, 200)
 	doJSONReq(t, h, "GET", "/oauth/userinfo", access, nil, 401)
+	again, _ = doForm(t, h, "/oauth/token", poll, nil, 400)
+	if again["error"] != "invalid_grant" {
+		t.Fatal("replayed a device code after its tokens rotated", again)
+	}
 	access = refreshed["access_token"].(string)
 	claims, _ = doJSONReq(t, h, "GET", "/oauth/userinfo", access, nil, 200)
 	if claims["sub"] != user.Id || claims["email"] != nil || claims["name"] != nil || claims["email_verified"] != nil {
@@ -190,23 +198,21 @@ func TestConcurrentDeviceRedemption(t *testing.T) {
 			results <- w
 		}()
 	}
-	successes := 0
+	var access any
 	for range 2 {
 		w := <-results
 		got := decodeJSONMap(t, w.Body.Bytes())
-		if w.Code == 200 {
-			successes++
-			if got["refresh_token"] != nil {
-				t.Fatal("client not allowed to refresh")
-			}
-			doJSONReq(t, h, "GET", "/oauth/userinfo", got["access_token"].(string), nil, 403)
-		} else if w.Code != 400 || got["error"] != "invalid_grant" {
-			t.Fatalf("unexpected duplicate status %d", w.Code)
+		if w.Code != 200 || got["refresh_token"] != nil || access != nil && got["access_token"] != access {
+			t.Fatalf("unexpected duplicate response %d", w.Code)
 		}
+		access = got["access_token"]
+		doJSONReq(t, h, "GET", "/oauth/userinfo", access.(string), nil, 403)
 	}
-	if successes != 1 {
-		t.Fatalf("issued %d grants", successes)
+	if grants, err := app.FindAllRecords("pb_oauth_tokens"); err != nil || len(grants) != 1 {
+		t.Fatalf("issued %d grants: %v", len(grants), err)
 	}
+	doForm(t, h, "/oauth/revoke", url.Values{"client_id": {"console"}, "token": {access.(string)}}, nil, 200)
+	doForm(t, h, "/oauth/token", poll, nil, 400)
 }
 
 func TestDeviceApprovalRechecksAuthorization(t *testing.T) {

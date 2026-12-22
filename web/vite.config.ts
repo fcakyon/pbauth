@@ -42,6 +42,7 @@ export default defineConfig(({ mode }) => {
         entry: {
           pbauth: "src/index.ts",
           oauth: "src/oauth/index.ts",
+          device: "src/device/index.ts",
           locales: "src/i18n/locales/index.ts",
           "locales/en": "src/i18n/locales/en.ts",
           "locales/tr": "src/i18n/locales/tr.ts",
