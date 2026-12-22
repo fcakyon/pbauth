@@ -199,7 +199,6 @@ export const en: ResolvedPBAuthLocale = {
     snippetHintVSCode: "Or add to .vscode/mcp.json:",
     snippetHintGrokBuild: "Or add to ~/.cursor/mcp.json:",
     snippetHintAntigravity: "Run in your terminal, then sign in from /mcp → Authenticate in agy:",
-    snippetHintT3Code: "Ask your T3 Code agent to call t3_mcp_server_update with:",
   },
 };
 

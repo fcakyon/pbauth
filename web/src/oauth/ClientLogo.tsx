@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import alcode from "../logos/alcode.svg?raw";
 import antigravity from "../logos/antigravity.svg?raw";
 import claude from "../logos/claude.svg?raw";
 import codexDark from "../logos/codex-dark.svg?raw";
@@ -6,8 +7,6 @@ import codexLight from "../logos/codex-light.svg?raw";
 import cursorDark from "../logos/cursor-dark.svg?raw";
 import cursorLight from "../logos/cursor-light.svg?raw";
 import generic from "../logos/generic.svg?raw";
-import t3codeDark from "../logos/t3code-dark.svg?raw";
-import t3codeLight from "../logos/t3code-light.svg?raw";
 import vscode from "../logos/vscode.svg?raw";
 import { InlineLogo, PROVIDER_LOGOS, type Logo } from "../ProviderLogo";
 import type { Theme } from "../types";
@@ -25,13 +24,13 @@ export const CLIENT_LOGOS: Readonly<Record<VerifiedClientKind, Logo>> = {
   "grok-build": { light: cursorLight, dark: cursorDark },
   vscode: { color: vscode },
   antigravity: { color: antigravity },
-  "t3-code": { light: t3codeLight, dark: t3codeDark },
+  alcode: { color: alcode },
   generic: { color: generic },
 };
 
 /**
  * ClientLogo draws the official mark of an AI client (Claude, ChatGPT, Codex, VS Code, Grok Build, Antigravity,
- * T3 Code) inline, so it needs no network. Unverified and unknown apps get a neutral mark that takes the surrounding
+ * AlCode) inline, so it needs no network. Unverified and unknown apps get a neutral mark that takes the surrounding
  * text color.
  */
 export function ClientLogo({

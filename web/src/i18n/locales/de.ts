@@ -204,7 +204,6 @@ export const de: PBAuthLocalePack = {
     snippetHintVSCode: "Oder in .vscode/mcp.json einfügen:",
     snippetHintGrokBuild: "Oder in ~/.cursor/mcp.json einfügen:",
     snippetHintAntigravity: "Im Terminal ausführen, dann in agy über /mcp → Authenticate anmelden:",
-    snippetHintT3Code: "Bitte deinen T3-Code-Agenten, t3_mcp_server_update hiermit aufzurufen:",
   },
 };
 

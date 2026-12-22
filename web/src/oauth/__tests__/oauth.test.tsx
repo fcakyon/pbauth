@@ -798,7 +798,7 @@ describe("MCPSetupCard", () => {
       "pbauth-client-logo--vscode",
       "pbauth-client-logo--grok-build",
       "pbauth-client-logo--antigravity",
-      "pbauth-client-logo--t3-code",
+      "pbauth-client-logo--alcode",
     ]);
 
     fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
@@ -810,7 +810,12 @@ describe("MCPSetupCard", () => {
     expect(screen.getByRole("link", { name: "Add Acme Notes to Claude" })).toBeTruthy();
 
     fireEvent.keyDown(tabs[0], { key: "End" });
-    expect(screen.getByRole("tabpanel").textContent).toContain("t3_mcp_server_update");
+    expect(screen.queryByRole("button", { name: "Copy AlCode setup" })).toBeNull();
+    const alcodeLink = screen.getByRole("link", { name: "Add Acme Notes to AlCode" });
+    expect(alcodeLink.getAttribute("href")).toBe(
+      "t3code://mcp/install?name=acme-notes&url=http%3A%2F%2Flocalhost%3A8090%2Fmcp",
+    );
+    expect(alcodeLink.hasAttribute("target")).toBe(false);
 
     fireEvent.keyDown(tabs[7], { key: "Home" });
     expect(screen.getByRole("link", { name: "Add Acme Notes to Claude" })).toBeTruthy();
@@ -863,6 +868,15 @@ describe("MCPSetupCard", () => {
     expect(JSON.parse(new TextDecoder().decode(Uint8Array.from(config, (c) => c.charCodeAt(0))))).toEqual({
       url: mcpUrl,
     });
+  });
+
+  it("keeps a URL with its own query whole in the AlCode link", () => {
+    render(<MCPSetupCard mcpUrl="https://notes.example.com/mcp?team=a&b=1" serverSlug="My Notes" defaultClient="alcode" />);
+    const params = new URLSearchParams(screen.getByRole("link").getAttribute("href")!.split("?")[1]);
+    expect([...params]).toEqual([
+      ["name", "My Notes"],
+      ["url", "https://notes.example.com/mcp?team=a&b=1"],
+    ]);
   });
 
   it.each([
