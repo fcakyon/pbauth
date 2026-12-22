@@ -43,6 +43,7 @@ Import only the subpaths your application renders so unused locales and OAuth sc
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `pocketbase-auth`            | `AuthCard`, `AuthPage`, `AuthFeaturePanel`, `LinkedAccounts`, `SocialSignIn`, `PBAuthProvider`, `en` locale | [React UI](https://pbauth.akyonlabs.com/docs/ui/)                                         |
 | `pocketbase-auth/locales/*`  | Tree-shakeable packs for `en`, `tr`, `ar` RTL, `es`, `fr`, and `de`                                         | [Localization and RTL](https://pbauth.akyonlabs.com/docs/ui/#localize-and-mirror-for-rtl) |
+| `pocketbase-auth/device`     | `signInWithDevice`, the device sign-in for native apps and CLIs. Needs neither React nor PocketBase        | [Device sign-in](https://pbauth.akyonlabs.com/docs/oauth/#sign-in-from-a-cli-or-headless-device) |
 | `pocketbase-auth/oauth`      | `OAuthConsentCard`, `ConnectedApps`, `MCPSetupCard`, `createPBOAuthClient`                                  | [OAuth 2.1 and MCP UI](https://pbauth.akyonlabs.com/docs/oauth/#react-components)         |
 | `pocketbase-auth/pbauth.css` | Shared light, dark, OTP, and Right-to-Left (RTL) styles                                                     | [Theming](https://pbauth.akyonlabs.com/docs/ui/#theme-the-components)                     |
 

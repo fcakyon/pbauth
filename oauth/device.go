@@ -37,6 +37,7 @@ func (s *Server) ensureDeviceCodes(app core.App) error {
 			&core.JSONField{Name: "scopes", Required: true, MaxSize: 8192},
 			&core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1, CascadeDelete: true},
 			&core.BoolField{Name: "denied"},
+			&core.TextField{Name: "token_id", Max: 128},
 			&core.DateField{Name: "expires", Required: true},
 			&core.DateField{Name: "next_poll"},
 			&core.NumberField{Name: "interval_seconds", OnlyInt: true},
@@ -92,10 +93,14 @@ func (s *Server) handleDeviceAuthorization(r *core.RequestEvent) error {
 	if err := s.app.Save(record); err != nil {
 		return err
 	}
+	userCode = userCode[:5] + "-" + userCode[5:]
+	verificationURI := s.Issuer() + normalizePath(s.cfg.DeviceVerificationPath, "")
 	return r.JSON(http.StatusOK, map[string]any{
-		"device_code": deviceCode, "user_code": userCode[:5] + "-" + userCode[5:],
-		"verification_uri": s.Issuer() + normalizePath(s.cfg.DeviceVerificationPath, ""),
-		"expires_in":       int(deviceCodeTTL.Seconds()), "interval": devicePollSeconds,
+		"device_code": deviceCode, "user_code": userCode,
+		"verification_uri": verificationURI,
+		// A fragment keeps the code out of server logs.
+		"verification_uri_complete": verificationURI + "#user_code=" + userCode,
+		"expires_in":                int(deviceCodeTTL.Seconds()), "interval": devicePollSeconds,
 	})
 }
 
@@ -239,12 +244,29 @@ func (s *Server) handleDeviceExchange(r *core.RequestEvent) error {
 				return err
 			}
 			return fail(status)
+		case rec.GetString("token_id") != "":
+			grant, err := tx.FindFirstRecordByData(s.collections.Tokens, "token_id", rec.GetString("token_id"))
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err == nil {
+				if replayed, ok := s.replayGrant(tx, grant, code); ok {
+					outcome = replayed
+					return nil
+				}
+			}
+			return fail("invalid_grant")
 		}
-		outcome, err = s.issueGrant(tx, rec, client)
+		outcome, err = s.issueGrant(tx, rec, client, code)
 		if err != nil {
 			return err
 		}
-		return tx.Delete(rec)
+		if outcome.errBody != nil {
+			return tx.Delete(rec)
+		}
+		// The response can be lost, so the code repeats it until the code's own expiry.
+		rec.Set("token_id", outcome.grant.GetString("token_id"))
+		return tx.Save(rec)
 	})
 	return writeGrantOutcome(r, outcome, err)
 }

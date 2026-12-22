@@ -319,7 +319,7 @@ func (s *Server) handleJWTBearerGrant(r *core.RequestEvent) error {
 			return nil
 		}
 
-		outcome, err = s.saveGrant(tx, client.ClientID, client.ClientName, "", userRec.Id, normJWTRes, activeScopes, false)
+		outcome, err = s.saveGrant(tx, client.ClientID, client.ClientName, "", userRec.Id, normJWTRes, activeScopes, false, randomHex(32))
 		return err
 	})
 	return writeGrantOutcome(r, outcome, err)

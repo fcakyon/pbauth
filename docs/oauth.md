@@ -73,10 +73,26 @@ cfg := oauth.Config{
 ```
 
 1. The CLI sends a form POST to `/oauth/device_authorization` with `client_id=console` and `scope=openid profile email offline_access`. Display the returned `verification_uri` and `user_code`. Keep `device_code` private. Requests expire after ten minutes.
-2. Serve `/activate` with `oauth.ConsentPageHeaders()`. After PocketBase sign-in, have the user enter the code from their own device. Call `const request = await client.previewDevice(code)` on the client returned by `createPBOAuthClient(pb)`. Show the client name, code, resource, scopes and signed-in account. Ask the user to confirm that they initiated this request.
+2. Serve `/activate` with `oauth.ConsentPageHeaders()`. After PocketBase sign-in, have the user enter the code from their own device, or read it from the `#user_code=` fragment that `verification_uri_complete` carries. Call `const request = await client.previewDevice(code)` on the client returned by `createPBOAuthClient(pb)`. Show the client name, code, resource, scopes and signed-in account. Ask the user to confirm that they initiated this request.
 3. On an explicit choice, call `await client.decideDevice(code, request, "approve")` or pass `"deny"`. Both methods POST JSON to `/oauth/device/consent`. Preview sends only `user_code`. A decision also sends `decision`, `request_id` and `expected_user_id` from the preview.
-4. The CLI polls `/oauth/token` with form fields `client_id`, `device_code` and `grant_type=urn:ietf:params:oauth:grant-type:device_code`. Wait `interval` seconds between attempts, initially five. Continue on `authorization_pending`, add five seconds to all subsequent waits on `slow_down` and stop on denial or expiry. A successful exchange consumes the request. Include `refresh_token` in the client's grant types to enable refresh.
+4. `signInWithDevice` below handles this step and step 1. To write your own client, poll `/oauth/token` with form fields `client_id`, `device_code` and `grant_type=urn:ietf:params:oauth:grant-type:device_code`. Wait `interval` seconds between attempts, initially five. Continue on `authorization_pending`, add five seconds to all subsequent waits on `slow_down` and stop on denial or expiry. Keep polling after a lost connection or a `5xx`. If only the response was lost, repeating the exchange returns the same tokens until the code expires, the first refresh or a revocation. Include `refresh_token` in the client's grant types to enable refresh.
 5. With `EnableUserInfo`, send the OAuth access token as a bearer token to `GET /oauth/userinfo`. Require the expected `resource`, allowed `client_id` and scopes in the consuming service. Use `sub` as the stable user ID. The endpoint requires the configured `openid` scope, includes `name` for `profile` and returns `email` and `email_verified` for `email`. Trust only verified addresses. This endpoint checks the current grant and user on every call. It does not issue an ID token.
+
+JavaScript clients, including React Native apps, can use `pocketbase-auth/device`, which needs neither React nor PocketBase. It keeps waiting when a phone drops the connection behind the browser.
+
+```ts
+import { signInWithDevice } from "pocketbase-auth/device";
+
+const tokens = await signInWithDevice({
+  issuer: "https://login.example.com",
+  clientId: "console",
+  scope: "openid email profile",
+  userInfo: true,
+  onCode: ({ userCode, verificationUriComplete }) => showCode(userCode, verificationUriComplete),
+});
+```
+
+`userInfo` adds the claims from step 5 as `tokens.userinfo`. The function throws a `DeviceSignInError` whose `code` is the OAuth error, `unavailable` when the server cannot be reached to start, or `aborted` when your `signal` ends it.
 
 Mounting the device flow creates a private collection named after the codes collection with suffix `_device`. Only hashes of the two codes are stored. Hourly cleanup removes expired requests. Both features are off by default. For native clients, use a registered HTTPS callback or a loopback redirect with PKCE. For clients that use both flows, list both grant types and include `refresh_token` if the client needs renewable access. The host owns account deletion handling, for example via PocketBase's `OnRecordAfterDeleteSuccess` hook.
 
